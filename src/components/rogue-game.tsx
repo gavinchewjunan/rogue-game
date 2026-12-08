@@ -608,18 +608,33 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.beginPath();
       ctx.arc(hx, hy, hr, 0, Math.PI * 2);
       if (h.kind === "seep") {
-        ctx.fillStyle = "rgba(70, 48, 120, 0.45)";
-        ctx.fill();
+        const seepPulse = 0.5 + (Math.sin(g.clock * 4 + h.x) + 1) * 0.12;
+        const seepGlow = ctx.createRadialGradient(hx, hy, hr * 0.12, hx, hy, hr);
+        seepGlow.addColorStop(0, "rgba(126,86,190," + seepPulse + ")");
+        seepGlow.addColorStop(1, "rgba(70,48,120,0.02)");
+        ctx.fillStyle = seepGlow; ctx.fill();
+        ctx.strokeStyle = "rgba(177,135,238,0.55)";
+        ctx.lineWidth = Math.max(1, tile * 0.035); ctx.stroke();
       } else {
-        const pulse = 0.65 + (Math.sin(g.clock * 18) + 1) * 0.16;
-        ctx.strokeStyle = h.arm > 0.35 ? `rgba(255, 170, 85, ${pulse})` : "rgba(224, 122, 61, 0.35)";
-        ctx.lineWidth = h.arm > 0 ? 2 + pulse * 1.8 : 4;
-        ctx.setLineDash(h.arm > 0 ? [tile * 0.18, tile * 0.1] : []);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        if (h.arm > 0) {
-          ctx.fillStyle = `rgba(255, 180, 95, ${0.08 + pulse * 0.08})`;
-          ctx.beginPath(); ctx.arc(hx, hy, hr * 0.92, 0, Math.PI * 2); ctx.fill();
+        const pulse = 0.58 + (Math.sin(g.clock * 18) + 1) * 0.2;
+        const armed = h.arm > 0;
+        ctx.fillStyle = armed ? "rgba(255,112,58," + (0.035 + pulse * 0.055) + ")" : "rgba(255,80,40,0.13)";
+        ctx.fill();
+        ctx.strokeStyle = armed ? "rgba(255,190,112," + pulse + ")" : "rgba(255,92,55,0.8)";
+        ctx.lineWidth = armed ? 2 + pulse * 2.2 : Math.max(3, tile * 0.11);
+        ctx.setLineDash(armed ? [tile * 0.2, tile * 0.1] : []);
+        ctx.stroke(); ctx.setLineDash([]);
+        if (armed) {
+          const countdown = Math.max(0, Math.min(1, 1 - h.arm / 0.78));
+          ctx.strokeStyle = "rgba(255,235,190," + (0.22 + countdown * 0.55) + ")";
+          ctx.lineWidth = Math.max(1, tile * 0.035);
+          ctx.beginPath(); ctx.arc(hx, hy, hr * countdown, -Math.PI / 2, -Math.PI / 2 + countdown * Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "rgba(255,170,95," + (0.035 + pulse * 0.06) + ")";
+          ctx.beginPath(); ctx.arc(hx, hy, hr * 0.9, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.shadowColor = "#ff694b"; ctx.shadowBlur = tile * 0.5;
+          ctx.strokeStyle = "rgba(255,220,180,0.8)";
+          ctx.lineWidth = Math.max(2, tile * 0.07); ctx.stroke(); ctx.shadowBlur = 0;
         }
       }
     }
@@ -644,10 +659,32 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.beginPath(); ctx.ellipse(ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.52, tile * (0.55 + Math.sin(g.clock * 4) * 0.035), tile * 0.18, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     }
     if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
-      const pulse = 0.5 + (Math.sin(g.clock * 5) + 1) * 0.16;
-      ctx.save(); ctx.globalAlpha = pulse; ctx.strokeStyle = a.name.includes("[final]") ? "#ff6b55" : "#ffd56a"; ctx.lineWidth = Math.max(2, tile * 0.055);
-      ctx.beginPath(); ctx.arc(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2, tile * (0.72 + Math.sin(g.clock * 3) * 0.08), 0, Math.PI * 2); ctx.stroke();
-      if (a.name.includes("[final]")) { ctx.beginPath(); ctx.arc(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2, tile * 0.95, 0, Math.PI * 2); ctx.stroke(); } ctx.restore();
+      const bx = ox + a.x * tile + tile / 2, by = oy + a.y * tile + tile / 2;
+      const finalPhase = a.name.includes("[final]");
+      const pulse = 0.5 + (Math.sin(g.clock * (finalPhase ? 8 : 5)) + 1) * 0.2;
+      const bossColor = finalPhase ? "#ff604e" : "#ffd56a";
+      ctx.save();
+      const halo = ctx.createRadialGradient(bx, by, tile * 0.12, bx, by, tile * 1.28);
+      halo.addColorStop(0, finalPhase ? "rgba(255,65,50,0.3)" : "rgba(255,194,87,0.2)");
+      halo.addColorStop(1, "rgba(255,110,60,0)");
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(bx, by, tile * 1.28, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = pulse; ctx.strokeStyle = bossColor; ctx.lineWidth = Math.max(2, tile * 0.055);
+      ctx.beginPath(); ctx.ellipse(bx, by + tile * 0.12, tile * (0.78 + Math.sin(g.clock * 2.8) * 0.06), tile * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([tile * 0.12, tile * 0.1]); ctx.lineWidth = Math.max(1, tile * 0.025);
+      ctx.beginPath(); ctx.arc(bx, by, tile * (1.02 + Math.sin(g.clock * 3.6) * 0.06), -g.clock * 0.8, Math.PI * 1.65 - g.clock * 0.8); ctx.stroke(); ctx.setLineDash([]);
+      if (finalPhase) { ctx.globalAlpha = 0.42 + pulse * 0.35; ctx.lineWidth = Math.max(2, tile * 0.04); ctx.beginPath(); ctx.arc(bx, by, tile * 1.28, 0, Math.PI * 2); ctx.stroke(); }
+      for (let i = 0; i < (finalPhase ? 8 : 5); i++) {
+        const angle = g.clock * (finalPhase ? 1.45 : 0.85) + i * Math.PI * 2 / (finalPhase ? 8 : 5);
+        const radius = tile * (0.88 + Math.sin(g.clock * 2 + i) * 0.08);
+        ctx.globalAlpha = 0.48 + pulse * 0.42; ctx.fillStyle = bossColor; ctx.shadowColor = bossColor; ctx.shadowBlur = tile * 0.22;
+        ctx.beginPath(); ctx.arc(bx + Math.cos(angle) * radius, by + Math.sin(angle) * radius * 0.7, Math.max(1.5, tile * 0.045), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      const bw = tile * 1.45, bh = Math.max(3, tile * 0.075), hpY = by - tile * 1.05;
+      ctx.globalAlpha = 0.95; ctx.fillStyle = "rgba(12,8,7,0.92)"; ctx.fillRect(bx - bw / 2 - 2, hpY - 2, bw + 4, bh + 4);
+      ctx.fillStyle = "#4b1b1b"; ctx.fillRect(bx - bw / 2, hpY, bw, bh);
+      ctx.fillStyle = finalPhase ? "#ff6554" : "#e7a94e"; ctx.fillRect(bx - bw / 2, hpY, bw * Math.max(0, a.hp / Math.max(1, a.maxHp)), bh);
+      ctx.restore();
     }
     const attackMax = a.classId === "archer" ? 0.38 : 0.48;
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
@@ -670,10 +707,18 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
 
   if (g.zone === "dungeon") {
     for (const s of g.shots) {
-      ctx.fillStyle = "#e7d7b8";
-      ctx.beginPath();
-      ctx.arc(ox + s.x * tile + tile / 2, oy + s.y * tile + tile / 2, Math.max(2, tile * 0.12), 0, Math.PI * 2);
-      ctx.fill();
+      const sx = ox + s.x * tile + tile / 2, sy = oy + s.y * tile + tile / 2;
+      const angle = Math.atan2(s.vy, s.vx);
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(angle); ctx.globalCompositeOperation = "lighter";
+      const shotGlow = ctx.createRadialGradient(0, 0, 1, 0, 0, tile * 0.34);
+      shotGlow.addColorStop(0, "rgba(255,244,215,0.95)");
+      shotGlow.addColorStop(0.35, "rgba(255,176,100,0.62)");
+      shotGlow.addColorStop(1, "rgba(255,110,65,0)");
+      ctx.fillStyle = shotGlow; ctx.beginPath(); ctx.arc(0, 0, tile * 0.34, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255,207,151,0.62)"; ctx.lineWidth = Math.max(1.5, tile * 0.055);
+      ctx.beginPath(); ctx.moveTo(-tile * 0.32, 0); ctx.lineTo(tile * 0.08, 0); ctx.stroke();
+      ctx.fillStyle = "#fff2d6"; ctx.beginPath(); ctx.arc(0, 0, Math.max(2, tile * 0.085), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
     if (g.pet) {
       ctx.fillStyle = g.pet === "dove" ? PARCHMENT : g.pet === "rat" ? "#c4a574" : EMBER;

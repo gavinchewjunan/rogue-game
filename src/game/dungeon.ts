@@ -109,6 +109,7 @@ export type Game = {
   rest: boolean;
   shots: Shot[];
   hazards: Hazard[];
+  fatfishMode?: "melee" | "ranged";
 };
 
 export const CLASSES: { id: ClassId; name: string; blurb: string; skill: SkillId; weapon: string }[] = [
@@ -1902,9 +1903,10 @@ export function buy(g: Game, offerId: string): Game {
   return next;
 }
 
-export type Stick = { x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean };
+export type Stick = { x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
 
 export function attackRange(classId: ClassId) {
+  if (classId === "fatfish") return 1.25;
   if (classId === "archer") return 4.4;
   if (classId === "wizard") return 3.8;
   if (classId === "cleric") return 2.6;
@@ -1970,7 +1972,17 @@ function castNow(g: Game, skill: SkillId) {
     L(g, "Mend restores 10 and raises a ward.", "治愈回复 10 点生命，并升起守护。");
     return;
   }
-  const range = skill === "bolt" ? 6.2 : skill === "cleave" || skill === "rage" ? 1.45 : 5;
+  if (p.classId === "fatfish" && skill === "rage" && g.fatfishMode === "ranged") {
+    const target = foes(g).map((e) => ({ e, d: Math.hypot(e.x-p.x,e.y-p.y) }))
+      .filter((o) => o.d <= 6.2).sort((a,b) => a.d-b.d)[0]?.e;
+    if (!target) { L(g, "No target for the Basin Toss.", "铁盆投掷范围内没有目标。"); return; }
+    strike(g,p,target,3,0);
+    if (target.alive) { inflict(target,"slow"); applyStatus(target,"stun",0.45); }
+    L(g, "Basin Toss! The iron basin crashes down from afar.", "铁盆飞掷！大铁盆从远处轰然砸落。");
+    g.shake = Math.max(g.shake,0.75);
+    return;
+  }
+  const range = skill === "bolt" ? 6.2 : skill === "cleave" || skill === "rage" ? (p.classId === "fatfish" && g.fatfishMode === "ranged" ? 6.2 : 1.45) : 5;
   const near = foes(g)
     .map((e) => ({ e, d: Math.hypot(e.x - p.x, e.y - p.y) }))
     .filter((o) => o.d <= range)
@@ -2084,6 +2096,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (stepDt === 0) return g;
   const next = clone(g);
   const p = player(next);
+  next.fatfishMode ??= "melee";
+  if (stick.toggleMode && p.classId === "fatfish") {
+    next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
+    L(next, next.fatfishMode === "ranged" ? "Big Fat Fish switches to Basin Toss!" : "Big Fat Fish returns to Basin Brawl!", next.fatfishMode === "ranged" ? "大肥鱼切换为铁盆投掷形态！" : "大肥鱼切换回铁盆近战形态！");
+  }
   next.clock += stepDt;
   if (next.pet === "moth" && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + (1.2 + loadHome().petBond * 0.08) * stepDt);
   next.iframe = Math.max(0, next.iframe - stepDt);
@@ -2201,7 +2218,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   }
 
   if (next.attackCd <= 0 && p.alive) {
-    const reach = attackRange(p.classId);
+    const reach = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
     let best: Actor | null = null;
     let bestD = reach;
     for (const e of foes(next)) {
@@ -2212,10 +2229,15 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       }
     }
     if (best) {
-      next.attackCd = p.classId === "archer" ? 0.38 : 0.48;
+      next.attackCd = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 0.82 : p.classId === "archer" ? 0.38 : 0.48;
       next.aimX = best.x - p.x;
       next.aimY = best.y - p.y;
-      strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0);
+      if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
+        strike(next,p,best,-1,0);
+        L(next,"Iron basin thrown!","大铁盆飞出去了！");
+      } else {
+        strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0);
+      }
     }
   }
   if (!next.rest) {

@@ -349,13 +349,13 @@ const FOE_ICON: Record<string, string[]> = {
 };
 
 const CLASS_ICON: Record<string, string[]> = {
-  knight: ["...aa...", "..aaaa..", "...aa...", "..aaaa..", ".a.aa.a.", "...aa..."],
-  archer: ["..aaa...", ".a..a...", "a...a...", ".a..aaa.", "..aa....", "...a...."],
-  wizard: ["...aa...", "..a..a..", ".aaaaaa.", "...aa...", "...aa...", "..a..a.."],
-  assassin: ["a....a..", ".a..a...", "..aa....", "..aa....", ".a..a...", "a....a.."],
-  cleric: ["...aa...", "...aa...", ".aaaaaa.", "...aa...", "...aa...", "...aa..."],
-  berserker: [".aaaaaa.", "a......a", ".aaaaaa.", "...aa...", "...aa...", "..aaaa.."],
-  fatfish: ["..aaaa..", ".aaaaaa.", "aa.aa.aa", "..aaaa..", ".a.aa.a.", "..aaaa.."],
+  knight: ["...aa...","..aaaa..",".aaaaaa.","aaaaaaaa",".aaaaaa.","..aaaa..","...aa..."],
+  archer: ["a......a",".a....a.","..a..a..","...aa...","..a..a..",".a....a.","a......a"],
+  wizard: ["...a....","..aaa...",".aaaaa..","..aaa...",".a.a.a..","...a....","..a.a..."],
+  assassin: ["a......a",".a....a.","..a..a..","...aa...","...aa...","..a..a..",".a....a."],
+  cleric: ["...a....","...a....","aaaaaaaa","...aaa..","...a.a..","...a....","...a...."],
+  berserker: ["..a..a..",".aaaaaa.","aaaaaaaa",".aaaaaa.","..aaaa..","...aa...","..a..a.."],
+  fatfish: ["..aaaa..",".aaaaaa.","aa.aa.aa","..aaaa..",".a.aa.a.","..aaaa.."],
 };
 
 function drawPixelIcon(ctx: CanvasRenderingContext2D, rows: string[], fill: string, accent: string, px: number) {
@@ -371,6 +371,8 @@ function drawPixelIcon(ctx: CanvasRenderingContext2D, rows: string[], fill: stri
   }
 }
 
+const CLASS_ACCENT: Record<string, string> = { knight:"#b7c5d2", archer:"#8ebc9d", wizard:"#9c91d7", assassin:"#a58abf", cleric:"#e0c887", berserker:"#bd7658", fatfish:"#b9d8f4" };
+
 function PixelMark({ id }: { id: string }) {
   const rows = CLASS_ICON[id] ?? CLASS_ICON.knight!;
   const px = 4;
@@ -378,9 +380,11 @@ function PixelMark({ id }: { id: string }) {
   const h = rows.length * px;
   return (
     <svg className="pixel-mark" viewBox={`0 0 ${w} ${h}`} aria-hidden>
-      <rect width={w} height={h} fill="#120e0b" />
+      <defs><linearGradient id={`sigil-${id}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor={CLASS_ACCENT[id] ?? "#d9ad70"}/><stop offset="100%" stopColor="#6d392b"/></linearGradient></defs>
+      <rect width={w} height={h} rx="4" fill="#100d0d" />
+      <rect x="1" y="1" width={w-2} height={h-2} rx="3" fill="none" stroke={CLASS_ACCENT[id] ?? "#d9ad70"} strokeOpacity=".5" />
       {rows.flatMap((row, y) =>
-        [...row].map((ch, x) => (ch === "." ? null : <rect key={`${x}-${y}`} x={x * px} y={y * px} width={px} height={px} fill="#e07a3d" />)),
+        [...row].map((ch, x) => (ch === "." ? null : <rect key={`${x}-${y}`} x={x * px} y={y * px} width={px} height={px} fill={ch === "a" ? `url(#sigil-${id})` : "#f3d9ad"} />)),
       )}
     </svg>
   );
@@ -515,6 +519,46 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
   ctx.restore();
 }
 
+function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number, tile: number, clock: number) {
+  const X=(x:number)=>ox+x*tile, Y=(y:number)=>oy+y*tile;
+  const rect=(x:number,y:number,w:number,h:number,c:string)=>{ctx.fillStyle=c;ctx.fillRect(X(x),Y(y),w*tile,h*tile);};
+  const glow=(x:number,y:number,r:number,c:string)=>{const q=ctx.createRadialGradient(X(x),Y(y),0,X(x),Y(y),r*tile);q.addColorStop(0,c);q.addColorStop(1,"rgba(0,0,0,0)");ctx.fillStyle=q;ctx.fillRect(X(x-r),Y(y-r),r*tile*2,r*tile*2);};
+  const stroke=(x:number,y:number,w:number,c:string)=>{ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,tile*.025);ctx.beginPath();ctx.moveTo(X(x),Y(y));ctx.lineTo(X(x+w),Y(y));ctx.stroke();};
+
+  // Moonlit sea with moving highlights.
+  rect(28,13,5,5,"#102b37");
+  for(let row=0;row<5;row++)for(let i=0;i<4;i++){
+    const x=28.15+i*1.12+Math.sin(clock*1.25+row*1.7+i)*.12,y=13.25+row*.86+Math.sin(clock*2+row+i)*.05;
+    stroke(x,y,.42,"rgba(118,190,202,.45)");stroke(x+.5,y+.18,.22,"rgba(205,225,216,.22)");
+  }
+  rect(27.78,13,.22,5,"#55432f");glow(29.4,14.2,3.2,"rgba(48,158,193,.20)");
+  // Timber pier, mooring posts, warm lamps and a bobbing fishing boat.
+  rect(28.15,14.45,4.25,1.5,"#493326");rect(28.15,14.45,4.25,.12,"#98704a");
+  for(let i=0;i<9;i++)stroke(28.22+i*.46,14.58,0,"rgba(17,11,8,.42)");
+  rect(28.05,14.18,.24,2.05,"#6b5037");rect(32.15,14.18,.24,2.05,"#6b5037");
+  for(const [x,y] of [[28.35,14.28],[32.12,14.28]] as const){glow(x,y,1.1,"rgba(255,188,104,.35)");ctx.fillStyle="#ffd58e";ctx.beginPath();ctx.arc(X(x),Y(y),tile*.07,0,Math.PI*2);ctx.fill();}
+  const by=17.05+Math.sin(clock*1.8)*.055;ctx.fillStyle="#65452f";ctx.beginPath();ctx.moveTo(X(29.2),Y(by));ctx.lineTo(X(31.1),Y(by));ctx.lineTo(X(30.75),Y(by+.34));ctx.lineTo(X(29.55),Y(by+.34));ctx.closePath();ctx.fill();
+  ctx.strokeStyle="#c4b08b";ctx.lineWidth=tile*.035;ctx.beginPath();ctx.moveTo(X(30.12),Y(by-.58));ctx.lineTo(X(30.12),Y(by));ctx.lineTo(X(30.72),Y(by-.16));ctx.stroke();
+
+  // Casino facade with illuminated marquee, stained glass and gold bulbs.
+  glow(24.6,15.2,4.2,"rgba(239,157,58,.30)");
+  rect(22.25,13.15,4.7,3.1,"#211521");rect(22.05,13,4.95,.34,"#7c3c3b");rect(22.28,13.42,4.62,2.55,"#422333");rect(22.02,13.02,5.02,.12,"#e7b66d");
+  for(let i=0;i<13;i++){ctx.fillStyle=Math.floor(clock*3+i)%3===0?"#fff0b0":"#e8a94e";ctx.shadowColor="#ffc56c";ctx.shadowBlur=tile*.16;ctx.beginPath();ctx.arc(X(22.18+i*.39),Y(13.18),tile*.045,0,Math.PI*2);ctx.fill();}ctx.shadowBlur=0;
+  for(const x of [22.7,24,25.3]){rect(x,14,.82,1.15,"#f1b85c");rect(x+.08,14.08,.66,1,"#7d3a39");}
+  rect(24.05,15.3,.9,1.25,"#a96a42");rect(24.14,15.38,.72,1.17,"#25151a");
+  ctx.fillStyle="#ffe5a5";ctx.font=`bold ${Math.max(9,tile*.22)}px Georgia`;ctx.textAlign="center";ctx.fillText("✦",X(24.55),Y(13.86));
+
+  // Gothic tailor hall and warm timber home.
+  glow(16.5,4,2.6,"rgba(151,91,183,.18)");rect(14.8,2.7,3.35,2.15,"#201927");rect(14.65,2.62,3.65,.22,"#57405c");
+  ctx.fillStyle="#392b43";ctx.beginPath();ctx.moveTo(X(14.55),Y(2.78));ctx.lineTo(X(16.48),Y(1.78));ctx.lineTo(X(18.4),Y(2.78));ctx.closePath();ctx.fill();
+  for(const x of [15.25,17]){rect(x,3.15,.36,1.03,"#7b5592");rect(x+.14,3.2,.07,.95,"#d6b2e5");}
+  rect(16.05,3.75,.82,1.1,"#6e4c6c");rect(16.13,3.83,.66,1.02,"#241923");
+  glow(6.5,5.2,3,"rgba(230,132,61,.16)");rect(4.7,4.15,3.75,2.55,"#493426");rect(4.95,4.32,3.25,2.35,"#725038");
+  ctx.fillStyle="#38251d";ctx.beginPath();ctx.moveTo(X(4.42),Y(4.35));ctx.lineTo(X(6.55),Y(2.95));ctx.lineTo(X(8.55),Y(4.35));ctx.closePath();ctx.fill();
+  ctx.fillStyle="#85543b";ctx.beginPath();ctx.moveTo(X(4.55),Y(4.24));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.42),Y(4.24));ctx.closePath();ctx.fill();
+  rect(6,5.15,1.05,1.52,"#2b1b16");
+  for(const x of [5.25,7.45]){rect(x,4.72,.55,.7,"#e7b86d");glow(x+.27,5,.75,"rgba(255,182,91,.26)");}
+}
 function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const parent = canvas.parentElement;
   if (!parent) return;
@@ -669,6 +713,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
 
   if (g.zone === "town") {
+    drawTownLandmarks(ctx, ox, oy, tile, g.clock);
     for (const sign of SIGNS) drawSign(ctx, sign, ox, oy, tile);
   }
 

@@ -1111,7 +1111,7 @@ export function RogueGame() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<Game | null>(null);
   const keysRef = useRef(new Set<string>());
-  const stickRef = useRef({ x: 0, y: 0, dodge: false, skill: null as SkillId | null, interact: false, pointer: false });
+  const stickRef = useRef({ x: 0, y: 0, dodge: false, skill: null as SkillId | null, interact: false, toggleMode: false, pointer: false });
 
   const redraw = useCallback(() => {
     const c = canvasRef.current;
@@ -1193,6 +1193,7 @@ export function RogueGame() {
       down.add(key);
       if (key === " " || key === "shift") stickRef.current.dodge = true;
       if (key === "e") stickRef.current.interact = true;
+      if (key === "v") stickRef.current.toggleMode = true;
       const g = gameRef.current;
       if ((key === "q" || key === "r") && g) {
         const slot = key === "q" ? g.quick[0] : g.quick[1];
@@ -1232,6 +1233,7 @@ export function RogueGame() {
         stickRef.current.dodge = false;
         stickRef.current.skill = null;
         stickRef.current.interact = false;
+        stickRef.current.toggleMode = false;
         const next = liveTick(g, stick, dt);
         gameRef.current = next;
         const canvas = canvasRef.current;
@@ -1764,6 +1766,17 @@ export function RogueGame() {
               ))}
             </div>
           </>
+        )}
+        {game && game.actors.find((a) => a.id === game.playerId)?.classId === "fatfish" && (
+          <div className="flex items-center justify-between rounded-card border border-[#8299b5]/40 bg-[#182333]/70 px-3 py-2">
+            <div>
+              <p className="text-xs font-semibold text-[#dce8f5]">{lang === "zh" ? "大肥鱼形态" : "BIG FAT FISH FORM"}</p>
+              <p className="text-[11px] text-[#a9bed5]">{game.fatfishMode === "ranged" ? (lang === "zh" ? "远程 · 铁盆投掷" : "Ranged · Basin Toss") : (lang === "zh" ? "近战 · 铁盆重击" : "Melee · Basin Smash")}</p>
+            </div>
+            <button type="button" onClick={() => apply((g) => ({ ...g, fatfishMode: g.fatfishMode === "ranged" ? "melee" : "ranged", messages: [g.fatfishMode === "ranged" ? "大肥鱼切换回铁盆近战形态！" : "大肥鱼切换为铁盆投掷形态！", ...g.messages].slice(0,8) }))} className="rounded border border-[#b5c8dc]/50 px-3 py-1.5 text-xs text-[#e1edf8]">
+              {lang === "zh" ? "切换形态 · V" : "Switch form · V"}
+            </button>
+          </div>
         )}
         <div className="min-h-16">
           <p className="text-xs uppercase tracking-wide text-muted">{copy.log}</p>

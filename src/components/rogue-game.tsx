@@ -216,10 +216,15 @@ const COLORS: Record<Kind, string> = {
   merchant: "#d4a24a",
 };
 
-const HERO = new Image();
-HERO.src = "/player.png";
-const FATFISH_HERO = new Image();
-FATFISH_HERO.src = "/fatfish.png";
+function loadCanvasImage(src: string): HTMLImageElement | null {
+  if (typeof Image === "undefined") return null;
+  const image = new Image();
+  image.src = src;
+  return image;
+}
+
+const HERO = loadCanvasImage("/player.png");
+const FATFISH_HERO = loadCanvasImage("/fatfish.png");
 
 const SIGNS: { id: string; x: number; y: number; src: string; zh: string; en: string }[] = [
   { id: "home", x: 7.2, y: 4.6, src: "/home/house.svg", zh: "家", en: "Home" },
@@ -231,11 +236,9 @@ const SIGNS: { id: string; x: number; y: number; src: string; zh: string; en: st
   { id: "gate", x: 16, y: 16.6, src: "/home/gate.svg", zh: "地牢", en: "Vault" },
   { id: "tailor", x: 16.5, y: 3.4, src: "/home/tailor.svg", zh: "换角", en: "Roles" },
 ];
-const SIGN_IMG: Record<string, HTMLImageElement> = {};
+const SIGN_IMG: Record<string, HTMLImageElement | null> = {};
 for (const sign of SIGNS) {
-  const img = new Image();
-  img.src = sign.src;
-  SIGN_IMG[sign.id] = img;
+  SIGN_IMG[sign.id] = loadCanvasImage(sign.src);
 }
 
 function drawSign(ctx: CanvasRenderingContext2D, sign: (typeof SIGNS)[number], ox: number, oy: number, tile: number) {
@@ -461,7 +464,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
   }
   if (kind === "player") {
     const heroImage = classId === "fatfish" ? FATFISH_HERO : HERO;
-    if (heroImage.complete && heroImage.naturalWidth > 0) {
+    if (heroImage?.complete && heroImage.naturalWidth > 0) {
       const size = s * 2.35;
       ctx.drawImage(heroImage, -size / 2, -size * 0.78, size, size);
     } else {

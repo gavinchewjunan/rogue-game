@@ -553,7 +553,28 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   ctx.fillStyle="#392b43";ctx.beginPath();ctx.moveTo(X(14.55),Y(2.78));ctx.lineTo(X(16.48),Y(1.78));ctx.lineTo(X(18.4),Y(2.78));ctx.closePath();ctx.fill();
   for(const x of [15.25,17]){rect(x,3.15,.36,1.03,"#7b5592");rect(x+.14,3.2,.07,.95,"#d6b2e5");}
   rect(16.05,3.75,.82,1.1,"#6e4c6c");rect(16.13,3.83,.66,1.02,"#241923");
-  glow(6.5,5.2,3,"rgba(230,132,61,.16)");rect(4.7,4.15,3.75,2.55,"#493426");rect(4.95,4.32,3.25,2.35,"#725038");
+  // Farm beds with raised soil, planted rows and tiny leaves.
+  rect(4.15,13.15,7.1,3.9,"#344026");
+  for(let row=0;row<4;row++){
+    const yy=13.55+row*.82;
+    rect(4.45,yy,6.45,.34,"#60432c");
+    for(let col=0;col<10;col++){
+      const xx=4.68+col*.62;
+      ctx.strokeStyle="#81965a";ctx.lineWidth=Math.max(2,tile*.045);ctx.beginPath();ctx.moveTo(X(xx),Y(yy+.2));ctx.lineTo(X(xx-.08),Y(yy-.06));ctx.moveTo(X(xx),Y(yy+.2));ctx.lineTo(X(xx+.1),Y(yy-.08));ctx.stroke();
+    }
+  }
+  // Kennel and pet shelter with a little warm lantern.
+  rect(9.35,4.05,2.55,2.15,"#4b3b2d");rect(9.55,4.25,2.15,1.95,"#73533a");
+  ctx.fillStyle="#302019";ctx.beginPath();ctx.moveTo(X(9.25),Y(4.2));ctx.lineTo(X(10.62),Y(3.35));ctx.lineTo(X(12),Y(4.2));ctx.closePath();ctx.fill();
+  rect(10.05,5.05,1.15,1.15,"#241914");rect(10.16,5.16,.93,1.04,"#100d0b");
+  glow(11.5,4.55,.9,"rgba(255,190,111,.22)");
+  // Dungeon gate: heavy stone arch and iron bars.
+  rect(14.25,15.25,3.8,2.2,"#292522");
+  ctx.fillStyle="#65513c";ctx.beginPath();ctx.moveTo(X(14.25),Y(16.9));ctx.lineTo(X(14.25),Y(16.0));ctx.quadraticCurveTo(X(16.15),Y(13.45),X(18.05),Y(16));ctx.lineTo(X(18.05),Y(16.9));ctx.closePath();ctx.fill();
+  ctx.fillStyle="#130f0e";ctx.beginPath();ctx.moveTo(X(14.85),Y(16.9));ctx.lineTo(X(14.85),Y(16.05));ctx.quadraticCurveTo(X(16.15),Y(14.25),X(17.45),Y(16.05));ctx.lineTo(X(17.45),Y(16.9));ctx.closePath();ctx.fill();
+  for(let i=0;i<5;i++){ctx.strokeStyle="#9a805e";ctx.lineWidth=tile*.045;ctx.beginPath();ctx.moveTo(X(15.05+i*.28),Y(15.65));ctx.lineTo(X(15.05+i*.28),Y(16.9));ctx.stroke();}
+  glow(16.15,16.2,1.4,"rgba(185,81,44,.17)");
+    glow(6.5,5.2,3,"rgba(230,132,61,.16)");rect(4.7,4.15,3.75,2.55,"#493426");rect(4.95,4.32,3.25,2.35,"#725038");
   ctx.fillStyle="#38251d";ctx.beginPath();ctx.moveTo(X(4.42),Y(4.35));ctx.lineTo(X(6.55),Y(2.95));ctx.lineTo(X(8.55),Y(4.35));ctx.closePath();ctx.fill();
   ctx.fillStyle="#85543b";ctx.beginPath();ctx.moveTo(X(4.55),Y(4.24));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.42),Y(4.24));ctx.closePath();ctx.fill();
   rect(6,5.15,1.05,1.52,"#2b1b16");
@@ -721,9 +742,8 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   drawables.sort((a, b) => Number(a.kind === "player") - Number(b.kind === "player"));
   for (const a of drawables) {
     if (a.name === "hearth" || a.name === "farm" || a.name === "dock" || a.name === "casino" || a.name === "kennel" || a.name === "tailor") {
-      const mark = a.name === "dock" ? "#7eb6c9" : a.name === "farm" ? "#b6c97e" : a.name === "casino" ? "#e0b15a" : a.name === "kennel" ? "#d7c4a3" : a.name === "tailor" ? "#c58bdc" : "#e07a3d";
-      ctx.fillStyle = mark;
-      ctx.fillRect(ox + a.x * tile - tile * 0.28, oy + a.y * tile - tile * 0.28, tile * 0.56, tile * 0.56);
+      // Landmark buildings are drawn as complete scene art above; keep their
+      // interaction actors invisible so no flat colored placeholder covers them.
       continue;
     }
     const bob = a.kind === "player" ? Math.sin(g.clock * 7) * tile * 0.035 : 0;

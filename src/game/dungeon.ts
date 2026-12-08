@@ -55,6 +55,8 @@ export type Item =
   | { id: string; kind: "sealed"; tier: number };
 
 export type Shot = { x: number; y: number; vx: number; vy: number; life: number; dmg: number };
+export type BasinShot = { x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
+export type BasinImpact = { x: number; y: number; life: number; maxLife: number };
 export type Hazard = { x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
 
 export const POCKET_MAX = 8;
@@ -110,6 +112,8 @@ export type Game = {
   shots: Shot[];
   hazards: Hazard[];
   fatfishMode?: "melee" | "ranged";
+  basinShots?: BasinShot[];
+  basinImpacts?: BasinImpact[];
 };
 
 export const CLASSES: { id: ClassId; name: string; blurb: string; skill: SkillId; weapon: string }[] = [
@@ -882,6 +886,8 @@ function spawnFloor(prev: Actor | null, floor: number, nextId: number, classId: 
     wave: 1,
     rest: false,
     shots: [],
+    basinShots: [],
+    basinImpacts: [],
     hazards: [],
   };
   spawnWave(g);
@@ -1062,6 +1068,8 @@ function spawnTown(classId: ClassId, lang: Lang): Game {
     wave: 0,
     rest: false,
     shots: [],
+    basinShots: [],
+    basinImpacts: [],
     hazards: [],
   };
   for (let i = 0; i < tiles.length; i++) {
@@ -1678,6 +1686,8 @@ function clone(g: Game): Game {
     pocket: g.pocket.map((it) => (it ? cloneItem(it) : null)),
     quick: [...g.quick],
     shots: g.shots.map((s) => ({ ...s })),
+    basinShots: (g.basinShots ?? []).map((s) => ({ ...s })),
+    basinImpacts: (g.basinImpacts ?? []).map((s) => ({ ...s })),
     hazards: g.hazards.map((h) => ({ ...h })),
   };
 }
@@ -1726,6 +1736,16 @@ export function step(g: Game, dx: number, dy: number, descend: boolean): Game {
 
 function useSkillOn(g: Game, skill: SkillId, only: Actor | null) {
   const p = player(g);
+  if (p.classId === "fatfish" && skill === "rage" && g.fatfishMode === "ranged") {
+    const target = only ?? nearestFoe(g, 7.2);
+    if (!target) { L(g, "No target for the basin throw.", "没有可投掷铁盆的目标。"); return; }
+    const angle = Math.atan2(target.y - p.y, target.x - p.x);
+    g.basinShots ??= [];
+    g.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 10.5, vy: Math.sin(angle) * 10.5, age: 0, phase: "outbound", bonus: 4, splash: 1.25, stun: 0.85 });
+    g.aimX = target.x - p.x; g.aimY = target.y - p.y;
+    L(g, "Basin Meteor! The iron basin is launched with a shockwave.", "铁盆流星！大铁盆高速飞出，命中后引发震荡冲击波。");
+    return;
+  }
   if (skill === "mend") {
     p.hp = Math.min(p.maxHp, p.hp + 10);
     applyStatus(p, "ward", 1);
@@ -2233,8 +2253,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       next.aimX = best.x - p.x;
       next.aimY = best.y - p.y;
       if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
-        strike(next,p,best,-1,0);
-        L(next,"Iron basin thrown!","大铁盆飞出去了！");
+        const angle = Math.atan2(best.y - p.y, best.x - p.x);
+        next.basinShots ??= [];
+        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", bonus: 0, splash: 0.28, stun: 0 });
+        L(next, "Iron basin launched!", "大铁盆飞出去了！");
       } else {
         strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0);
       }
@@ -2305,6 +2327,44 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       kept.push(s);
     }
     next.shots = kept;
+    const basinKept: BasinShot[] = [];
+    for (const shot of next.basinShots ?? []) {
+      shot.age += stepDt;
+      if (shot.phase === "outbound") {
+        const oldX = shot.x, oldY = shot.y;
+        shot.x += shot.vx * stepDt; shot.y += shot.vy * stepDt;
+        const blocked = solid(next, shot.x, shot.y) || shot.age > 0.9;
+        const hit = foes(next).find((e) => Math.hypot(e.x - shot.x, e.y - shot.y) < 0.48);
+        if (hit || blocked) {
+          if (hit) {
+            strike(next, p, hit, shot.bonus);
+            for (const foe of foes(next)) {
+              if (!foe.alive || foe.id === hit.id) continue;
+              if (Math.hypot(foe.x - hit.x, foe.y - hit.y) <= shot.splash) {
+                strike(next, p, foe, Math.max(0, shot.bonus - 2));
+                if (shot.stun > 0 && foe.alive) applyStatus(foe, "stun", shot.stun);
+              }
+            }
+            if (shot.stun > 0 && hit.alive) { applyStatus(hit, "stun", shot.stun); applyStatus(hit, "slow", 1.4); }
+            next.shake = Math.max(next.shake, shot.stun > 0 ? 0.9 : 0.35);
+            L(next, shot.stun > 0 ? "Basin Meteor detonates in a crushing shockwave!" : "The iron basin crashes into its target!", shot.stun > 0 ? "铁盆流星砸中目标，爆发强力震荡波！" : "大铁盆重重砸中目标！");
+          }
+          next.basinImpacts ??= [];
+          next.basinImpacts.push({ x: shot.x, y: shot.y, life: 0.42, maxLife: 0.42 });
+          shot.phase = "returning";
+        }
+      } else {
+        const dx = p.x - shot.x, dy = p.y - shot.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const speed = 11.5;
+        shot.vx = (dx / dist) * speed; shot.vy = (dy / dist) * speed;
+        shot.x += shot.vx * stepDt; shot.y += shot.vy * stepDt;
+        if (dist < 0.42 || shot.age > 3.2) continue;
+      }
+      basinKept.push(shot);
+    }
+    next.basinShots = basinKept;
+    next.basinImpacts = (next.basinImpacts ?? []).map((effect) => ({ ...effect, life: effect.life - stepDt })).filter((effect) => effect.life > 0);
     const beat = Math.floor(next.clock / 7);
     if (next.wave > 1 && beat > next.turn) {
       next.turn = beat;
@@ -2354,6 +2414,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     if (next.wave % 5 === 0) {
       next.rest = true;
       next.shots = [];
+      next.basinShots = [];
+      next.basinImpacts = [];
       next.hazards = [];
       dropSealed(next, p.x + 0.9, p.y);
       L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");

@@ -267,10 +267,10 @@ function shade(n: number) {
   return ((n * 73856093) ^ 0x9e3779b9) >>> 0;
 }
 
-function drawHeldWeapon(ctx: CanvasRenderingContext2D, classId: string, s: number) {
+function drawHeldWeapon(ctx: CanvasRenderingContext2D, classId: string, s: number, clock = 0, attack = 0) {
   ctx.save();
   ctx.translate(s * 0.34, s * 0.02);
-  ctx.rotate(0.5);
+  ctx.rotate(0.5 + Math.sin(clock * 4.2) * 0.055 - attack * 0.72);
   ctx.strokeStyle = PARCHMENT;
   ctx.fillStyle = EMBER;
   ctx.lineWidth = Math.max(1.3, s * 0.07);
@@ -388,64 +388,78 @@ function PixelMark({ id }: { id: string }) {
 
 function drawSwing(ctx: CanvasRenderingContext2D, classId: string, aimX: number, aimY: number, cd: number, tile: number) {
   const max = classId === "archer" ? 0.38 : 0.48;
-  const t = Math.max(0, Math.min(1, cd / max));
-  if (t < 0.12) return;
+  const progress = Math.max(0, Math.min(1, 1 - cd / max));
+  if (progress < 0.04) return;
   const ang = Math.atan2(aimY, aimX);
-  const reach = tile * (0.7 + (1 - t) * 0.8);
+  const reach = tile * (0.72 + Math.sin(progress * Math.PI) * 0.42);
+  const px = Math.max(2, Math.floor(tile * 0.105));
+  const color = classId === "fatfish" ? "#dce8ff" : classId === "wizard" ? "#9ecbff" : classId === "cleric" ? "#fff0bd" : classId === "berserker" ? "#ff8a45" : classId === "assassin" ? "#c8a9ff" : classId === "archer" ? "#a9d7ee" : "#ffe0aa";
   ctx.save();
-  ctx.translate(0, 0);
   ctx.rotate(ang);
-  const px = Math.max(2, Math.floor(tile * 0.12));
-  const swingColor = classId === "fatfish" ? "#dce8ff" : classId === "wizard" ? "#9ecbff" : classId === "cleric" ? "#f3e6cf" : classId === "berserker" ? "#e07a3d" : classId === "assassin" ? "#b9a6ff" : "#f2d2a2";
-  ctx.fillStyle = swingColor;
-  if (classId !== "archer" && classId !== "wizard") {
-    ctx.save(); ctx.globalAlpha = 0.18 + (1 - t) * 0.55; ctx.strokeStyle = swingColor; ctx.lineWidth = Math.max(2, tile * 0.07); ctx.lineCap = "round";
-    ctx.beginPath(); ctx.arc(tile * 0.12, 0, tile * (0.68 + (1 - t) * 0.22), -0.82, 0.82); ctx.stroke(); ctx.restore();
-  }
-  if (classId === "archer") {
-    const x = reach * t;
-    ctx.fillRect(x, -px / 2, px * 3, px);
-    ctx.fillRect(x + px * 3, -px, px, px * 2);
-  } else if (classId === "wizard") {
-    for (const [dx, dy] of [
-      [0, 0],
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      ctx.fillRect(reach * 0.7 + dx * px, dy * px, px, px);
-    }
-  } else if (classId === "assassin") {
-    ctx.fillRect(tile * 0.2, -px * 2, px * 3, px);
-    ctx.fillRect(tile * 0.45, px, px * 3, px);
-  } else if (classId === "cleric") {
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.fillRect(Math.cos(a) * tile * 0.55, Math.sin(a) * tile * 0.55, px, px);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const fade = Math.sin(Math.min(1, progress * 1.18) * Math.PI * 0.5);
+  if (classId === "archer" || classId === "wizard") {
+    const x = reach * (0.42 + progress * 0.45);
+    const y = Math.sin(progress * Math.PI * 2) * tile * 0.08;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = tile * 0.34;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.28 + fade * 0.72;
+    ctx.beginPath(); ctx.arc(x, y, px * (classId === "wizard" ? 2.4 : 1.6), 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, tile * 0.075);
+    ctx.beginPath(); ctx.moveTo(x - tile * 0.38, y - tile * 0.04); ctx.lineTo(x + tile * 0.18, y + tile * 0.04); ctx.stroke();
+    if (classId === "wizard") {
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 + progress * 5;
+        ctx.fillRect(x + Math.cos(a) * tile * 0.18, y + Math.sin(a) * tile * 0.18, px, px);
+      }
     }
   } else if (classId === "fatfish") {
-    ctx.save(); ctx.rotate(-0.35 + (1 - t) * 1.05);
-    ctx.fillStyle = "#c6d2e3"; ctx.strokeStyle = "#f4f7ff"; ctx.lineWidth = Math.max(2, px * 0.7);
-    ctx.beginPath(); ctx.ellipse(reach * 0.55, 0, tile * 0.24, tile * 0.16, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(reach * 0.55, 0, tile * 0.16, tile * 0.09, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "#78849c"; ctx.fillRect(tile * 0.18, -px * 0.5, tile * 0.42, px); ctx.restore();
-    ctx.fillStyle = "#e8f1ff"; ctx.fillRect(reach * 0.55, -tile * 0.25, px, px); ctx.fillRect(reach * 0.55, tile * 0.2, px, px);
-  } else if (classId === "berserker") {
-    ctx.fillRect(tile * 0.15, -px * 2, px * 4, px);
-    ctx.fillRect(tile * 0.35, -px, px * 3, px);
-    ctx.fillRect(tile * 0.15, px, px * 4, px);
+    const sweep = -1.18 + progress * 2.15;
+    ctx.shadowColor = "#b8d9ff"; ctx.shadowBlur = tile * 0.42;
+    ctx.strokeStyle = "rgba(174,207,244,0.26)"; ctx.lineWidth = tile * 0.42;
+    ctx.beginPath(); ctx.arc(tile * 0.08, 0, tile * 0.78, sweep - 0.38, sweep + 0.38); ctx.stroke();
+    ctx.strokeStyle = "rgba(239,247,255," + (0.35 + fade * 0.65) + ")";
+    ctx.lineWidth = Math.max(2, tile * 0.105);
+    ctx.beginPath(); ctx.arc(tile * 0.08, 0, tile * 0.8, sweep - 0.34, sweep + 0.34); ctx.stroke();
+    ctx.save(); ctx.translate(Math.cos(sweep) * tile * 0.8, Math.sin(sweep) * tile * 0.8); ctx.rotate(sweep);
+    ctx.fillStyle = "#e7f1ff"; ctx.fillRect(-tile * 0.22, -tile * 0.14, tile * 0.44, tile * 0.28);
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(-tile * 0.22, -tile * 0.14, tile * 0.44, tile * 0.28); ctx.restore();
+    for (let i = 0; i < 5; i++) {
+      const a = sweep + (i - 2) * 0.18, d = tile * (0.72 + (i % 2) * 0.16);
+      ctx.fillStyle = "#e8f4ff"; ctx.fillRect(Math.cos(a) * d, Math.sin(a) * d, px * 1.3, px * 1.3);
+    }
   } else {
-    ctx.fillRect(tile * 0.2, -px * 2, px * 2, px);
-    ctx.fillRect(tile * 0.45, -px, px * 2, px);
-    ctx.fillRect(tile * 0.7, 0, px * 2, px);
+    const arcStart = -1.08 + progress * 1.35, arcEnd = arcStart + 1.05;
+    ctx.shadowColor = color; ctx.shadowBlur = tile * 0.38;
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.18 + fade * 0.72;
+    ctx.lineWidth = tile * (classId === "berserker" ? 0.2 : 0.12);
+    ctx.beginPath(); ctx.arc(tile * 0.08, 0, reach * 0.86, arcStart, arcEnd); ctx.stroke();
+    ctx.globalAlpha = 0.78 * fade; ctx.lineWidth = Math.max(2, tile * 0.045);
+    ctx.beginPath(); ctx.arc(tile * 0.08, 0, reach, arcStart + 0.08, arcEnd - 0.08); ctx.stroke();
+    if (classId === "assassin") {
+      ctx.beginPath(); ctx.moveTo(tile * 0.28, -tile * 0.26); ctx.lineTo(reach * 0.9, tile * 0.1);
+      ctx.moveTo(tile * 0.28, tile * 0.26); ctx.lineTo(reach * 0.9, -tile * 0.1); ctx.stroke();
+    } else if (classId === "cleric") {
+      for (let i = 0; i < 8; i++) { const a = progress * 3 + i * Math.PI / 4, d = tile * (0.48 + (i % 2) * 0.14); ctx.fillRect(Math.cos(a) * d, Math.sin(a) * d, px * 1.4, px * 1.4); }
+    } else if (classId === "berserker") {
+      ctx.fillStyle = "#ffd09a";
+      for (let i = 0; i < 4; i++) { const a = arcStart + i * 0.24; ctx.fillRect(Math.cos(a) * reach, Math.sin(a) * reach, px * 2, px * 2); }
+    }
   }
   ctx.restore();
 }
-
-function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string) {
+function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0) {
   ctx.save();
   ctx.translate(cx, cy);
+  const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
+  const breathing = Math.sin(phase);
+  const bob = kind === "player" ? breathing * s * 0.045 : breathing * s * 0.026;
+  ctx.translate(0, bob);
+  if (kind !== "potion" && kind !== "chest" && kind !== "merchant") { const squash = 1 + breathing * (kind === "player" ? 0.018 : 0.012); ctx.scale(1 / squash, squash); }
   const color = COLORS[kind];
   const r = s * 0.28;
   ctx.fillStyle = "rgba(0,0,0,0.35)";
@@ -466,13 +480,13 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
     const heroImage = classId === "fatfish" ? FATFISH_HERO : HERO;
     if (heroImage?.complete && heroImage.naturalWidth > 0) {
       const size = s * 2.35;
-      ctx.drawImage(heroImage, -size / 2, -size * 0.78, size, size);
+      ctx.save(); ctx.rotate(Math.sin(phase * 0.72) * 0.035 - attack * 0.42); ctx.drawImage(heroImage, -size / 2, -size * 0.78, size, size); ctx.restore();
     } else {
       ctx.beginPath();
       ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2);
       ctx.fill();
     }
-    drawHeldWeapon(ctx, classId, s);
+    drawHeldWeapon(ctx, classId, s, clock, attack);
   } else if (kind === "potion") {
     ctx.fillRect(-r * 0.22, -r * 0.15, r * 0.44, r * 0.9);
     ctx.fillRect(-r * 0.12, -r * 0.5, r * 0.24, r * 0.35);
@@ -635,7 +649,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.beginPath(); ctx.arc(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2, tile * (0.72 + Math.sin(g.clock * 3) * 0.08), 0, Math.PI * 2); ctx.stroke();
       if (a.name.includes("[final]")) { ctx.beginPath(); ctx.arc(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2, tile * 0.95, 0, Math.PI * 2); ctx.stroke(); } ctx.restore();
     }
-    drawGlyph(ctx, a.kind, a.classId, ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2 + bob, tile, a.rank);
+    const attackMax = a.classId === "archer" ? 0.38 : 0.48;
+    const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
+    drawGlyph(ctx, a.kind, a.classId, ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2 + bob, tile, a.rank, g.clock, attackProgress);
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";

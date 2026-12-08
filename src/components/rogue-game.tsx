@@ -599,8 +599,21 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       const heroImage = FATFISH_HERO;
       if (heroImage?.complete && heroImage.naturalWidth > 0) {
         const size = s * 2.35;
-        const idleLift = Math.sin(phase * 0.72) * s * 0.018;
+        const idleLift = Math.sin(phase * 0.72) * s * 0.025;
+        // Big Fat Fish keeps its original portrait, with a buoyant body sway
+        // and a little fin-like wobble; the iron basin is animated separately.
+        ctx.save();
+        ctx.rotate(Math.sin(clock * 3.1) * 0.035 - attack * 0.12);
         ctx.drawImage(heroImage, -size / 2, -size * 0.78 - idleLift, size, size);
+        ctx.restore();
+        ctx.fillStyle = "rgba(143,211,231,.8)";
+        for (let i=0;i<2;i++) {
+          const bx = -s*.28 + i*s*.55 + Math.sin(clock*2+i)*s*.035;
+          const by = -s*.55 - ((clock*.22+i*.5)%1)*s*.18;
+          ctx.globalAlpha = .45 + .35*Math.sin(clock*4+i);
+          ctx.beginPath(); ctx.arc(bx,by,s*.025,0,Math.PI*2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       } else {
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }

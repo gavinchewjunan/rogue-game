@@ -480,7 +480,11 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
     const heroImage = classId === "fatfish" ? FATFISH_HERO : HERO;
     if (heroImage?.complete && heroImage.naturalWidth > 0) {
       const size = s * 2.35;
-      ctx.save(); ctx.rotate(Math.sin(phase * 0.72) * 0.035 - attack * 0.42); ctx.drawImage(heroImage, -size / 2, -size * 0.78, size, size); ctx.restore();
+      ctx.save();
+      // Upright character silhouette: animate lift, not body rotation.
+      const idleLift = Math.sin(phase * 0.72) * s * 0.018;
+      ctx.drawImage(heroImage, -size / 2, -size * 0.78 - idleLift, size, size);
+      ctx.restore();
     } else {
       ctx.beginPath();
       ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2);
@@ -544,31 +548,55 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const t = g.tiles[i];
       if (t === 0) {
         const lit = vis ? WALL_LIT : WALL_DIM;
-        ctx.fillStyle = lit;
+        const wallGradient = ctx.createLinearGradient(sx, sy, sx + tile, sy + tile);
+        wallGradient.addColorStop(0, vis ? "#514438" : "#241c16");
+        wallGradient.addColorStop(0.55, lit);
+        wallGradient.addColorStop(1, vis ? "#211913" : "#100c09");
+        ctx.fillStyle = wallGradient;
         ctx.fillRect(sx, sy, tile, tile);
         if (vis) {
-          ctx.fillStyle = "rgba(231,215,184,0.07)";
-          ctx.fillRect(sx + 1, sy + 1, tile - 2, 1);
-          ctx.fillStyle = "rgba(0,0,0,0.2)";
+          ctx.fillStyle = "rgba(245,220,184,0.12)";
+          ctx.fillRect(sx + 1, sy + 1, tile - 2, Math.max(1, tile * 0.035));
+          ctx.fillRect(sx + 1, sy + 1, Math.max(1, tile * 0.035), tile - 2);
+          ctx.fillStyle = "rgba(0,0,0,0.32)";
           ctx.fillRect(sx + 1, sy + tile - 2, tile - 2, 1);
-        }
-        if (vis && shade(x + y * 3) % 5 === 0) {
-          ctx.fillStyle = "rgba(231,215,184,0.08)";
-          ctx.fillRect(sx + 2, sy + 2, tile - 4, 2);
+          ctx.fillRect(sx + tile - 2, sy + 1, 1, tile - 2);
+          const masonry = shade(x * 31 + y * 71);
+          if (masonry % 3 === 0) {
+            ctx.strokeStyle = "rgba(8,5,4,0.26)";
+            ctx.lineWidth = Math.max(1, tile * 0.025);
+            ctx.beginPath(); ctx.moveTo(sx + tile * 0.18, sy + tile * 0.42); ctx.lineTo(sx + tile * 0.82, sy + tile * 0.42); ctx.stroke();
+          }
+          if (masonry % 5 === 0) {
+            ctx.fillStyle = "rgba(231,215,184,0.11)";
+            ctx.fillRect(sx + tile * 0.22, sy + tile * 0.2, tile * 0.08, tile * 0.08);
+          }
         }
       } else {
         const grit = shade(x * 13 + y) % 18;
-        ctx.fillStyle = vis ? FLOOR_LIT : FLOOR_DIM;
+        const floorGradient = ctx.createLinearGradient(sx, sy, sx + tile, sy + tile);
+        floorGradient.addColorStop(0, vis ? "#78634c" : "#33291f");
+        floorGradient.addColorStop(0.52, vis ? FLOOR_LIT : FLOOR_DIM);
+        floorGradient.addColorStop(1, vis ? "#514131" : "#211a14");
+        ctx.fillStyle = floorGradient;
         ctx.fillRect(sx, sy, tile, tile);
         if (vis) {
-          // Subtle beveled floor edges give the dungeon more depth without
-          // changing its original tile-art language or gameplay readability.
-          ctx.fillStyle = "rgba(255,230,190,0.055)";
+          ctx.fillStyle = "rgba(255,230,190,0.10)";
           ctx.fillRect(sx + 1, sy + 1, tile - 2, 1);
           ctx.fillRect(sx + 1, sy + 1, 1, tile - 2);
-          ctx.fillStyle = "rgba(10,7,5,0.18)";
+          ctx.fillStyle = "rgba(8,5,4,0.28)";
           ctx.fillRect(sx + 1, sy + tile - 2, tile - 2, 1);
           ctx.fillRect(sx + tile - 2, sy + 1, 1, tile - 2);
+          const stone = shade(x * 97 + y * 193);
+          ctx.fillStyle = "rgba(18,12,8,0.12)";
+          ctx.fillRect(sx + tile * (0.18 + (stone % 4) * 0.1), sy + tile * (0.22 + (stone % 3) * 0.12), tile * 0.34, Math.max(1, tile * 0.025));
+          ctx.strokeStyle = "rgba(235,205,160,0.09)";
+          ctx.lineWidth = Math.max(1, tile * 0.018);
+          ctx.beginPath();
+          ctx.moveTo(sx + tile * 0.18, sy + tile * 0.72);
+          ctx.lineTo(sx + tile * 0.3, sy + tile * 0.66);
+          ctx.lineTo(sx + tile * 0.42, sy + tile * 0.7);
+          ctx.stroke();
         }
         if (vis && g.zone === "town") {
           const farm = x >= 4 && x <= 11 && y >= 13 && y <= 17;
@@ -742,6 +770,23 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const mh = MAP_H * cell;
   const mx = w - mw - 10;
   const my = 10;
+  // Warm bounce light and subtle drifting dust give the dungeon atmosphere.
+  const playerLightX = ox + p.x * tile + tile / 2;
+  const playerLightY = oy + p.y * tile + tile / 2;
+  const ambient = ctx.createRadialGradient(playerLightX, playerLightY, tile * 0.35, playerLightX, playerLightY, tile * 5.2);
+  ambient.addColorStop(0, "rgba(238,166,91,0.13)");
+  ambient.addColorStop(0.42, "rgba(190,112,61,0.055)");
+  ambient.addColorStop(1, "rgba(20,12,8,0)");
+  ctx.fillStyle = ambient; ctx.fillRect(0, 0, w, h);
+  if (g.zone === "dungeon") {
+    for (let i = 0; i < 22; i++) {
+      const drift = g.clock * (5 + (i % 4) * 2);
+      const dx = (shade(i * 43) % Math.max(1, w)) + Math.sin(drift * 0.012 + i) * 9;
+      const dy = (shade(i * 89) % Math.max(1, h) + drift * (i % 2 ? 1 : -1) + h * 4) % h;
+      ctx.fillStyle = "rgba(255,218,164,0.16)";
+      ctx.beginPath(); ctx.arc(dx, dy, i % 5 === 0 ? 1.6 : 1, 0, Math.PI * 2); ctx.fill();
+    }
+  }
   const glow = ctx.createRadialGradient(w / 2, h / 2, tile * 1.5, w / 2, h / 2, Math.max(w, h) * 0.62);
   glow.addColorStop(0, "rgba(0,0,0,0)");
   glow.addColorStop(1, "rgba(0,0,0,0.55)");
@@ -1075,41 +1120,63 @@ export function RogueGame() {
       <div className="stage relative min-h-[42vh] flex-1 lg:min-h-dvh">
         <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" />
         {!started && (
-          <div className="absolute inset-0 flex items-end justify-center overflow-auto bg-bg/80 p-4 sm:items-center">
-            <div className="pixel-panel panel w-full max-w-lg border border-line bg-surface p-5">
-              <div className="flex items-end gap-3">
-                <img src="/player.png" alt="" className="pixel-mark h-20 w-20 object-contain" />
-                <button type="button" onClick={tapSecretTitle} className="pixel-title font-display text-4xl leading-none tracking-tight" aria-label="Rogue title" title={lang === "zh" ? "旧标题似乎藏着秘密……" : "The old title seems to hide a secret…"}>ROGUE</button>
-                <LangSwitch lang={lang} onPick={pickLang} />
-              </div>
-              <p className="mt-2 text-sm text-muted">{copy.pick}</p>
-              {fishUnlocked && <p className="mb-1 text-xs font-semibold text-sky-300">{lang === "zh" ? "彩蛋已解锁：大肥鱼！" : "Easter egg unlocked: Big Fat Fish!"}</p>}
-              <p className="mt-1 text-xs text-muted">{lang === "zh" ? "先在城镇里走动。南边楼梯才是地牢，站上去才会开始。地牢里怪会追你，你自动攻击，空格闪避。" : "Walk the town first. The south stairs are the dungeon, and it starts only when you stand on them. Inside, foes chase, you auto-attack, and Space dodges."}</p>
-              <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                {CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setKlass(c.id)}
-                    className={`pixel-card class-card flex items-center gap-2 border px-2 py-2 text-left ${klass === c.id ? "is-on border-ember bg-surface-2" : "border-line"}`}
-                  >
-                    <PixelMark id={c.id} />
-                    <span>
-                      <span className="block font-display text-lg leading-none">{className(c.id, lang)}</span>
-                      <span className="mt-1 block text-xs text-muted">{classBlurb(c.id, lang)}</span>
-                    </span>
+          <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-[#080604]/78 p-3 backdrop-blur-sm sm:p-6">
+            <div className="rogue-title-screen pixel-panel panel grid w-full max-w-6xl gap-0 overflow-hidden border border-line bg-surface lg:grid-cols-[0.88fr_1.12fr]">
+              <section className="title-hero relative flex min-h-[260px] flex-col justify-between overflow-hidden p-6 sm:p-8">
+                <div className="relative z-10 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.38em] text-[#d9ad70]">{lang === "zh" ? "余烬之下 · 地牢传说" : "LEGENDS BENEATH THE EMBERS"}</p>
+                    <button type="button" onClick={tapSecretTitle} className="pixel-title mt-2 block font-display text-5xl leading-none tracking-[0.12em] sm:text-6xl" aria-label="Rogue title" title={lang === "zh" ? "旧标题似乎藏着秘密……" : "The old title seems to hide a secret…"}>ROGUE</button>
+                    <p className="mt-3 max-w-sm text-xs leading-6 text-[#c4b39a]">{lang === "zh" ? "深入被遗忘的地库，在余烬与阴影之间书写你的传说。" : "Descend into a forgotten vault. Carve your legend between ember and shadow."}</p>
+                  </div>
+                  <LangSwitch lang={lang} onPick={pickLang} />
+                </div>
+                <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
+                  <div className="title-character-glow" />
+                  <img src={klass === "fatfish" ? "/fatfish.png" : "/player.png"} alt="" className="title-character-art" />
+                </div>
+                <div className="relative z-10 flex items-end justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.25em] text-[#d9ad70]">{lang === "zh" ? "当前英雄" : "SELECTED HERO"}</p>
+                    <p className="mt-1 font-display text-3xl leading-none text-[#f1dfc1]">{className(klass, lang)}</p>
+                    <p className="mt-2 max-w-xs text-xs leading-5 text-[#b9a58b]">{classBlurb(klass, lang)}</p>
+                  </div>
+                  <span className="mb-1 rounded-full border border-[#d9ad70]/35 bg-black/25 px-3 py-1 text-[10px] tracking-[0.18em] text-[#d9ad70]">{klass === "fatfish" ? "SECRET" : "ADVENTURER"}</span>
+                </div>
+                {fishUnlocked && <p className="relative z-10 mt-3 text-xs font-semibold text-sky-300">{lang === "zh" ? "彩蛋已解锁：大肥鱼！" : "Easter egg unlocked: Big Fat Fish!"}</p>}
+                <div className="title-ornament" />
+              </section>
+              <section className="title-selection p-5 sm:p-8">
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.3em] text-[#d9ad70]">{lang === "zh" ? "集结你的队伍" : "ASSEMBLE YOUR HERO"}</p>
+                    <h2 className="mt-2 font-display text-3xl leading-none text-[#f1dfc1]">{lang === "zh" ? "选择职业" : "Choose your class"}</h2>
+                  </div>
+                  <span className="text-xs text-muted">{CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).length} {lang === "zh" ? "位英雄" : "HEROES"}</span>
+                </div>
+                <p className="mt-3 text-xs leading-5 text-muted">{copy.pick}</p>
+                <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).map((c) => (
+                    <button key={c.id} type="button" onClick={() => setKlass(c.id)} className={`hero-class-card ${klass === c.id ? "is-selected" : ""}`}>
+                      <PixelMark id={c.id} />
+                      <span className="mt-2 block font-display text-lg leading-none text-[#ead8ba]">{className(c.id, lang)}</span>
+                      <span className="mt-1 block text-[10px] leading-4 text-[#a9967c]">{c.id === "fatfish" ? (lang === "zh" ? "秘藏角色 · 铁盆重击" : "Secret · Basin Crash") : classBlurb(c.id, lang)}</span>
+                      <span className="hero-class-check">{klass === c.id ? "✓" : "＋"}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                  {hasSave && <button type="button" onClick={resume} className="title-secondary-action h-12">{lang === "zh" ? "继续冒险" : "Continue adventure"}</button>}
+                  <button type="button" onClick={() => begin(klass)} className="title-primary-action h-12 sm:col-span-2">
+                    {hasSave ? (lang === "zh" ? "使用此角色重新开始" : "Start a new run") : (lang === "zh" ? `开始冒险 · ${className(klass, lang)}` : `Begin adventure · ${className(klass, lang)}`)}
                   </button>
-                ))}
-              </div>
-              {hasSave && (
-                <button type="button" onClick={resume} className="pixel-card btn-ember mt-4 h-12 w-full bg-ember font-medium text-bg">
-                  {lang === "zh" ? "继续冒险" : "Continue"}
-                </button>
-              )}
-              <button type="button" onClick={() => begin(klass)} className={`${hasSave ? "mt-2 h-12 w-full border border-line" : "pixel-card btn-ember mt-4 h-12 w-full bg-ember font-medium text-bg"}`}>
-                {hasSave ? (lang === "zh" ? "用这个角色重新开始" : "Start over with this role") : `${copy.descendAs} ${className(klass, lang)}`}
-              </button>
-              <EmberShop lang={lang} meta={meta} onBuy={(id) => setMeta(buyMeta(id))} />
+                </div>
+                <details className="mt-4">
+                  <summary className="cursor-pointer text-xs text-[#b9a58b]">{lang === "zh" ? "余烬升级 · 永久成长" : "Ember upgrades · Permanent growth"}</summary>
+                  <EmberShop lang={lang} meta={meta} onBuy={(id) => setMeta(buyMeta(id))} />
+                </details>
+                <p className="mt-4 border-t border-[#d9ad70]/15 pt-3 text-[10px] leading-5 text-[#8e7c66]">{lang === "zh" ? "WASD / 方向键移动 · 空格闪避 · Q / R 使用快捷药剂" : "WASD / Arrow keys to move · Space to dodge · Q / R to use quick items"}</p>
+              </section>
             </div>
           </div>
         )}

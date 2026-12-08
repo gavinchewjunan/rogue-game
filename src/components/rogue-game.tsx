@@ -473,8 +473,10 @@ function drawSwing(ctx: CanvasRenderingContext2D, classId: string, aimX: number,
   }
   ctx.restore();
 }
-function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number, clock: number) {
+function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number, clock: number, attack = 0) {
   const pulse = 0.5 + Math.sin(clock * 3.2) * 0.5;
+  const stride = Math.sin(clock * 8.5);
+  const attackSwing = attack > 0 ? Math.sin(Math.min(1, attack) * Math.PI) : 0;
   const palette: Record<string, { main: string; dark: string; light: string; accent: string }> = {
     knight: { main:"#526a86", dark:"#1b2b3d", light:"#c6d0d8", accent:"#e4bd79" },
     archer: { main:"#496d4d", dark:"#1c3327", light:"#9eaa76", accent:"#c6a36b" },
@@ -486,21 +488,34 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   const c = palette[classId] ?? palette.knight!;
   const w = s * 0.78, h = s * 1.42;
   ctx.save();
-  ctx.translate(0, -s * 0.12);
+  ctx.translate(0, -s * 0.12 + Math.abs(stride) * s * 0.025);
+  // Cape and cloth sway independently to keep the silhouette alive.
+  const capeSway = stride * s * 0.055;
   // Ground shadow and trailing mantle.
   ctx.fillStyle = "rgba(0,0,0,.42)";
   ctx.beginPath(); ctx.ellipse(0, s * .62, s * .46, s * .16, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = c.dark;
   ctx.beginPath();
-  ctx.moveTo(-w*.27,-s*.18); ctx.lineTo(-w*.52,s*.48); ctx.lineTo(-w*.12,s*.36);
-  ctx.lineTo(0,s*.56); ctx.lineTo(w*.18,s*.36); ctx.lineTo(w*.52,s*.48); ctx.lineTo(w*.27,-s*.18); ctx.closePath(); ctx.fill();
+  ctx.moveTo(-w*.27,-s*.18); ctx.lineTo(-w*.52+capeSway,s*.48); ctx.lineTo(-w*.12,s*.36);
+  ctx.lineTo(0,s*.56); ctx.lineTo(w*.18,s*.36); ctx.lineTo(w*.52-capeSway,s*.48); ctx.lineTo(w*.27,-s*.18); ctx.closePath(); ctx.fill();
   ctx.fillStyle = c.main;
   ctx.beginPath(); ctx.moveTo(-w*.28,-s*.1); ctx.lineTo(-w*.36,s*.42); ctx.lineTo(0,s*.5); ctx.lineTo(w*.36,s*.42); ctx.lineTo(w*.28,-s*.1); ctx.closePath(); ctx.fill();
   // Legs and boots.
   ctx.fillStyle = c.dark;
-  ctx.fillRect(-s*.22,s*.28,s*.18,s*.29); ctx.fillRect(s*.04,s*.28,s*.18,s*.29);
-  ctx.fillStyle = classId==="cleric" ? "#e8dfc8" : "#302722";
-  ctx.fillRect(-s*.25,s*.52,s*.23,s*.12); ctx.fillRect(s*.03,s*.52,s*.23,s*.12);
+  for (const side of [-1, 1]) {
+    ctx.save(); ctx.translate(side*s*.13, s*.28); ctx.rotate(side*stride*.16);
+    ctx.fillRect(-s*.085,0,s*.17,s*.29);
+    ctx.fillStyle = classId==="cleric" ? "#e8dfc8" : "#302722";
+    ctx.fillRect(-s*.105,s*.23,s*.21,s*.12); ctx.restore();
+  }
+  // Animated arms swing with the gait; the weapon arm follows attacks.
+  for (const side of [-1, 1]) {
+    ctx.save(); ctx.translate(side*w*.28,-s*.12);
+    ctx.rotate(side*stride*.19 + (side===1 ? -attackSwing*.95 : attackSwing*.25));
+    ctx.fillStyle=c.main; ctx.fillRect(-s*.075,0,s*.15,s*.34);
+    ctx.fillStyle=c.dark; ctx.fillRect(-s*.09,s*.27,s*.18,s*.11);
+    ctx.restore();
+  }
   // Torso and shoulder armor.
   ctx.fillStyle = c.main;
   ctx.beginPath(); ctx.moveTo(-w*.31,-s*.22); ctx.lineTo(w*.31,-s*.22); ctx.lineTo(w*.25,s*.31); ctx.lineTo(-w*.25,s*.31); ctx.closePath(); ctx.fill();
@@ -590,7 +605,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }
     } else {
-      drawClassHero(ctx, classId, s, clock);
+      drawClassHero(ctx, classId, s, clock, attack);
     }
     drawHeldWeapon(ctx, classId, s, clock, attack);
   } else if (kind === "potion") {

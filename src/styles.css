@@ -369,6 +369,10 @@
 .hero-class-card:hover{transform:translateY(-3px);border-color:rgba(217,173,112,.62)}
 .hero-class-card.is-selected{border-color:#e2b879;background:linear-gradient(145deg,rgba(112,72,42,.72),rgba(48,31,22,.96));box-shadow:inset 0 0 0 1px rgba(245,204,145,.18),0 0 26px rgba(217,150,82,.12)}
 .hero-class-card .pixel-mark{width:34px;height:34px;box-shadow:2px 2px 0 #090604}
+.hero-class-card .class-portrait-badge{display:block;width:58px;height:58px;border-radius:50%;background-repeat:no-repeat;background-size:300% 200%;border:1px solid rgba(225,190,137,.62);box-shadow:0 0 0 3px rgba(12,9,8,.9),0 0 20px rgba(213,156,92,.16),inset 0 0 12px rgba(0,0,0,.35);transition:transform .2s ease,box-shadow .2s ease}
+.hero-class-card:hover .class-portrait-badge{transform:translateY(-2px) scale(1.04);box-shadow:0 0 0 3px rgba(12,9,8,.9),0 0 24px rgba(213,156,92,.28)}
+.hero-class-card.is-selected .class-portrait-badge{border-color:#f0c98e;box-shadow:0 0 0 3px rgba(12,9,8,.9),0 0 26px rgba(230,169,99,.42)}
+
 .hero-class-check{position:absolute;top:10px;right:11px;color:#d9ad70;font-size:13px}
 .title-primary-action{border:1px solid rgba(255,222,177,.35);border-radius:10px;color:#1a100c;font-weight:700;letter-spacing:.025em;background:linear-gradient(180deg,#f2c487,#d17a3e 58%,#a64e29);box-shadow:0 9px 24px rgba(150,75,34,.24),inset 0 1px 0 rgba(255,245,225,.55);transition:transform .18s ease,filter .18s ease,box-shadow .18s ease}
 .title-primary-action:hover{transform:translateY(-2px);filter:brightness(1.08);box-shadow:0 13px 30px rgba(150,75,34,.32)}

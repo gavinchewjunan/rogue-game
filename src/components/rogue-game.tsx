@@ -943,6 +943,55 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillStyle = "#fff2d6"; ctx.beginPath(); ctx.arc(0, 0, Math.max(2, tile * 0.085), 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
+    for (const basin of g.basinShots ?? []) {
+      const flight = Math.min(1, basin.age / 0.9);
+      const arc = basin.phase === "outbound" ? Math.sin(flight * Math.PI) * tile * 0.72 : Math.sin(basin.age * 18) * tile * 0.12;
+      const bx = ox + basin.x * tile + tile / 2;
+      const by = oy + basin.y * tile + tile / 2 - arc;
+      const angle = Math.atan2(basin.vy, basin.vx) + basin.age * (basin.phase === "returning" ? -13 : 10);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = basin.stun > 0 ? "rgba(151,205,255,.72)" : "rgba(226,238,255,.55)";
+      ctx.lineWidth = Math.max(2, tile * 0.11);
+      ctx.beginPath();
+      ctx.moveTo(bx - basin.vx * tile * 0.055, by - basin.vy * tile * 0.055);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.translate(bx, by);
+      ctx.rotate(angle);
+      ctx.shadowColor = basin.stun > 0 ? "#9bcfff" : "#d8e5f4";
+      ctx.shadowBlur = tile * (basin.stun > 0 ? 0.65 : 0.38);
+      ctx.fillStyle = "#9ca9bb";
+      ctx.strokeStyle = "#f1f5fb";
+      ctx.lineWidth = Math.max(1.5, tile * 0.055);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, tile * 0.34, tile * 0.2, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#65748b";
+      ctx.lineWidth = Math.max(1, tile * 0.035);
+      ctx.beginPath(); ctx.ellipse(0, 0, tile * 0.23, tile * 0.11, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    for (const effect of g.basinImpacts ?? []) {
+      const progress = 1 - effect.life / effect.maxLife;
+      const ex = ox + effect.x * tile + tile / 2;
+      const ey = oy + effect.y * tile + tile / 2;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = Math.max(0, 1 - progress);
+      ctx.strokeStyle = "#c9e5ff";
+      ctx.lineWidth = Math.max(2, tile * 0.065 * (1 - progress * 0.35));
+      ctx.shadowColor = "#9bcfff"; ctx.shadowBlur = tile * 0.4;
+      ctx.beginPath(); ctx.arc(ex, ey, tile * (0.18 + progress * 1.05), 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "#fff0c9"; ctx.lineWidth = Math.max(1, tile * 0.035);
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4 + progress * 0.5;
+        const r1 = tile * (0.25 + progress * 0.45), r2 = tile * (0.48 + progress * 0.9);
+        ctx.beginPath(); ctx.moveTo(ex + Math.cos(a) * r1, ey + Math.sin(a) * r1); ctx.lineTo(ex + Math.cos(a) * r2, ey + Math.sin(a) * r2); ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (g.pet) {
       ctx.fillStyle = g.pet === "dove" ? PARCHMENT : g.pet === "rat" ? "#c4a574" : EMBER;
       ctx.beginPath();
@@ -950,7 +999,8 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fill();
     }
     ctx.beginPath();
-    ctx.arc(ox + p.x * tile + tile / 2, oy + p.y * tile + tile / 2, attackRange(p.classId) * tile, 0, Math.PI * 2);
+    const displayReach = p.classId === "fatfish" && g.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
+    ctx.arc(ox + p.x * tile + tile / 2, oy + p.y * tile + tile / 2, displayReach * tile, 0, Math.PI * 2);
     ctx.strokeStyle = "rgba(224,122,61,0.35)";
     ctx.lineWidth = 1;
     ctx.stroke();

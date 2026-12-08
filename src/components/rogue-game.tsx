@@ -473,6 +473,88 @@ function drawSwing(ctx: CanvasRenderingContext2D, classId: string, aimX: number,
   }
   ctx.restore();
 }
+function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number, clock: number) {
+  const pulse = 0.5 + Math.sin(clock * 3.2) * 0.5;
+  const palette: Record<string, { main: string; dark: string; light: string; accent: string }> = {
+    knight: { main:"#526a86", dark:"#1b2b3d", light:"#c6d0d8", accent:"#e4bd79" },
+    archer: { main:"#496d4d", dark:"#1c3327", light:"#9eaa76", accent:"#c6a36b" },
+    wizard: { main:"#66508e", dark:"#2a1d45", light:"#b6a2e4", accent:"#8bcbef" },
+    assassin: { main:"#493b58", dark:"#17131f", light:"#a58bb7", accent:"#c58af0" },
+    cleric: { main:"#d5c6a2", dark:"#51402e", light:"#fff0c9", accent:"#f4ce73" },
+    berserker: { main:"#765044", dark:"#2c1b1a", light:"#bda58c", accent:"#e26a4c" },
+  };
+  const c = palette[classId] ?? palette.knight!;
+  const w = s * 0.78, h = s * 1.42;
+  ctx.save();
+  ctx.translate(0, -s * 0.12);
+  // Ground shadow and trailing mantle.
+  ctx.fillStyle = "rgba(0,0,0,.42)";
+  ctx.beginPath(); ctx.ellipse(0, s * .62, s * .46, s * .16, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = c.dark;
+  ctx.beginPath();
+  ctx.moveTo(-w*.27,-s*.18); ctx.lineTo(-w*.52,s*.48); ctx.lineTo(-w*.12,s*.36);
+  ctx.lineTo(0,s*.56); ctx.lineTo(w*.18,s*.36); ctx.lineTo(w*.52,s*.48); ctx.lineTo(w*.27,-s*.18); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c.main;
+  ctx.beginPath(); ctx.moveTo(-w*.28,-s*.1); ctx.lineTo(-w*.36,s*.42); ctx.lineTo(0,s*.5); ctx.lineTo(w*.36,s*.42); ctx.lineTo(w*.28,-s*.1); ctx.closePath(); ctx.fill();
+  // Legs and boots.
+  ctx.fillStyle = c.dark;
+  ctx.fillRect(-s*.22,s*.28,s*.18,s*.29); ctx.fillRect(s*.04,s*.28,s*.18,s*.29);
+  ctx.fillStyle = classId==="cleric" ? "#e8dfc8" : "#302722";
+  ctx.fillRect(-s*.25,s*.52,s*.23,s*.12); ctx.fillRect(s*.03,s*.52,s*.23,s*.12);
+  // Torso and shoulder armor.
+  ctx.fillStyle = c.main;
+  ctx.beginPath(); ctx.moveTo(-w*.31,-s*.22); ctx.lineTo(w*.31,-s*.22); ctx.lineTo(w*.25,s*.31); ctx.lineTo(-w*.25,s*.31); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c.light;
+  if(classId==="knight" || classId==="berserker") {
+    ctx.fillRect(-w*.38,-s*.22,w*.22,s*.17); ctx.fillRect(w*.16,-s*.22,w*.22,s*.17);
+    ctx.strokeStyle=c.accent;ctx.lineWidth=Math.max(1,s*.035);ctx.strokeRect(-w*.27,-s*.16,w*.54,s*.4);
+  } else {
+    ctx.fillStyle=c.dark;ctx.beginPath();ctx.moveTo(-w*.34,-s*.2);ctx.lineTo(-w*.52,s*.02);ctx.lineTo(-w*.22,s*.1);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(w*.34,-s*.2);ctx.lineTo(w*.52,s*.02);ctx.lineTo(w*.22,s*.1);ctx.closePath();ctx.fill();
+  }
+  // Class insignia / chest detail.
+  ctx.fillStyle=c.accent;
+  if(classId==="cleric"){ctx.fillRect(-s*.035,-s*.12,s*.07,s*.28);ctx.fillRect(-s*.13,-s*.02,s*.26,s*.07);}
+  else if(classId==="wizard"){ctx.beginPath();ctx.arc(0,s*.01,s*.09,0,Math.PI*2);ctx.fill();ctx.strokeStyle=c.light;ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,s*.01,s*.15,0,Math.PI*2);ctx.stroke();}
+  else if(classId==="knight"){ctx.beginPath();ctx.moveTo(0,-s*.13);ctx.lineTo(s*.11,-s*.04);ctx.lineTo(0,s*.11);ctx.lineTo(-s*.11,-s*.04);ctx.closePath();ctx.fill();}
+  else if(classId==="archer"){ctx.strokeStyle=c.accent;ctx.lineWidth=s*.045;ctx.beginPath();ctx.moveTo(-s*.15,-s*.12);ctx.lineTo(s*.15,s*.18);ctx.stroke();}
+  else if(classId==="assassin"){ctx.beginPath();ctx.moveTo(-s*.14,-s*.03);ctx.lineTo(0,s*.13);ctx.lineTo(s*.14,-s*.03);ctx.strokeStyle=c.accent;ctx.lineWidth=s*.045;ctx.stroke();}
+  else {ctx.fillRect(-s*.12,-s*.02,s*.24,s*.07);ctx.fillRect(-s*.035,-s*.14,s*.07,s*.28);}
+  // Head, hood / helmet / hair.
+  ctx.fillStyle=classId==="cleric"?"#d8b99a":"#9b806c";
+  ctx.beginPath();ctx.arc(0,-s*.37,s*.19,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=c.dark;
+  if(classId==="knight"){
+    ctx.beginPath();ctx.moveTo(-s*.22,-s*.37);ctx.lineTo(-s*.16,-s*.62);ctx.lineTo(s*.16,-s*.62);ctx.lineTo(s*.22,-s*.37);ctx.lineTo(s*.15,-s*.2);ctx.lineTo(-s*.15,-s*.2);ctx.closePath();ctx.fill();
+    ctx.fillStyle=c.light;ctx.fillRect(-s*.15,-s*.4,s*.3,s*.045);ctx.fillStyle=c.accent;ctx.fillRect(-s*.025,-s*.37,s*.05,s*.025);
+  } else {
+    ctx.beginPath();ctx.moveTo(-s*.24,-s*.29);ctx.lineTo(-s*.2,-s*.55);ctx.lineTo(0,-s*.72);ctx.lineTo(s*.2,-s*.55);ctx.lineTo(s*.24,-s*.29);ctx.lineTo(s*.14,-s*.19);ctx.lineTo(-s*.14,-s*.19);ctx.closePath();ctx.fill();
+    if(classId==="archer"||classId==="assassin"){ctx.fillStyle=c.light;ctx.fillRect(-s*.12,-s*.35,s*.24,s*.035);}
+    else {ctx.fillStyle=c.accent;ctx.beginPath();ctx.arc(0,-s*.37,s*.055,0,Math.PI*2);ctx.fill();}
+  }
+  // Class-specific silhouette props.
+  ctx.lineWidth=Math.max(1.5,s*.045);ctx.lineCap="round";ctx.lineJoin="round";
+  if(classId==="knight"){
+    ctx.fillStyle=c.dark;ctx.beginPath();ctx.moveTo(-s*.42,-s*.17);ctx.lineTo(-s*.65,-s*.1);ctx.lineTo(-s*.61,s*.2);ctx.lineTo(-s*.39,s*.29);ctx.lineTo(-s*.31,s*.02);ctx.closePath();ctx.fill();ctx.strokeStyle=c.light;ctx.stroke();
+    ctx.strokeStyle=c.light;ctx.beginPath();ctx.moveTo(s*.38,-s*.2);ctx.lineTo(s*.56,s*.3);ctx.stroke();
+  } else if(classId==="archer"){
+    ctx.strokeStyle=c.accent;ctx.beginPath();ctx.arc(s*.45,0,s*.3,-1.25,1.25);ctx.stroke();ctx.strokeStyle=c.light;ctx.beginPath();ctx.moveTo(s*.54,-s*.29);ctx.lineTo(s*.54,s*.29);ctx.stroke();
+    ctx.fillStyle="#8a633f";ctx.fillRect(-s*.37,-s*.32,s*.09,s*.38);
+  } else if(classId==="wizard"){
+    ctx.strokeStyle=c.accent;ctx.lineWidth=s*.055;ctx.beginPath();ctx.moveTo(s*.47,-s*.55);ctx.lineTo(s*.42,s*.54);ctx.stroke();
+    ctx.shadowColor=c.accent;ctx.shadowBlur=s*(.15+pulse*.15);ctx.fillStyle=c.accent;ctx.beginPath();ctx.arc(s*.47,-s*.57,s*.1,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+  } else if(classId==="assassin"){
+    ctx.strokeStyle=c.light;ctx.lineWidth=s*.055;ctx.beginPath();ctx.moveTo(-s*.48,-s*.08);ctx.lineTo(-s*.65,s*.23);ctx.moveTo(s*.43,-s*.08);ctx.lineTo(s*.61,s*.22);ctx.stroke();
+  } else if(classId==="cleric"){
+    ctx.strokeStyle=c.accent;ctx.lineWidth=s*.045;ctx.beginPath();ctx.arc(0,-s*.48,s*.29,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+    ctx.shadowColor=c.accent;ctx.shadowBlur=s*.2;ctx.fillStyle=c.accent;ctx.beginPath();ctx.arc(s*.35,-s*.04,s*.09,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+  } else {
+    ctx.strokeStyle=c.accent;ctx.lineWidth=s*.07;ctx.beginPath();ctx.moveTo(s*.38,-s*.06);ctx.lineTo(s*.62,s*.38);ctx.stroke();
+    ctx.fillStyle="#b9a18a";ctx.beginPath();ctx.moveTo(s*.52,s*.15);ctx.lineTo(s*.78,s*.02);ctx.lineTo(s*.85,s*.32);ctx.lineTo(s*.61,s*.45);ctx.closePath();ctx.fill();ctx.strokeStyle=c.accent;ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -498,18 +580,17 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
     ctx.strokeStyle = color;
   }
   if (kind === "player") {
-    const heroImage = classId === "fatfish" ? FATFISH_HERO : HERO;
-    if (heroImage?.complete && heroImage.naturalWidth > 0) {
-      const size = s * 2.35;
-      ctx.save();
-      // Upright character silhouette: animate lift, not body rotation.
-      const idleLift = Math.sin(phase * 0.72) * s * 0.018;
-      ctx.drawImage(heroImage, -size / 2, -size * 0.78 - idleLift, size, size);
-      ctx.restore();
+    if (classId === "fatfish") {
+      const heroImage = FATFISH_HERO;
+      if (heroImage?.complete && heroImage.naturalWidth > 0) {
+        const size = s * 2.35;
+        const idleLift = Math.sin(phase * 0.72) * s * 0.018;
+        ctx.drawImage(heroImage, -size / 2, -size * 0.78 - idleLift, size, size);
+      } else {
+        ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
+      }
     } else {
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2);
-      ctx.fill();
+      drawClassHero(ctx, classId, s, clock);
     }
     drawHeldWeapon(ctx, classId, s, clock, attack);
   } else if (kind === "potion") {

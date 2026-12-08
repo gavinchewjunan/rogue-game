@@ -1,0 +1,358 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #120e0b;
+  --color-surface: #1c1612;
+  --color-surface-2: #2c241c;
+  --color-fg: #e7d7b8;
+  --color-muted: #a89880;
+  --color-ember: #e07a3d;
+  --color-blood: #8f2d2d;
+  --color-line: #3a3128;
+  --font-display: "Fraunces", "Palatino Linotype", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-mono);
+    min-height: 100%;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  body {
+    margin: 0;
+  }
+}
+
+.rogue {
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(224, 122, 61, 0.18), transparent 46%),
+    var(--color-bg);
+}
+
+.rogue .stage {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(224, 122, 61, 0.08), transparent 28%),
+    #0c0907;
+}
+
+.rogue .sheet,
+.rogue .panel {
+  background: linear-gradient(180deg, #2a211b 0%, #1c1612 42%);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+}
+
+.rogue .sheet {
+  border-left: 1px solid var(--color-line);
+}
+
+.rogue button {
+  transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.rogue button:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.rogue button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rogue button:disabled {
+  cursor: not-allowed;
+}
+
+.rogue .btn-ember {
+  background: linear-gradient(180deg, #f3a35a, #c85a22);
+  color: #1a100c;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 214, 0.45);
+}
+
+.meter {
+  height: 0.55rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #120e0b;
+  border: 1px solid #3a3128;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.meter > .meter-blood {
+  background: linear-gradient(90deg, #6d2424, #d45a4a);
+}
+
+.meter > .meter-ember {
+  background: linear-gradient(90deg, #a34b1e, #f0a15a);
+}
+
+.meter > .meter-fg {
+  background: linear-gradient(90deg, #8d7b62, #f3e6cf);
+}
+
+.class-card {
+  border: 1px solid var(--color-line);
+  background: rgba(18, 14, 11, 0.35);
+  text-align: left;
+}
+
+.class-card.is-on {
+  border-color: var(--color-ember);
+  background: #2c241c;
+  box-shadow: inset 0 0 0 1px rgba(224, 122, 61, 0.35);
+}
+
+.slot {
+  border: 1px solid #3a3128;
+  background: #241c16;
+  color: var(--color-fg);
+}
+
+.slot.is-on {
+  border-color: var(--color-ember);
+  background: var(--color-ember);
+  color: #1a100c;
+}
+
+.pixel-panel {
+  border-radius: 1rem;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 231, 195, 0.08);
+}
+
+.pixel-title {
+  letter-spacing: 0.1em;
+  text-shadow: 0 4px 18px rgba(224, 122, 61, 0.28);
+}
+
+.pixel-mark {
+  image-rendering: auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  box-shadow: 3px 3px 0 #070504;
+}
+
+.pixel-card {
+  border-radius: 0.8rem;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 231, 195, 0.05);
+}
+
+.stick {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(224, 122, 61, 0.2), transparent 62%),
+    var(--color-surface-2);
+  box-shadow: inset 0 0 0 2px #3a3128;
+}
+
+
+/* Enhanced 2D RPG presentation: layered surfaces, clearer focus and restrained gold accents. */
+.rogue {
+  --rpg-gold: #d9ad70;
+  --rpg-gold-soft: rgba(217, 173, 112, 0.18);
+  --rpg-edge: rgba(217, 173, 112, 0.28);
+  background:
+    radial-gradient(ellipse at 50% -12%, rgba(224, 122, 61, 0.2), transparent 48%),
+    radial-gradient(ellipse at 100% 100%, rgba(93, 58, 38, 0.16), transparent 42%),
+    var(--color-bg);
+}
+
+.rogue .stage {
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(217, 173, 112, 0.07), transparent 42%),
+    linear-gradient(145deg, #100c0a, #090706 72%);
+  box-shadow: inset 0 0 0 1px rgba(217, 173, 112, 0.08);
+}
+
+.rogue .panel,
+.rogue .sheet {
+  border-color: var(--rpg-edge);
+  background:
+    linear-gradient(145deg, rgba(57, 42, 31, 0.96), rgba(25, 19, 15, 0.98) 58%),
+    var(--color-surface);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 231, 195, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.rogue button:focus-visible,
+.rogue [role="button"]:focus-visible,
+.rogue input:focus-visible,
+.rogue select:focus-visible {
+  outline: 2px solid var(--rpg-gold);
+  outline-offset: 3px;
+}
+
+.rogue .class-card {
+  border-color: rgba(217, 173, 112, 0.2);
+  background: linear-gradient(145deg, rgba(42, 32, 25, 0.88), rgba(18, 14, 11, 0.9));
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.rogue .class-card:hover:not(:disabled) {
+  border-color: rgba(217, 173, 112, 0.65);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+.rogue .class-card.is-on {
+  border-color: var(--rpg-gold);
+  background: linear-gradient(145deg, rgba(111, 69, 39, 0.58), rgba(43, 30, 22, 0.96));
+  box-shadow: inset 0 0 0 1px var(--rpg-gold-soft), 0 0 24px rgba(217, 173, 112, 0.08);
+}
+
+.rogue .meter {
+  background: #0b0807;
+  border-color: rgba(217, 173, 112, 0.2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.rogue .meter > span {
+  box-shadow: 0 0 10px currentColor;
+  transition: width 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rogue *,
+  .rogue *::before,
+  .rogue *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* Refined 2D RPG finish: readable depth, restrained ornament and calmer interaction states. */
+.rogue .stage canvas {
+  image-rendering: auto;
+}
+
+.rogue .panel,
+.rogue .sheet,
+.rogue .pixel-panel {
+  border-radius: 1rem;
+}
+
+.rogue .class-card,
+.rogue .slot,
+.rogue button.rounded-card {
+  box-shadow: inset 0 1px 0 rgba(255, 231, 195, 0.035);
+}
+
+.rogue button:disabled {
+  filter: saturate(0.55);
+}
+
+.rogue .rpg-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--rpg-edge), transparent);
+}
+
+/* Phase 8: finish pass for a more legible, responsive RPG presentation. */
+.rogue {
+  min-height: 100svh;
+  isolation: isolate;
+}
+
+.rogue .stage {
+  min-width: 0;
+  min-height: min(62svh, 42rem);
+  overflow: hidden;
+}
+
+.rogue .stage canvas {
+  display: block;
+  outline: none;
+}
+
+.rogue .panel,
+.rogue .sheet {
+  border: 1px solid rgba(217, 173, 112, 0.26);
+}
+
+.rogue .stage > .panel,
+.rogue .stage > div > .panel {
+  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 231, 195, 0.08);
+}
+
+.rogue .btn-ember {
+  background: linear-gradient(180deg, #efad69 0%, #d77737 54%, #a94c25 100%);
+  border: 1px solid rgba(255, 220, 174, 0.28);
+  box-shadow: 0 8px 22px rgba(143, 65, 30, 0.2), inset 0 1px 0 rgba(255, 239, 218, 0.42);
+}
+
+.rogue .btn-ember:hover:not(:disabled) {
+  filter: brightness(1.08) saturate(1.08);
+  box-shadow: 0 10px 26px rgba(143, 65, 30, 0.28), inset 0 1px 0 rgba(255, 239, 218, 0.48);
+}
+
+.rogue .meter > span {
+  position: relative;
+  overflow: hidden;
+}
+
+.rogue .meter > span::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,0.16), transparent 58%);
+  content: "";
+}
+
+@media (min-width: 1024px) {
+  .rogue .stage {
+    min-height: 100svh;
+    height: 100svh;
+  }
+}
+
+@media (max-width: 1023px) {
+  .rogue .stage {
+    min-height: 58svh;
+    flex: 1 0 58svh;
+  }
+
+  .rogue .stage > div[class*="absolute"] .panel,
+  .rogue .stage > div[class*="absolute"] > div {
+    max-height: min(72svh, 42rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 520px) {
+  .rogue .stage {
+    min-height: 54svh;
+    flex-basis: 54svh;
+  }
+
+  .rogue .pixel-title {
+    font-size: clamp(2rem, 11vw, 2.5rem);
+  }
+
+  .rogue .pixel-panel {
+    padding: 1rem;
+  }
+}
+
+@supports (padding: max(0px)) {
+  .rogue .stage > div[class*="bottom"] {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}

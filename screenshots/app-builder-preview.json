@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Rogue",
+      "hasCanvas": true,
+      "bodyTextLen": 324,
+      "bodyTextHash": "1865495ff050fdf18704b1484c1c06d4200909a710971d7ba44b7f3085bc0216",
+      "bodyTextPrefix": "Rogue A candlelit vault of rooms and corridors. Bump into creatu",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Rogue",
+      "hasCanvas": true,
+      "bodyTextLen": 333,
+      "bodyTextHash": "0f9a17dee168f4fe60e7055c90aee76cba89afbc4f96e4739d103df82e8d30ab",
+      "bodyTextPrefix": "Rogue Floor 1 Rogue A candlelit vault of rooms and corridors. Bu",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-preview.json"
+}

@@ -1,0 +1,2350 @@
+import { harvestPlot, homeUpgradeCost, loadHome, PETS, placeAt, plantPlot, recordKill, rememberEcho, rollFish, setFavor, setPet, takeFavor, upgradeHome, waterPlot, type Favor, type PetId, type PlaceId } from "./home";
+
+export const MAP_W = 34;
+export const MAP_H = 22;
+
+export type Tile = 0 | 1 | 2;
+export type ClassId = "knight" | "archer" | "wizard" | "assassin" | "cleric" | "berserker" | "fatfish";
+export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legend";
+export type SkillId = "cleave" | "volley" | "bolt" | "shadowstep" | "mend" | "smite" | "rage";
+export type StatusId = "bleed" | "slow" | "shock" | "exposed" | "ward" | "marked" | "stun";
+export type Rank = "normal" | "elite" | "boss" | "elite-boss";
+export type FoeAffix = "swift" | "bulwark" | "siphon" | "volatile";
+export type FoeKind = "rat" | "spider" | "skeleton" | "goblin" | "cultist" | "orc" | "wraith" | "brute" | "champion";
+export type Kind = "player" | FoeKind | "potion" | "chest" | "merchant";
+export type Lang = "en" | "zh";
+
+export type Weapon = { name: string; rarity: Rarity; bonus: number; classId: ClassId };
+export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number };
+export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
+
+export type Actor = {
+  id: number;
+  kind: Kind;
+  name: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  xp: number;
+  alive: boolean;
+  rank: Rank;
+  classId: ClassId;
+  stamina: number;
+  maxStamina: number;
+  mana: number;
+  maxMana: number;
+  weapon: Weapon;
+  armor: Armor | null;
+  charm: Charm | null;
+  skills: SkillId[];
+  statuses: { id: StatusId; turns: number }[];
+  affix?: FoeAffix;
+};
+
+export type Item =
+  | { id: string; kind: "potion"; heal: number }
+  | { id: string; kind: "tonic" }
+  | { id: string; kind: "weapon"; weapon: Weapon }
+  | { id: string; kind: "armor"; armor: Armor }
+  | { id: string; kind: "charm"; charm: Charm }
+  | { id: string; kind: "book"; skill: SkillId }
+  | { id: string; kind: "fish"; nameZh: string; nameEn: string; heal: number; price: number }
+  | { id: string; kind: "sealed"; tier: number };
+
+export type Shot = { x: number; y: number; vx: number; vy: number; life: number; dmg: number };
+export type Hazard = { x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
+
+export const POCKET_MAX = 8;
+export const CHEST_MAX = 16;
+
+export type Offer =
+  | { id: string; kind: "potion"; price: number; name: string }
+  | { id: string; kind: "tonic"; price: number; name: string }
+  | { id: string; kind: "weapon"; price: number; name: string; weapon: Weapon }
+  | { id: string; kind: "book"; price: number; name: string; skill: SkillId };
+
+export type Game = {
+  floor: number;
+  tiles: Tile[];
+  visible: boolean[];
+  explored: boolean[];
+  actors: Actor[];
+  playerId: number;
+  messages: string[];
+  turn: number;
+  over: boolean;
+  shake: number;
+  score: number;
+  best: number;
+  nextId: number;
+  gold: number;
+  battleId: number | null;
+  shopOpen: boolean;
+  shopNear: boolean;
+  offers: Offer[];
+  lang: Lang;
+  embersGained: number;
+  clock: number;
+  lootAt: number;
+  iframe: number;
+  dash: number;
+  dashX: number;
+  dashY: number;
+  attackCd: number;
+  dodgeCd: number;
+  aimX: number;
+  aimY: number;
+  zone: "town" | "dungeon";
+  pocket: (Item | null)[];
+  quick: [number | null, number | null];
+  place: PlaceId | null;
+  focus: PlaceId | null;
+  favor: Favor;
+  pet: PetId | null;
+  guard: boolean;
+  wave: number;
+  rest: boolean;
+  shots: Shot[];
+  hazards: Hazard[];
+};
+
+export const CLASSES: { id: ClassId; name: string; blurb: string; skill: SkillId; weapon: string }[] = [
+  { id: "knight", name: "Knight", blurb: "Ribbon rapier. Cleave cuts and leaves a bleed.", skill: "cleave", weapon: "ribbon rapier" },
+  { id: "archer", name: "Archer", blurb: "Hairpin bow. Volley slows the next blow.", skill: "volley", weapon: "hairpin bow" },
+  { id: "wizard", name: "Wizard", blurb: "Star wand. Bolt ignores armor and shocks.", skill: "bolt", weapon: "star wand" },
+  { id: "assassin", name: "Assassin", blurb: "Twin hatpins. Shadowstep exposes armor.", skill: "shadowstep", weapon: "twin hatpins" },
+  { id: "cleric", name: "Cleric", blurb: "Silver bell. Smite marks a foe and mends you.", skill: "smite", weapon: "silver bell" },
+  { id: "berserker", name: "Berserker", blurb: "Iron skillet. Rage hits hard and stuns.", skill: "rage", weapon: "iron skillet" },
+  { id: "fatfish", name: "大肥鱼", blurb: "A secret maid with a legendary iron basin. Basin Crash stuns nearby foes.", skill: "rage", weapon: "大铁盆" },
+];
+
+export const STATUS_INFO: Record<StatusId, string> = {
+  bleed: "Bleed",
+  slow: "Slow",
+  shock: "Shock",
+  exposed: "Exposed",
+  ward: "Ward",
+  marked: "Marked",
+  stun: "Stun",
+};
+
+export const SKILL_INFO: Record<SkillId, { name: string; cost: number; pool: "stamina" | "mana"; status: StatusId; hint: string }> = {
+  cleave: { name: "Cleave", cost: 4, pool: "stamina", status: "bleed", hint: "Deep cut. Bleed deals 2 for 2 turns." },
+  volley: { name: "Volley", cost: 3, pool: "stamina", status: "slow", hint: "Pinning shot. Slow halves their next blow." },
+  bolt: { name: "Bolt", cost: 4, pool: "mana", status: "shock", hint: "Ignores 2 armor. Shock adds 2 damage taken." },
+  shadowstep: { name: "Shadowstep", cost: 4, pool: "stamina", status: "exposed", hint: "Deep stab. Exposed lowers armor by 2." },
+  mend: { name: "Mend", cost: 3, pool: "mana", status: "ward", hint: "Heal 10. Ward softens the next hit by 4." },
+  smite: { name: "Smite", cost: 4, pool: "mana", status: "marked", hint: "Holy strike, heal 3. Marked adds 2 damage taken." },
+  rage: { name: "Rage", cost: 5, pool: "stamina", status: "stun", hint: "Brutal blow. Stun skips their next action." },
+};
+
+const LANG_KEY = "rogue-lang";
+
+export function loadLang(): Lang {
+  try {
+    return localStorage.getItem(LANG_KEY) === "zh" ? "zh" : "en";
+  } catch {
+    return "en";
+  }
+}
+export function rememberLang(lang: Lang) {
+  saveLang(lang);
+}
+function saveLang(lang: Lang) {
+  try {
+    localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    /* ignore */
+  }
+}
+
+const CLASS_TEXT: Record<Lang, Record<ClassId, { name: string; blurb: string; weapon: string }>> = {
+  en: {
+    knight: { name: "Knight", blurb: "Ribbon rapier. Cleave cuts and leaves a bleed.", weapon: "ribbon rapier" },
+    archer: { name: "Archer", blurb: "Hairpin bow. Volley slows the next blow.", weapon: "hairpin bow" },
+    wizard: { name: "Wizard", blurb: "Star wand. Bolt ignores armor and shocks.", weapon: "star wand" },
+    assassin: { name: "Assassin", blurb: "Twin hatpins. Shadowstep exposes armor.", weapon: "twin hatpins" },
+    cleric: { name: "Cleric", blurb: "Silver bell. Smite marks a foe and mends you.", weapon: "silver bell" },
+    berserker: { name: "Berserker", blurb: "Iron skillet. Rage hits hard and stuns.", weapon: "iron skillet" },
+    fatfish: { name: "Big Fat Fish", blurb: "Secret maid. A legendary iron basin delivers a stunning crash.", weapon: "iron basin" },
+  },
+  zh: {
+    knight: { name: "骑士", blurb: "缎带细剑。顺劈会留下流血。", weapon: "缎带细剑" },
+    archer: { name: "弓手", blurb: "发簪短弓。齐射会减缓下一次攻击。", weapon: "发簪短弓" },
+    wizard: { name: "法师", blurb: "星杖。奥术弹无视护甲并造成感电。", weapon: "星杖" },
+    assassin: { name: "刺客", blurb: "双帽针。影步会破甲。", weapon: "双帽针" },
+    cleric: { name: "牧师", blurb: "银铃。惩击标记敌人并治愈你。", weapon: "银铃" },
+    berserker: { name: "狂战士", blurb: "铁锅。狂怒重击并眩晕。", weapon: "铁锅" },
+    fatfish: { name: "大肥鱼", blurb: "隐藏女仆角色。挥舞传说铁盆，重击周围敌人并造成眩晕。", weapon: "大铁盆" },
+  },
+};
+
+const SKILL_TEXT: Record<Lang, Record<SkillId, { name: string; hint: string }>> = {
+  en: {
+    cleave: { name: "Cleave", hint: "Deep cut. Bleed deals 2 for 2 turns." },
+    volley: { name: "Volley", hint: "Pinning shot. Slow halves their next blow." },
+    bolt: { name: "Bolt", hint: "Ignores 2 armor. Shock adds 2 damage taken." },
+    shadowstep: { name: "Shadowstep", hint: "Deep stab. Exposed lowers armor by 2." },
+    mend: { name: "Mend", hint: "Heal 10. Ward softens the next hit by 4." },
+    smite: { name: "Smite", hint: "Holy strike, heal 3. Marked adds 2 damage taken." },
+    rage: { name: "Rage", hint: "Brutal blow. Stun skips their next action." },
+  },
+  zh: {
+    cleave: { name: "顺劈", hint: "深砍。流血在 2 回合内各造成 2 点伤害。" },
+    volley: { name: "齐射", hint: "压制射击。迟缓使下一次攻击伤害减半。" },
+    bolt: { name: "奥术弹", hint: "无视 2 点护甲。感电使受到的伤害 +2。" },
+    shadowstep: { name: "影步", hint: "深刺。破甲使护甲 -2。" },
+    mend: { name: "治愈", hint: "回复 10 点生命。守护使下一次受击 -4。" },
+    smite: { name: "惩击", hint: "神圣打击并回复 3 点。标记使受到的伤害 +2。" },
+    rage: { name: "狂怒", hint: "重击。眩晕会跳过下一次行动。" },
+  },
+};
+
+const STATUS_TEXT: Record<Lang, Record<StatusId, string>> = {
+  en: { bleed: "Bleed", slow: "Slow", shock: "Shock", exposed: "Exposed", ward: "Ward", marked: "Marked", stun: "Stun" },
+  zh: { bleed: "流血", slow: "迟缓", shock: "感电", exposed: "破甲", ward: "守护", marked: "标记", stun: "眩晕" },
+};
+
+const RARITY_TEXT: Record<Lang, Record<Rarity, string>> = {
+  en: { common: "common", uncommon: "uncommon", rare: "rare", epic: "epic", legend: "legend" },
+  zh: { common: "普通", uncommon: "优秀", rare: "稀有", epic: "史诗", legend: "传说" },
+};
+
+const FOE_TEXT: Record<Lang, Record<FoeKind, string>> = {
+  en: { rat: "cave rat", spider: "cave spider", skeleton: "skeleton", goblin: "goblin", cultist: "cultist", orc: "orc", wraith: "wraith", brute: "brute", champion: "champion" },
+  zh: { rat: "洞鼠", spider: "洞蛛", skeleton: "骷髅", goblin: "哥布林", cultist: "邪教徒", orc: "兽人", wraith: "怨灵", brute: "蛮兵", champion: "冠军" },
+};
+
+const RANK_TEXT: Record<Lang, Record<Rank, string>> = {
+  en: { normal: "", elite: "Elite ", boss: "Boss ", "elite-boss": "Elite boss " },
+  zh: { normal: "", elite: "精英", boss: "首领", "elite-boss": "精英首领" },
+};
+
+const WEAPON_TEXT: Record<Lang, Record<ClassId, Record<Rarity, string>>> = {
+  en: {
+    knight: { common: "ribbon rapier", uncommon: "lace edge", rare: "maid's honor", epic: "vow needle", legend: "dawn ribbon" },
+    archer: { common: "hairpin bow", uncommon: "ribbon recurve", rare: "quiet pinbow", epic: "storm ribbon", legend: "starlit pin" },
+    wizard: { common: "star wand", uncommon: "teacup rod", rare: "glyph wand", epic: "night scepter", legend: "azure star" },
+    assassin: { common: "twin hatpins", uncommon: "paired needles", rare: "night pins", epic: "widow pins", legend: "kingspin" },
+    cleric: { common: "silver bell", uncommon: "oath bell", rare: "sun chime", epic: "martyr bell", legend: "dawn bell" },
+    berserker: { common: "iron skillet", uncommon: "heavy pan", rare: "blood pan", epic: "war skillet", legend: "world pan" },
+    fatfish: { common: "iron basin", uncommon: "polished basin", rare: "maid's basin", epic: "thunder basin", legend: "basin of destiny" },
+  },
+  zh: {
+    knight: { common: "缎带细剑", uncommon: "蕾丝刃", rare: "女仆之誉", epic: "誓约针", legend: "黎明缎带" },
+    archer: { common: "发簪短弓", uncommon: "缎带反曲", rare: "静音簪弓", epic: "风暴缎带", legend: "星光发簪" },
+    wizard: { common: "星杖", uncommon: "茶杯短杖", rare: "符文星杖", epic: "夜色权杖", legend: "湛蓝之星" },
+    assassin: { common: "双帽针", uncommon: "成对细针", rare: "夜针", epic: "寡妇帽针", legend: "王针" },
+    cleric: { common: "银铃", uncommon: "誓约铃", rare: "日耀风铃", epic: "殉道铃", legend: "破晓铃" },
+    berserker: { common: "铁锅", uncommon: "厚底锅", rare: "血锅", epic: "战锅", legend: "裂世锅" },
+    fatfish: { common: "铁盆", uncommon: "亮面铁盆", rare: "女仆专用盆", epic: "雷鸣铁盆", legend: "命运之盆" },
+  },
+};
+
+export function className(id: ClassId, lang: Lang) {
+  return CLASS_TEXT[lang][id].name;
+}
+export function classBlurb(id: ClassId, lang: Lang) {
+  return CLASS_TEXT[lang][id].blurb;
+}
+export function skillName(id: SkillId, lang: Lang) {
+  return SKILL_TEXT[lang][id].name;
+}
+export function skillHint(id: SkillId, lang: Lang) {
+  return SKILL_TEXT[lang][id].hint;
+}
+export function statusName(id: StatusId, lang: Lang) {
+  return STATUS_TEXT[lang][id];
+}
+export function rarityName(id: Rarity, lang: Lang) {
+  return RARITY_TEXT[lang][id];
+}
+export function weaponLabel(w: Weapon, lang: Lang) {
+  if (!w.name) return "";
+  return `${RARITY_TEXT[lang][w.rarity]} ${WEAPON_TEXT[lang][w.classId][w.rarity]}`;
+}
+export function actorLabel(a: Actor, lang: Lang) {
+  if (a.kind === "player") return CLASS_TEXT[lang][a.classId].name;
+  if (a.kind === "chest") return lang === "zh" ? "宝箱" : "treasure chest";
+  if (a.kind === "merchant") return lang === "zh" ? "地库商人" : "vault merchant";
+  if (a.kind === "potion") return lang === "zh" ? "药水" : "potion";
+  if (a.name.includes("curtain") && a.rank === "boss") return lang === "zh" ? "幕主" : "Curtain";
+  if (a.name.includes("curtain") && a.rank === "elite-boss") return lang === "zh" ? "醒幕" : "Awake curtain";
+  const affix = a.affix ? ({ swift: lang === "zh" ? "迅捷" : "Swift ", bulwark: lang === "zh" ? "铁壁" : "Ironbound ", siphon: lang === "zh" ? "嗜血" : "Bloodbound ", volatile: lang === "zh" ? "爆裂" : "Volatile " } as const)[a.affix] : "";
+  return `${affix}${RANK_TEXT[lang][a.rank]}${FOE_TEXT[lang][a.kind]}`;
+}
+export function offerLabel(o: Offer, lang: Lang) {
+  if (o.kind === "potion") return lang === "zh" ? "治疗药水" : "healing potion";
+  if (o.kind === "tonic") return lang === "zh" ? "凝神药" : "focus tonic";
+  if (o.kind === "weapon") return weaponLabel(o.weapon, lang);
+  return lang === "zh" ? `${skillName(o.skill, lang)}技能书` : `book of ${skillName(o.skill, "en")}`;
+}
+
+function L(g: Game, en: string, zh: string) {
+  pushMsg(g, g.lang === "zh" ? zh : en);
+}
+
+const RARITY_BONUS: Record<Rarity, number> = { common: 1, uncommon: 2, rare: 4, epic: 6, legend: 9 };
+const BEST_KEY = "rogue-best-floor";
+
+function idx(x: number, y: number) {
+  return Math.floor(y) * MAP_W + Math.floor(x);
+}
+export function tileIndex(x: number, y: number) {
+  return idx(x, y);
+}
+function inBounds(x: number, y: number) {
+  return x > 0 && y > 0 && x < MAP_W - 1 && y < MAP_H - 1;
+}
+function tileAt(g: Game, x: number, y: number): Tile {
+  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return 0;
+  return g.tiles[idx(x, y)]!;
+}
+export function player(g: Game) {
+  return g.actors.find((a) => a.id === g.playerId)!;
+}
+export function power(a: Actor) {
+  return a.atk + a.weapon.bonus + (a.weapon.classId === a.classId ? 1 : 0);
+}
+export function guardOf(a: Actor) {
+  return a.def + (a.armor?.bonus ?? 0);
+}
+function loadBest() {
+  try {
+    return Number(localStorage.getItem(BEST_KEY) || "0") || 0;
+  } catch {
+    return 0;
+  }
+}
+function saveBest(n: number) {
+  try {
+    localStorage.setItem(BEST_KEY, String(n));
+  } catch {
+    /* ignore */
+  }
+}
+
+export type MetaId = "vitality" | "purse" | "breath" | "spark" | "edge" | "grit" | "reflex";
+
+export type MetaState = {
+  embers: number;
+  runs: number;
+  ranks: Record<MetaId, number>;
+};
+
+export const META_TRACKS: { id: MetaId; max: number; base: number; en: string; zh: string; gainEn: string; gainZh: string }[] = [
+  { id: "vitality", max: 5, base: 4, en: "Blood memory", zh: "血之记忆", gainEn: "+4 life", gainZh: "+4 生命" },
+  { id: "purse", max: 5, base: 3, en: "Buried purse", zh: "埋下的钱袋", gainEn: "+12 starting gold", gainZh: "开局 +12 金" },
+  { id: "breath", max: 3, base: 6, en: "Second wind", zh: "余息", gainEn: "+1 stamina", gainZh: "+1 体力" },
+  { id: "spark", max: 3, base: 6, en: "Old spark", zh: "旧火花", gainEn: "+1 mana", gainZh: "+1 法力" },
+  { id: "edge", max: 3, base: 8, en: "Keener edge", zh: "更利的刃", gainEn: "+1 attack", gainZh: "+1 攻击" },
+  { id: "grit", max: 3, base: 9, en: "Iron resolve", zh: "钢铁意志", gainEn: "+1 defense", gainZh: "+1 防御" },
+  { id: "reflex", max: 3, base: 10, en: "Quick reflexes", zh: "迅捷反射", gainEn: "5% faster dodge recovery", gainZh: "闪避恢复加快 5%" },
+];
+
+const META_KEY = "rogue-meta";
+const EMPTY_RANKS: Record<MetaId, number> = { vitality: 0, purse: 0, breath: 0, spark: 0, edge: 0, grit: 0, reflex: 0 };
+
+export function loadMeta(): MetaState {
+  try {
+    const raw = JSON.parse(localStorage.getItem(META_KEY) || "null") as Partial<MetaState> | null;
+    return {
+      embers: Math.max(0, Number(raw?.embers) || 0),
+      runs: Math.max(0, Number(raw?.runs) || 0),
+      ranks: { ...EMPTY_RANKS, ...(raw?.ranks ?? {}) },
+    };
+  } catch {
+    return { embers: 0, runs: 0, ranks: { ...EMPTY_RANKS } };
+  }
+}
+
+function saveMeta(meta: MetaState) {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function metaCost(id: MetaId, rank: number) {
+  const track = META_TRACKS.find((t) => t.id === id)!;
+  return track.base * (rank + 1);
+}
+
+export function buyMeta(id: MetaId): MetaState {
+  const meta = loadMeta();
+  const track = META_TRACKS.find((t) => t.id === id)!;
+  const rank = meta.ranks[id] ?? 0;
+  const cost = metaCost(id, rank);
+  if (rank >= track.max || meta.embers < cost) return meta;
+  meta.embers -= cost;
+  meta.ranks[id] = rank + 1;
+  saveMeta(meta);
+  return meta;
+}
+
+function grantEmbers(n: number) {
+  if (n <= 0) return;
+  const meta = loadMeta();
+  meta.embers += n;
+  saveMeta(meta);
+}
+
+function finishRun(g: Game) {
+  if (g.over) return;
+  g.over = true;
+  g.best = Math.max(g.best, g.floor);
+  saveBest(g.best);
+  const gained = Math.max(1, g.floor + Math.floor(g.gold / 10));
+  const meta = loadMeta();
+  meta.embers += gained;
+  meta.runs += 1;
+  saveMeta(meta);
+  g.embersGained = gained;
+  g.pocket = Array.from({ length: POCKET_MAX }, () => null);
+  g.quick = [null, null];
+  const echo = player(g).statuses.find((s) => s.id === "bleed" || s.id === "ward" || s.id === "slow" || s.id === "shock");
+  if (echo) rememberEcho(echo.id as "bleed" | "ward" | "slow" | "shock");
+  L(g, "Your pocket stays in the dungeon. The chest at home does not.", "口袋留在地牢里。家里的箱子还在。");
+}
+
+function failHome(g: Game): Game {
+  if (g.zone !== "dungeon") return g;
+  const p = player(g);
+  const town = spawnTown(p.classId, g.lang);
+  const hero = player(town);
+  hero.maxHp = p.maxHp;
+  hero.hp = hero.maxHp;
+  hero.atk = p.atk;
+  hero.def = p.def;
+  hero.maxStamina = p.maxStamina;
+  hero.stamina = hero.maxStamina;
+  hero.maxMana = p.maxMana;
+  hero.mana = hero.maxMana;
+  hero.xp = p.xp;
+  hero.weapon = { ...p.weapon };
+  hero.armor = p.armor ? { ...p.armor } : null;
+  hero.charm = p.charm ? { ...p.charm } : null;
+  hero.skills = [...p.skills];
+  hero.statuses = [];
+  town.gold = g.gold;
+  town.best = Math.max(town.best, g.best);
+  town.embersGained = g.embersGained;
+  L(town, "You wake in town. The pocket did not come back.", "你在城镇醒了。口袋没能带回来。");
+  return town;
+}
+
+export function changeClass(g: Game, classId: ClassId): Game {
+  if (g.over || g.zone !== "town" || g.focus !== "tailor" || player(g).classId === classId) return g;
+  const next = clone(g);
+  const old = player(next);
+  const hero = makeHero(classId, old.id, old.x, old.y);
+  applyMeta(hero);
+  hero.xp = old.xp;
+  hero.armor = old.armor ? { ...old.armor } : null;
+  if (old.charm) {
+    hero.charm = { ...old.charm };
+    shiftCharm(hero, hero.charm, 1);
+  }
+  const at = next.actors.findIndex((a) => a.id === old.id);
+  next.actors[at] = hero;
+  L(next, "You take up another life.", "你换了一个身份。");
+  return next;
+}
+
+function applyMeta(hero: Actor) {
+  const meta = loadMeta();
+  const home = loadHome();
+  hero.maxHp += home.homeLevel * 2;
+  hero.hp = hero.maxHp;
+  const hp = meta.ranks.vitality * 4;
+  const stam = meta.ranks.breath;
+  const mana = meta.ranks.spark;
+  hero.maxHp += hp;
+  hero.hp = hero.maxHp;
+  hero.maxStamina += stam;
+  hero.stamina = hero.maxStamina;
+  hero.maxMana += mana;
+  hero.mana = hero.maxMana;
+  hero.atk += meta.ranks.edge;
+  hero.def += meta.ranks.grit;
+  return meta.ranks.purse * 12;
+}
+
+type Room = { x: number; y: number; w: number; h: number };
+function carveRoom(tiles: Tile[], r: Room) {
+  for (let y = r.y + 1; y < r.y + r.h - 1; y++) for (let x = r.x + 1; x < r.x + r.w - 1; x++) tiles[idx(x, y)] = 1;
+}
+function overlaps(a: Room, b: Room) {
+  return a.x <= b.x + b.w + 1 && a.x + a.w + 1 >= b.x && a.y <= b.y + b.h + 1 && a.y + a.h + 1 >= b.y;
+}
+function center(r: Room) {
+  return { x: r.x + Math.floor(r.w / 2), y: r.y + Math.floor(r.h / 2) };
+}
+function tunnel(tiles: Tile[], x1: number, y1: number, x2: number, y2: number) {
+  let x = x1;
+  let y = y1;
+  const horizFirst = Math.random() < 0.5;
+  const walk = (ax: number, ay: number) => {
+    while (x !== ax || y !== ay) {
+      if (x !== ax && (y === ay || horizFirst)) x += Math.sign(ax - x);
+      else y += Math.sign(ay - y);
+      if (tiles[idx(x, y)] !== 2) tiles[idx(x, y)] = 1;
+    }
+  };
+  if (horizFirst) walk(x2, y1);
+  walk(x2, y2);
+}
+function los(tiles: Tile[], x0: number, y0: number, x1: number, y1: number) {
+  let x = x0;
+  let y = y0;
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  while (!(x === x1 && y === y1)) {
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      x += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y += sy;
+    }
+    if (x === x1 && y === y1) return true;
+    if (tiles[idx(x, y)] === 0) return false;
+  }
+  return true;
+}
+function computeVisible(tiles: Tile[], px: number, py: number, radius = 7) {
+  const vis = new Array<boolean>(MAP_W * MAP_H).fill(false);
+  const r2 = radius * radius;
+  for (let y = py - radius; y <= py + radius; y++) {
+    for (let x = px - radius; x <= px + radius; x++) {
+      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
+      const dx = x - px;
+      const dy = y - py;
+      if (dx * dx + dy * dy > r2) continue;
+      if (los(tiles, px, py, x, y)) vis[idx(x, y)] = true;
+    }
+  }
+  vis[idx(px, py)] = true;
+  return vis;
+}
+
+const FOES: Record<FoeKind, { name: string; hp: number; atk: number; def: number }> = {
+  rat: { name: "cave rat", hp: 5, atk: 3, def: 0 },
+  spider: { name: "cave spider", hp: 7, atk: 4, def: 0 },
+  skeleton: { name: "skeleton", hp: 8, atk: 4, def: 1 },
+  goblin: { name: "goblin", hp: 10, atk: 4, def: 1 },
+  cultist: { name: "cultist", hp: 11, atk: 5, def: 0 },
+  orc: { name: "orc", hp: 15, atk: 6, def: 2 },
+  wraith: { name: "wraith", hp: 12, atk: 7, def: 1 },
+  brute: { name: "brute", hp: 20, atk: 7, def: 2 },
+  champion: { name: "champion", hp: 24, atk: 8, def: 3 },
+};
+const RANK_MULT: Record<Rank, { hp: number; atk: number; label: string }> = {
+  normal: { hp: 1, atk: 1, label: "" },
+  elite: { hp: 1.7, atk: 1.25, label: "Elite " },
+  boss: { hp: 2.8, atk: 1.45, label: "Boss " },
+  "elite-boss": { hp: 3.6, atk: 1.7, label: "Elite boss " },
+};
+function rollFoe(floor: number): FoeKind {
+  const r = Math.random();
+  if (floor >= 4 && r < 0.1) return "champion";
+  if (floor >= 3 && r < 0.2) return "brute";
+  if (floor >= 3 && r < 0.32) return "wraith";
+  if (floor >= 2 && r < 0.46) return "orc";
+  if (r < 0.58) return "cultist";
+  if (r < 0.72) return "goblin";
+  if (r < 0.84) return "skeleton";
+  if (r < 0.92) return "spider";
+  return "rat";
+}
+function pushMsg(g: Game, text: string) {
+  if (text) g.messages = [text, ...g.messages].slice(0, 6);
+}
+function blockerAt(g: Game, x: number, y: number) {
+  return g.actors.find((a) => a.alive && a.x === x && a.y === y && a.kind !== "potion" && a.kind !== "chest" && a.kind !== "merchant");
+}
+function refreshFov(g: Game) {
+  if (g.zone === "dungeon") {
+    g.visible = g.tiles.map((t) => t !== 0);
+    for (let i = 0; i < g.visible.length; i++) if (g.visible[i]) g.explored[i] = true;
+    return;
+  }
+  const p = player(g);
+  g.visible = computeVisible(g.tiles, p.x, p.y);
+  for (let i = 0; i < g.visible.length; i++) if (g.visible[i]) g.explored[i] = true;
+}
+
+function gear(classId: ClassId) {
+  const meta = CLASSES.find((c) => c.id === classId)!;
+  const stam = classId === "berserker" || classId === "fatfish" ? 8 : classId === "assassin" ? 11 : classId === "archer" ? 12 : 10;
+  const mana = classId === "wizard" ? 16 : classId === "cleric" ? 14 : 6;
+  return {
+    classId,
+    stamina: stam,
+    maxStamina: stam,
+    mana,
+    maxMana: mana,
+    rank: "normal" as Rank,
+    skills: [meta.skill] as SkillId[],
+    weapon: { name: meta.weapon, rarity: "common" as Rarity, bonus: 2, classId },
+    armor: null,
+    charm: null,
+    statuses: [] as Actor["statuses"],
+  };
+}
+function makeHero(classId: ClassId, id: number, x: number, y: number): Actor {
+  const hp = classId === "fatfish" ? 32 : classId === "knight" ? 36 : classId === "berserker" ? 34 : classId === "cleric" ? 28 : classId === "archer" ? 26 : classId === "assassin" ? 24 : 22;
+  const atk = classId === "fatfish" || classId === "berserker" ? 6 : classId === "knight" || classId === "assassin" ? 5 : classId === "archer" || classId === "cleric" ? 4 : 3;
+  const def = classId === "knight" ? 2 : classId === "wizard" || classId === "berserker" || classId === "fatfish" ? 0 : 1;
+  return { id, kind: "player", name: CLASSES.find((c) => c.id === classId)!.name, x, y, hp, maxHp: hp, atk, def, xp: 0, alive: true, ...gear(classId) };
+}
+function makeFoe(id: number, kind: FoeKind, rank: Rank, floor: number, x: number, y: number): Actor {
+  const t = FOES[kind];
+  const m = RANK_MULT[rank];
+  const hp = Math.round(t.hp * m.hp * (1 + (floor - 1) * 0.1));
+  return {
+    id, kind, name: `${m.label}${t.name}`.trim(), x, y, hp, maxHp: hp,
+    atk: Math.round(t.atk * m.atk) + Math.floor((floor - 1) / 2),
+    def: t.def + (rank === "normal" ? 0 : 1), xp: 0, alive: true, rank, classId: "knight",
+    stamina: 0, maxStamina: 0, mana: 0, maxMana: 0,
+    weapon: { name: "", rarity: "common", bonus: 0, classId: "knight" }, skills: [], armor: null, charm: null, statuses: [],
+  };
+}
+function addEliteAffix(foe: Actor, floor: number) {
+  const pool: FoeAffix[] = ["swift", "bulwark", "siphon", "volatile"];
+  const affix = pool[Math.floor(Math.random() * pool.length)]!;
+  foe.affix = affix;
+  if (affix === "swift") {
+    foe.name = `Swift ${foe.name}`;
+    foe.atk += 1;
+  } else if (affix === "bulwark") {
+    foe.name = `Ironbound ${foe.name}`;
+    foe.maxHp = Math.round(foe.maxHp * 1.18);
+    foe.hp = foe.maxHp;
+    foe.def += 2;
+  } else if (affix === "siphon") {
+    foe.name = `Bloodbound ${foe.name}`;
+    foe.atk += 1;
+  } else {
+    foe.name = `Volatile ${foe.name}`;
+    foe.atk += 1 + Math.floor(floor / 12);
+  }
+  return foe;
+}
+
+function emptySpot(tiles: Tile[], room: Room, taken: { x: number; y: number }[]) {
+  for (let n = 0; n < 12; n++) {
+    const x = room.x + 1 + Math.floor(Math.random() * Math.max(1, room.w - 2));
+    const y = room.y + 1 + Math.floor(Math.random() * Math.max(1, room.h - 2));
+    if (tiles[idx(x, y)] === 0 || taken.some((t) => t.x === x && t.y === y)) continue;
+    return { x, y };
+  }
+  return null;
+}
+function rollRarity(floor: number): Rarity {
+  const luck = Math.min(12, floor * 2);
+  const roll = Math.random() * 100;
+  if (roll < 2 + luck * 0.15) return "legend";
+  if (roll < 8 + luck * 0.35) return "epic";
+  if (roll < 22 + luck * 0.4) return "rare";
+  if (roll < 50) return "uncommon";
+  return "common";
+}
+const WEAPON_NAMES: Record<ClassId, Record<Rarity, string>> = {
+  knight: { common: "notched sword", uncommon: "broadsword", rare: "knight's edge", epic: "oathblade", legend: "sunforged greatsword" },
+  archer: { common: "hunting bow", uncommon: "recurve", rare: "silent longbow", epic: "storm recurve", legend: "starshot bow" },
+  wizard: { common: "splinter staff", uncommon: "ember rod", rare: "glyph staff", epic: "void crook", legend: "astral scepter" },
+  assassin: { common: "rusty knives", uncommon: "paired daggers", rare: "night fangs", epic: "widow's kiss", legend: "kingslayer" },
+  cleric: { common: "chapel mace", uncommon: "oath mace", rare: "sun relic", epic: "martyr's flail", legend: "dawnbreaker" },
+  berserker: { common: "splinter axe", uncommon: "bearded axe", rare: "bloodaxe", epic: "war cleaver", legend: "worldsplitter" },
+  fatfish: { common: "spare basin", uncommon: "copper basin", rare: "maid's basin", epic: "thunder basin", legend: "fatebreaker basin" },
+};
+function rollWeapon(floor: number): Weapon {
+  const classId = CLASSES[Math.floor(Math.random() * CLASSES.length)]!.id;
+  const rarity = rollRarity(floor);
+  return { name: WEAPON_NAMES[classId][rarity], rarity, bonus: RARITY_BONUS[rarity], classId };
+}
+const ARMOR_NAMES: Record<Rarity, [string, string]> = {
+  common: ["布衣", "cloth"],
+  uncommon: ["皮甲", "leather"],
+  rare: ["锁甲", "mail"],
+  epic: ["板甲", "plate"],
+  legend: ["余烬甲", "ember mail"],
+};
+const CHARM_STATS = ["hp", "stamina", "mana"] as const;
+function rollArmor(floor: number): Armor {
+  const rarity = rollRarity(floor);
+  const [nameZh, nameEn] = ARMOR_NAMES[rarity];
+  return { nameZh, nameEn, rarity, bonus: rarity === "common" || rarity === "uncommon" ? 1 : rarity === "rare" ? 2 : rarity === "epic" ? 3 : 4 };
+}
+function rollCharm(floor: number): Charm {
+  const rarity = rollRarity(floor);
+  const stat = CHARM_STATS[Math.floor(Math.random() * CHARM_STATS.length)]!;
+  const bonus = stat === "hp" ? 4 + RARITY_BONUS[rarity] : Math.max(1, Math.ceil(RARITY_BONUS[rarity] / 2));
+  const nameZh = stat === "hp" ? "心坠" : stat === "stamina" ? "风铃" : "星坠";
+  const nameEn = stat === "hp" ? "heart" : stat === "stamina" ? "wind bell" : "star";
+  return { nameZh, nameEn, rarity, bonus, stat };
+}
+function rollOffers(floor: number): Offer[] {
+  const weapon = rollWeapon(floor);
+  const book = (["cleave", "volley", "bolt", "shadowstep", "mend", "smite", "rage"] as SkillId[])[Math.floor(Math.random() * 7)]!;
+  return [
+    { id: "potion", kind: "potion", price: 12, name: "healing potion" },
+    { id: "tonic", kind: "tonic", price: 10, name: "focus tonic" },
+    { id: "weapon", kind: "weapon", price: 16 + weapon.bonus * 8, name: `${weapon.rarity} ${weapon.name}`, weapon },
+    { id: "book", kind: "book", price: 28, name: `book of ${SKILL_INFO[book].name}`, skill: book },
+  ];
+}
+function goldFor(rank: Rank, floor: number) {
+  return (rank === "elite" ? 8 : rank === "boss" ? 18 : rank === "elite-boss" ? 28 : 3) + floor;
+}
+
+const APPROACH = [
+  { angle: 0, zh: "东", en: "east" },
+  { angle: Math.PI / 4, zh: "东南", en: "southeast" },
+  { angle: Math.PI / 2, zh: "南", en: "south" },
+  { angle: (Math.PI * 3) / 4, zh: "西南", en: "southwest" },
+  { angle: Math.PI, zh: "西", en: "west" },
+  { angle: (Math.PI * 5) / 4, zh: "西北", en: "northwest" },
+  { angle: (Math.PI * 3) / 2, zh: "北", en: "north" },
+  { angle: (Math.PI * 7) / 4, zh: "东北", en: "northeast" },
+];
+
+function ovalRim(angle: number) {
+  const cx = (MAP_W - 1) / 2;
+  const cy = (MAP_H - 1) / 2;
+  const rx = MAP_W / 2 - 1.6;
+  const ry = MAP_H / 2 - 1.6;
+  return {
+    x: cx + Math.cos(angle) * (rx - 1.35),
+    y: cy + Math.sin(angle) * (ry - 1.35),
+  };
+}
+
+function approachSpot(dir: number, slot: number, count: number) {
+  const base = APPROACH[((dir % 8) + 8) % 8]!.angle;
+  const spread = 0.48;
+  const offset = count <= 1 ? 0 : (slot - (count - 1) / 2) * (spread / Math.max(1, count - 1));
+  return ovalRim(base + offset);
+}
+
+function spawnWave(g: Game) {
+  const w = Math.max(1, g.wave);
+  const dir = (w - 1) % 8;
+  if (w % 15 === 0) {
+    const spot = approachSpot(dir, 0, 1);
+    const boss = addEliteAffix(makeFoe(g.nextId++, "champion", "elite-boss", w, spot.x, spot.y), w);
+    boss.name = `${boss.name} · elite curtain`;
+    boss.mana = 1.6;
+    g.actors.push(boss);
+    L(g, `Wave ${w}. The elite curtain steps in.`, `第 ${w} 波。精英首领登场。`);
+    return;
+  }
+  if (w % 10 === 0) {
+    const spot = approachSpot(2, 0, 1);
+    const boss = makeFoe(g.nextId++, "wraith", "boss", w, spot.x, spot.y);
+    boss.name = "curtain";
+    boss.mana = 2;
+    g.actors.push(boss);
+    L(g, `Wave ${w}. One boss. Barrage, pulse, and mend.`, `第 ${w} 波。一只首领。它会放弹幕、范围冲击，也会回血。`);
+    return;
+  }
+  if (w % 5 === 0) {
+    const count = 3 + Math.floor(w / 15);
+    for (let i = 0; i < count; i++) {
+      const spot = approachSpot((dir + i * 2) % 8, i, count);
+      g.actors.push(addEliteAffix(makeFoe(g.nextId++, w > 10 ? "brute" : "orc", "elite", w, spot.x, spot.y), w));
+    }
+    L(g, `Wave ${w}. Elites close in.`, `第 ${w} 波。精英从四面压来。`);
+    return;
+  }
+  const count = 3 + Math.floor(w / 2);
+  for (let i = 0; i < count; i++) {
+    const spot = approachSpot(dir, i, count);
+    g.actors.push(makeFoe(g.nextId++, rollFoe(w), "normal", w, spot.x, spot.y));
+  }
+  const side = APPROACH[dir]!;
+  L(g, `Wave ${w} from the ${side.en}.`, `第 ${w} 波，从${side.zh}边来。`);
+}
+
+function spawnHazard(g: Game) {
+  if (g.hazards.length >= 3) return;
+  const p = player(g);
+  const boss = g.wave % 10 === 0;
+  const kind: Hazard["kind"] = boss || g.wave % 2 === 1 ? "vent" : "seep";
+  const cx = (MAP_W - 1) / 2;
+  const cy = (MAP_H - 1) / 2;
+  let x = cx;
+  let y = cy;
+  for (let n = 0; n < 8; n++) {
+    const spot = ovalRim(Math.random() * Math.PI * 2);
+    const pull = kind === "vent" ? 0.42 : 0.72;
+    x = cx + (spot.x - cx) * pull;
+    y = cy + (spot.y - cy) * pull;
+    if (Math.hypot(x - p.x, y - p.y) > 2.4) break;
+  }
+  g.hazards.push({
+    x,
+    y,
+    r: kind === "seep" ? 1.2 : 1.45,
+    kind,
+    life: kind === "seep" ? 8 : 1.7,
+    arm: kind === "vent" ? 1.15 : 0,
+    tick: 0.4,
+  });
+  if (kind === "seep") L(g, "Night seep pools on the floor.", "地上渗出一片夜水。");
+  else L(g, "A crack lights. Move.", "一条裂隙在亮。躲开。");
+}
+
+function hurtByHazard(g: Game, p: Actor, dmg: number) {
+  if (!p.alive || g.iframe > 0) return;
+  p.hp -= dmg;
+  g.shake = 1;
+  if (p.hp <= 0) {
+    p.hp = 0;
+    p.alive = false;
+    finishRun(g);
+    L(g, "The floor finishes you.", "你倒在地牢的地面上。");
+  }
+}
+
+function dropSealed(g: Game, x: number, y: number) {
+  g.actors.push({
+    ...makeHero("knight", g.nextId++, x, y),
+    kind: "chest",
+    name: "sealed chest",
+    hp: 1,
+    maxHp: 1,
+    atk: 0,
+    def: 0,
+    xp: g.wave,
+  });
+}
+
+function stashChest(g: Game, chest: Actor) {
+  const tier = Math.max(1, Math.round(chest.xp) || g.wave);
+  if (!giveItem(g, freshItem(g, { id: "", kind: "sealed", tier }))) {
+    L(g, "Pocket full. The chest stays shut.", "口袋满了，宝箱还关着。");
+    return;
+  }
+  chest.alive = false;
+  L(g, "Sealed chest packed. Open it at the hearth.", "未开的宝箱收好了。回家在炉火边打开。");
+}
+
+function spawnFloor(prev: Actor | null, floor: number, nextId: number, classId: ClassId, gold = 0, lang: Lang = "en"): Game {
+  const tiles = new Array<Tile>(MAP_W * MAP_H).fill(0);
+  const cx = (MAP_W - 1) / 2;
+  const cy = (MAP_H - 1) / 2;
+  const rx = MAP_W / 2 - 1.6;
+  const ry = MAP_H / 2 - 1.6;
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const nx = (x + 0.5 - cx) / rx;
+      const ny = (y + 0.5 - cy) / ry;
+      if (nx * nx + ny * ny <= 1) tiles[idx(x, y)] = 1;
+    }
+  }
+  const rim = ovalRim;
+  const stairX = Math.floor(cx);
+  const stairY = Math.floor(cy) + 1;
+  tiles[idx(stairX, stairY)] = 2;
+  let id = nextId;
+  const hero = prev
+    ? { ...prev, x: cx, y: cy - 0.4, alive: true, statuses: prev.statuses.map((s) => ({ ...s })) }
+    : makeHero(classId, id++, cx, cy - 0.4);
+  const startGold = prev ? gold : applyMeta(hero);
+  const actors: Actor[] = [hero];
+  actors.push({ ...makeHero("knight", id++, cx + 1.6, cy), kind: "merchant", name: "vault merchant", hp: 1, maxHp: 1, atk: 0, def: 0 });
+  const g: Game = {
+    floor, tiles, visible: [], explored: new Array(MAP_W * MAP_H).fill(false), actors, playerId: hero.id,
+    messages: [lang === "zh" ? "波次开始。第 5 波是精英，第 10 波是首领，第 15 波是精英首领。" : "Waves begin. Elites at 5, one boss at 10, an elite boss at 15."],
+    turn: 0, over: false, shake: 0, score: (floor - 1) * 100 + hero.xp, best: loadBest(), nextId: id,
+    gold: startGold, battleId: null, shopOpen: false, shopNear: false, offers: rollOffers(floor), lang, embersGained: 0,
+    clock: 0, lootAt: 0, iframe: 0, dash: 0, dashX: 1, dashY: 0, attackCd: 0, dodgeCd: 0, aimX: 1, aimY: 0,
+    zone: "dungeon",
+    pocket: Array.from({ length: POCKET_MAX }, () => null),
+    quick: [null, null],
+    place: null,
+    focus: null,
+    favor: "none",
+    pet: null,
+    guard: false,
+    wave: 1,
+    rest: false,
+    shots: [],
+    hazards: [],
+  };
+  spawnWave(g);
+  refreshFov(g);
+  return g;
+}
+export function newGame(classId: ClassId = "knight", lang: Lang = loadLang()) {
+  saveLang(lang);
+  return spawnTown(classId, lang);
+}
+
+const SAVE_KEY = "rogue-save";
+const CLASS_IDS: ClassId[] = ["knight", "archer", "wizard", "assassin", "cleric", "berserker", "fatfish"];
+
+function keepItem(it: Item | null): Item | null {
+  if (!it || typeof it !== "object" || !("kind" in it)) return null;
+  if (it.kind === "weapon" && it.weapon) return cloneItem(it);
+  if (it.kind === "armor" && it.armor) return cloneItem(it);
+  if (it.kind === "charm" && it.charm) return cloneItem(it);
+  if (it.kind === "potion" || it.kind === "tonic" || it.kind === "book" || it.kind === "fish" || it.kind === "sealed") return cloneItem(it);
+  return null;
+}
+
+export function loadProgress(): { classId: ClassId } | null {
+  const read = (key: string) => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key) || "null") as { classId?: ClassId; version?: number } | null;
+      if (!raw || !raw.classId || !CLASS_IDS.includes(raw.classId)) return null;
+      // Version 1 saves are still accepted; missing fields are restored by continueGame defaults.
+      return { ...raw, version: Math.max(1, Number(raw.version) || 1), classId: raw.classId };
+    } catch {
+      return null;
+    }
+  };
+  return read(SAVE_KEY) ?? read(`${SAVE_KEY}-backup`);
+}
+
+export function clearProgress() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(`${SAVE_KEY}-backup`);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function saveProgress(g: Game) {
+  const p = player(g);
+  try {
+    const previous = localStorage.getItem(SAVE_KEY);
+    if (previous) localStorage.setItem(`${SAVE_KEY}-backup`, previous);
+    localStorage.setItem(
+      SAVE_KEY,
+      JSON.stringify({
+        version: 2,
+        classId: p.classId,
+        gold: g.gold,
+        xp: p.xp,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        atk: p.atk,
+        def: p.def,
+        stamina: p.stamina,
+        maxStamina: p.maxStamina,
+        mana: p.mana,
+        maxMana: p.maxMana,
+        skills: p.skills,
+        weapon: p.weapon,
+        armor: p.armor,
+        charm: p.charm,
+        pocket: g.pocket,
+        quick: g.quick,
+      }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export function continueGame(lang: Lang = loadLang()): Game {
+  saveLang(lang);
+  const raw = loadProgress() as {
+    classId: ClassId;
+    gold?: number;
+    xp?: number;
+    hp?: number;
+    maxHp?: number;
+    atk?: number;
+    def?: number;
+    stamina?: number;
+    maxStamina?: number;
+    mana?: number;
+    maxMana?: number;
+    skills?: SkillId[];
+    weapon?: Weapon;
+    armor?: Armor | null;
+    charm?: Charm | null;
+    pocket?: (Item | null)[];
+    quick?: [number | null, number | null];
+  } | null;
+  const g = spawnTown(raw?.classId ?? "knight", lang);
+  if (!raw) return g;
+  const p = player(g);
+  if (typeof raw.maxHp === "number") {
+    p.maxHp = raw.maxHp;
+    p.hp = Math.min(raw.hp ?? raw.maxHp, raw.maxHp);
+  }
+  if (typeof raw.atk === "number") p.atk = raw.atk;
+  if (typeof raw.def === "number") p.def = raw.def;
+  if (typeof raw.maxStamina === "number") {
+    p.maxStamina = raw.maxStamina;
+    p.stamina = Math.min(raw.stamina ?? raw.maxStamina, raw.maxStamina);
+  }
+  if (typeof raw.maxMana === "number") {
+    p.maxMana = raw.maxMana;
+    p.mana = Math.min(raw.mana ?? raw.maxMana, raw.maxMana);
+  }
+  if (typeof raw.xp === "number") p.xp = raw.xp;
+  if (raw.weapon?.name) p.weapon = { ...raw.weapon };
+  p.armor = raw.armor ? { ...raw.armor } : null;
+  p.charm = raw.charm ? { ...raw.charm } : null;
+  if (Array.isArray(raw.skills)) p.skills = raw.skills.filter((s) => s in SKILL_INFO);
+  if (typeof raw.gold === "number") g.gold = raw.gold;
+  if (Array.isArray(raw.pocket)) {
+    g.pocket = Array.from({ length: POCKET_MAX }, (_, i) => keepItem(raw.pocket?.[i] ?? null));
+  }
+  if (Array.isArray(raw.quick)) g.quick = [raw.quick[0] ?? null, raw.quick[1] ?? null];
+  L(g, "Your progress is still here.", "进度还在。你回到了城镇。");
+  return g;
+}
+
+function carve(tiles: Tile[], x: number, y: number, w: number, h: number) {
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) tiles[idx(xx, yy)] = 1;
+}
+
+function spawnTown(classId: ClassId, lang: Lang): Game {
+  const tiles = new Array<Tile>(MAP_W * MAP_H).fill(0);
+  carve(tiles, 4, 8, 26, 5);
+  carve(tiles, 14, 6, 6, 13);
+  carve(tiles, 14, 2, 6, 5);
+  carve(tiles, 4, 3, 8, 5);
+  carve(tiles, 22, 3, 8, 5);
+  carve(tiles, 4, 13, 8, 5);
+  carve(tiles, 22, 13, 6, 5);
+  carve(tiles, 28, 13, 5, 5);
+  tiles[idx(16, 17)] = 2;
+  const hero = makeHero(classId, 1, 16.5, 10.5);
+  const gold = applyMeta(hero);
+  const actors: Actor[] = [
+    hero,
+    { ...makeHero("knight", 2, 25.5, 5.5), kind: "merchant", name: "vault merchant", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 3, 6.5, 5.5), kind: "potion", name: "hearth", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 4, 10.5, 5.5), kind: "potion", name: "kennel", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 5, 7.5, 15.5), kind: "potion", name: "farm", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 6, 24.5, 15.5), kind: "potion", name: "casino", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 7, 29.5, 15.5), kind: "potion", name: "dock", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 8, 16.5, 4.2), kind: "potion", name: "tailor", hp: 1, maxHp: 1, atk: 0, def: 0 },
+  ];
+  const g: Game = {
+    floor: 0,
+    tiles,
+    visible: new Array(MAP_W * MAP_H).fill(false),
+    explored: new Array(MAP_W * MAP_H).fill(false),
+    actors,
+    playerId: hero.id,
+    messages: [lang === "zh" ? "北边屋子可以换身份。南边楼梯进地牢。倒下会回到这里。" : "The north room changes who you are. South stairs enter the dungeon. If you fall, you wake up here."],
+    turn: 0, over: false, shake: 0, score: 0, best: loadBest(), nextId: 9,
+    gold, battleId: null, shopOpen: false, shopNear: false, offers: rollOffers(1), lang, embersGained: 0,
+    clock: 0, lootAt: 0, iframe: 0, dash: 0, dashX: 1, dashY: 0, attackCd: 0, dodgeCd: 0, aimX: 0, aimY: 1,
+    zone: "town",
+    pocket: Array.from({ length: POCKET_MAX }, () => null),
+    quick: [null, null],
+    place: null,
+    focus: null,
+    favor: "none",
+    pet: null,
+    guard: false,
+    wave: 0,
+    rest: false,
+    shots: [],
+    hazards: [],
+  };
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== 0) {
+      g.visible[i] = true;
+      g.explored[i] = true;
+    }
+  }
+  return g;
+}
+
+export function setLanguage(g: Game, lang: Lang): Game {
+  saveLang(lang);
+  const next = clone(g);
+  next.lang = lang;
+  return next;
+}
+
+function gainXp(g: Game, amount: number) {
+  const p = player(g);
+  p.xp += amount;
+  const level = 1 + Math.floor(p.xp / 18);
+  const prev = 1 + Math.floor((p.xp - amount) / 18);
+  if (level > prev) {
+    p.maxHp += 4;
+    p.hp = Math.min(p.maxHp, p.hp + 6);
+    p.atk += 1;
+    L(g, `Stronger. Attack ${power(p)}, life ${p.maxHp}.`, `变得更强。攻击 ${power(p)}，生命 ${p.maxHp}。`);
+  }
+}
+function xpFor(rank: Rank, kind: Kind) {
+  const base = kind === "rat" || kind === "spider" ? 2 : kind === "skeleton" || kind === "goblin" ? 4 : kind === "cultist" || kind === "orc" ? 6 : kind === "champion" ? 10 : 8;
+  return rank === "elite" ? base * 2 : rank === "boss" ? base * 4 : rank === "elite-boss" ? base * 6 : base;
+}
+function killReward(g: Game, target: Actor) {
+  const coins = goldFor(target.rank, g.floor);
+  const who = actorLabel(target, g.lang);
+  recordKill(target.rank === "boss" || target.rank === "elite-boss", g.wave);
+  L(g, `${who} falls. +${coins} gold.`, `${who}倒下了。+${coins} 金币。`);
+  const bond = loadHome().petBond;
+  g.gold += coins + (g.pet === "rat" ? 3 + Math.floor(bond / 3) : 0);
+  if (target.affix === "volatile") {
+    g.hazards.push({ x: target.x, y: target.y, r: 1.35, kind: "vent", life: 0.9, arm: 0.52, tick: 0.5 });
+    L(g, "The volatile foe leaves a delayed blast. Move away!", "爆裂敌人留下延迟爆炸，快离开！");
+  }
+  gainXp(g, xpFor(target.rank, target.kind));
+  if (target.rank !== "normal" || Math.random() < 0.45) {
+    g.actors.push({ ...makeHero("knight", g.nextId++, target.x, target.y), kind: "chest", name: "sealed chest", hp: 1, maxHp: 1, atk: 0, def: 0, xp: g.wave });
+    L(g, "A sealed chest drops. Gear is inside.", "掉了一只箱子。装备在箱子里。");
+  }
+}
+
+function hasStatus(a: Actor, id: StatusId) {
+  return a.statuses.some((s) => s.id === id && s.turns > 0);
+}
+function applyStatus(a: Actor, id: StatusId, turns: number) {
+  const cur = a.statuses.find((s) => s.id === id);
+  if (cur) cur.turns = Math.max(cur.turns, turns);
+  else a.statuses.push({ id, turns });
+}
+function tickStatus(a: Actor, id: StatusId) {
+  a.statuses = a.statuses.map((s) => (s.id === id ? { ...s, turns: s.turns - 1 } : s)).filter((s) => s.turns > 0);
+}
+function bleedTick(g: Game, a: Actor) {
+  if (!hasStatus(a, "bleed") || !a.alive) return;
+  a.hp -= 2;
+  L(g, `${actorLabel(a, g.lang)} bleeds for 2.`, `${actorLabel(a, g.lang)}流血，受到 2 点伤害。`);
+  tickStatus(a, "bleed");
+  if (a.hp <= 0) {
+    a.hp = 0;
+    a.alive = false;
+    if (a.kind === "player") {
+      finishRun(g);
+      L(g, "You bleed out.", "你失血而死。");
+    } else killReward(g, a);
+  }
+}
+function inflict(target: Actor, skill: SkillId) {
+  const info = SKILL_INFO[skill];
+  const turns = info.status === "stun" || info.status === "slow" || info.status === "ward" ? 1 : 2;
+  applyStatus(target, info.status, turns);
+}
+
+function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 0) {
+  if (!attacker.alive || !target.alive) return;
+  const atk = attacker.kind === "player" ? power(attacker) : attacker.atk;
+  let dmg = Math.max(1, atk + Math.floor(Math.random() * 4) + bonus + (hasStatus(target, "shock") || hasStatus(target, "marked") ? 2 : 0) - Math.max(0, guardOf(target) - (hasStatus(target, "exposed") ? 2 : 0) - ignoreDef));
+  if (hasStatus(attacker, "slow")) {
+    dmg = Math.max(1, Math.ceil(dmg / 2));
+    tickStatus(attacker, "slow");
+  }
+  if (hasStatus(target, "ward")) {
+    dmg = Math.max(0, dmg - 4);
+    tickStatus(target, "ward");
+    L(g, "Ward softens the hit.", "守护减弱了这一击。");
+  }
+  target.hp -= dmg;
+  if (attacker.kind === "player" || target.kind === "player") g.shake = 1;
+  if (target.hp <= 0) {
+    target.hp = 0;
+    target.alive = false;
+    if (target.kind === "player") {
+      finishRun(g);
+      L(g, `${actorLabel(attacker, g.lang)} deals ${dmg}. You fall on floor ${g.floor}.`, `${actorLabel(attacker, g.lang)}造成 ${dmg} 点伤害。你倒在第 ${g.floor} 层。`);
+    } else if (attacker.kind === "player") {
+      L(g, `${dmg} into the ${actorLabel(target, g.lang)}.`, `对${actorLabel(target, g.lang)}造成 ${dmg} 点伤害。`);
+      killReward(g, target);
+    }
+  } else if (attacker.kind === "player") L(g, `${dmg} into the ${actorLabel(target, g.lang)}.`, `对${actorLabel(target, g.lang)}造成 ${dmg} 点伤害。`);
+  else if (target.kind === "player") L(g, `${actorLabel(attacker, g.lang)} deals ${dmg}.`, `${actorLabel(attacker, g.lang)}造成 ${dmg} 点伤害。`);
+}
+
+function foes(g: Game) {
+  return g.actors.filter((a) => a.alive && a.kind !== "player" && a.kind !== "potion" && a.kind !== "chest" && a.kind !== "merchant");
+}
+function nearestFoe(g: Game, range: number) {
+  const p = player(g);
+  let best: Actor | null = null;
+  let bestD = range + 1;
+  for (const e of foes(g)) {
+    const d = Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y));
+    if (d > range || d >= bestD || !los(g.tiles, p.x, p.y, e.x, e.y)) continue;
+    best = e;
+    bestD = d;
+  }
+  return best;
+}
+function spendPool(g: Game, skill: SkillId) {
+  const info = SKILL_INFO[skill];
+  const p = player(g);
+  const pool = info.pool === "mana" ? p.mana : p.stamina;
+  if (pool < info.cost) {
+    const pool = g.lang === "zh" ? (info.pool === "mana" ? "法力" : "体力") : info.pool;
+    L(g, `Need ${info.cost} ${info.pool}.`, `需要 ${info.cost} 点${pool}。`);
+    return false;
+  }
+  if (info.pool === "mana") p.mana -= info.cost;
+  else p.stamina -= info.cost;
+  return true;
+}
+function cloneItem(it: Item): Item {
+  if (it.kind === "weapon") return { ...it, weapon: { ...it.weapon } };
+  if (it.kind === "armor") return { ...it, armor: { ...it.armor } };
+  if (it.kind === "charm") return { ...it, charm: { ...it.charm } };
+  return { ...it };
+}
+function emptyChest(): (Item | null)[] {
+  return Array.from({ length: CHEST_MAX }, () => null);
+}
+const CHEST_KEY = "rogue-chest";
+export function loadChest(): (Item | null)[] {
+  const items = emptyChest();
+  try {
+    const raw = JSON.parse(localStorage.getItem(CHEST_KEY) || "null") as Item[] | null;
+    if (!Array.isArray(raw)) return items;
+    raw.slice(0, CHEST_MAX).forEach((it, i) => {
+      if (it && (it.kind === "potion" || it.kind === "tonic" || it.kind === "weapon" || it.kind === "armor" || it.kind === "charm" || it.kind === "book" || it.kind === "fish" || it.kind === "sealed")) items[i] = cloneItem(it);
+    });
+  } catch {
+    /* ignore */
+  }
+  return items;
+}
+function saveChest(items: (Item | null)[]) {
+  try {
+    localStorage.setItem(CHEST_KEY, JSON.stringify(items));
+  } catch {
+    /* ignore */
+  }
+}
+function giveItem(g: Game, item: Item) {
+  const slot = g.pocket.findIndex((it) => !it);
+  if (slot < 0) return false;
+  g.pocket[slot] = item;
+  return true;
+}
+function freshItem(g: Game, item: Item): Item {
+  return { ...cloneItem(item), id: `i${g.nextId++}` };
+}
+function clearQuick(g: Game, index: number) {
+  if (g.quick[0] === index) g.quick[0] = null;
+  if (g.quick[1] === index) g.quick[1] = null;
+}
+
+export function itemLabel(it: Item, lang: Lang) {
+  if (it.kind === "potion") return lang === "zh" ? `药水 +${it.heal}` : `potion +${it.heal}`;
+  if (it.kind === "fish") return lang === "zh" ? it.nameZh : it.nameEn;
+  if (it.kind === "sealed") return lang === "zh" ? `未开宝箱 ${it.tier}` : `sealed chest ${it.tier}`;
+  if (it.kind === "tonic") return lang === "zh" ? "凝神药" : "tonic";
+  if (it.kind === "weapon") return weaponLabel(it.weapon, lang);
+  if (it.kind === "armor") return lang === "zh" ? `${rarityName(it.armor.rarity, "zh")}${it.armor.nameZh} +${it.armor.bonus}` : `${rarityName(it.armor.rarity, "en")} ${it.armor.nameEn} +${it.armor.bonus}`;
+  if (it.kind === "charm") {
+    const stat = lang === "zh" ? (it.charm.stat === "hp" ? "生命" : it.charm.stat === "stamina" ? "体力" : "法力") : it.charm.stat;
+    return lang === "zh" ? `${it.charm.nameZh} ${stat}+${it.charm.bonus}` : `${it.charm.nameEn} ${stat}+${it.charm.bonus}`;
+  }
+  return lang === "zh" ? `${skillName(it.skill, lang)}技能书` : `${skillName(it.skill, "en")} book`;
+}
+
+function shiftCharm(p: Actor, charm: Charm | null, dir: 1 | -1) {
+  if (!charm) return;
+  if (charm.stat === "hp") {
+    p.maxHp = Math.max(1, p.maxHp + dir * charm.bonus);
+    p.hp = dir > 0 ? Math.min(p.maxHp, p.hp + charm.bonus) : Math.min(p.hp, p.maxHp);
+  } else if (charm.stat === "stamina") {
+    p.maxStamina = Math.max(1, p.maxStamina + dir * charm.bonus);
+    p.stamina = Math.min(p.stamina, p.maxStamina);
+  } else {
+    p.maxMana = Math.max(0, p.maxMana + dir * charm.bonus);
+    p.mana = Math.min(p.mana, p.maxMana);
+  }
+}
+
+function wearGear(g: Game, index: number) {
+  const it = g.pocket[index];
+  if (!it) return;
+  const p = player(g);
+  if (it.kind === "weapon") {
+    const old = { ...p.weapon };
+    p.weapon = { ...it.weapon };
+    g.pocket[index] = { id: it.id, kind: "weapon", weapon: old };
+    L(g, `You equip ${weaponLabel(p.weapon, "en")}.`, `你装备了${weaponLabel(p.weapon, "zh")}。`);
+  } else if (it.kind === "armor") {
+    const old = p.armor ? { ...p.armor } : null;
+    p.armor = { ...it.armor };
+    g.pocket[index] = old ? { id: it.id, kind: "armor", armor: old } : null;
+    L(g, `You wear ${it.armor.nameEn}.`, `你穿上了${it.armor.nameZh}。`);
+  } else if (it.kind === "charm") {
+    const old = p.charm ? { ...p.charm } : null;
+    shiftCharm(p, old, -1);
+    p.charm = { ...it.charm };
+    shiftCharm(p, p.charm, 1);
+    g.pocket[index] = old ? { id: it.id, kind: "charm", charm: old } : null;
+    L(g, `You clasp ${it.charm.nameEn}.`, `你戴上了${it.charm.nameZh}。`);
+  }
+}
+
+export function unequip(g: Game, slot: "armor" | "charm"): Game {
+  const next = clone(g);
+  const p = player(next);
+  const item: Item | null = slot === "armor" && p.armor ? { id: "", kind: "armor", armor: { ...p.armor } } : slot === "charm" && p.charm ? { id: "", kind: "charm", charm: { ...p.charm } } : null;
+  if (!item) return next;
+  if (!giveItem(next, freshItem(next, item))) {
+    L(next, "Pocket full.", "口袋满了。");
+    return next;
+  }
+  if (slot === "armor") p.armor = null;
+  else {
+    shiftCharm(p, p.charm, -1);
+    p.charm = null;
+  }
+  L(next, "You take it off.", "你卸了下来。");
+  return next;
+}
+
+export function usePocket(g: Game, index: number): Game {
+  const next = clone(g);
+  const it = next.pocket[index];
+  if (!it) return next;
+  const p = player(next);
+  if (it.kind === "potion") {
+    p.hp = Math.min(p.maxHp, p.hp + it.heal);
+    next.pocket[index] = null;
+    clearQuick(next, index);
+    L(next, `You drink a potion for ${it.heal}.`, `你喝下药水，回复 ${it.heal}。`);
+  } else if (it.kind === "tonic") {
+    p.stamina = Math.min(p.maxStamina, p.stamina + 6);
+    p.mana = Math.min(p.maxMana, p.mana + 6);
+    next.pocket[index] = null;
+    clearQuick(next, index);
+    L(next, "The tonic steadies you.", "凝神药稳住了体力与法力。");
+  } else if (it.kind === "fish") {
+    p.hp = Math.min(p.maxHp, p.hp + it.heal);
+    next.pocket[index] = null;
+    clearQuick(next, index);
+    L(next, `You eat the ${it.nameEn}.`, `你吃了${it.nameZh}。`);
+  } else if (it.kind === "sealed") {
+    if (next.zone !== "town" || next.focus !== "hearth") {
+      L(next, "Open it at the hearth.", "在炉火边才能打开。");
+      return next;
+    }
+    next.pocket[index] = null;
+    clearQuick(next, index);
+    spillChest(next, it.tier);
+  } else if (it.kind === "weapon" || it.kind === "armor" || it.kind === "charm") {
+    wearGear(next, index);
+  } else if (p.skills.includes(it.skill)) {
+    L(next, "You already know that skill.", "你已经会这个技能了。");
+  } else {
+    p.skills = [...p.skills, it.skill];
+    next.pocket[index] = null;
+    clearQuick(next, index);
+    L(next, `You learn ${skillName(it.skill, "en")}.`, `你学会了${skillName(it.skill, "zh")}。`);
+  }
+  return next;
+}
+
+export function sellPocket(g: Game, index: number): Game {
+  const next = clone(g);
+  const it = next.pocket[index];
+  if (!it || it.kind !== "fish" || next.zone !== "town") return next;
+  next.gold += it.price;
+  next.pocket[index] = null;
+  clearQuick(next, index);
+  L(next, `Sold for ${it.price} gold.`, `卖掉了，得到 ${it.price} 金币。`);
+  return next;
+}
+
+export function tendPlot(g: Game, index: number, mode: "plant" | "water" | "harvest"): Game {
+  const next = clone(g);
+  if (next.zone !== "town" || next.focus !== "farm") return next;
+  const p = player(next);
+  if (mode === "plant") {
+    plantPlot(index);
+    L(next, "You plant an echo.", "你种下了一缕回声。");
+  } else if (mode === "water") {
+    if (p.stamina < 2) {
+      L(next, "Too tired to water.", "太累了，浇不动。");
+      return next;
+    }
+    p.stamina -= 2;
+    waterPlot(index);
+    L(next, "You water the plot.", "你浇了水。");
+  } else {
+    const got = harvestPlot(index);
+    if (!got.echo) return next;
+    pocketOrGold(next, { id: "", kind: "potion", heal: got.heal });
+    L(next, `Harvested a ${got.echo} echo.`, `收获了${got.echo === "bleed" ? "流血" : got.echo === "ward" ? "守护" : got.echo === "slow" ? "迟缓" : "感电"}回声。`);
+  }
+  return next;
+}
+
+export function castLine(g: Game): Game {
+  const next = clone(g);
+  const p = player(next);
+  if (next.focus !== "dock") return next;
+  if (p.stamina < 2) {
+    L(next, "Too tired to cast.", "太累了，抛不动竿。");
+    return next;
+  }
+  p.stamina -= 2;
+  if (Math.random() < 0.25) {
+    L(next, "The line comes back empty.", "竿收回来，什么也没有。");
+    return next;
+  }
+  const fish = rollFish();
+  pocketOrGold(next, { id: "", kind: "fish", ...fish });
+  L(next, `You catch a ${fish.nameEn}.`, `你钓到了${fish.nameZh}。`);
+  return next;
+}
+
+export function cookPocket(g: Game, index: number): Game {
+  const next = clone(g);
+  const it = next.pocket[index];
+  if (next.focus !== "hearth" || !it || it.kind !== "fish") return next;
+  it.heal += 8;
+  it.price += 6;
+  it.nameZh = `煎${it.nameZh}`;
+  it.nameEn = `fried ${it.nameEn}`;
+  L(next, "The hearth fries it.", "炉火把它煎好了。");
+  return next;
+}
+
+export function upgradeHearth(g: Game): Game {
+  const next = clone(g);
+  if (next.focus !== "hearth") return next;
+  const home = loadHome();
+  if (home.homeLevel >= 3) {
+    L(next, "The hearth is already fully restored.", "炉火已经修复到最高等级。");
+    return next;
+  }
+  const cost = homeUpgradeCost(home.homeLevel);
+  if (next.gold < cost) {
+    L(next, `The hearth needs ${cost} gold.`, `修复炉火需要 ${cost} 金币。`);
+    return next;
+  }
+  next.gold -= cost;
+  upgradeHome();
+  const p = player(next);
+  p.maxHp += 2;
+  p.hp = Math.min(p.maxHp, p.hp + 12);
+  L(next, "The hearth is stronger. Your next life begins sturdier.", "炉火变得更旺。下一次远征会获得额外生命。");
+  return next;
+}
+
+export function adoptPet(g: Game, id: PetId): Game {
+  const next = clone(g);
+  const pet = PETS.find((p) => p.id === id);
+  if (!pet || next.focus !== "kennel") return next;
+  if (loadHome().pet === id) { L(next, "Your companion is already by your side.", "这位伙伴已经与你同行了。"); return next; }
+  if (next.gold < pet.cost) {
+    L(next, "Not enough gold.", "金币不够。");
+    return next;
+  }
+  next.gold -= pet.cost;
+  setPet(id);
+  L(next, `${pet.en} stays with you.`, `${pet.zh}留下了。`);
+  return next;
+}
+
+export function wager(g: Game, stake: number): Game {
+  const next = clone(g);
+  if (next.focus !== "casino" || stake < 1 || next.gold < stake) {
+    L(next, "Not enough gold.", "金币不够。");
+    return next;
+  }
+  next.gold -= stake;
+  const roll = 1 + Math.floor(Math.random() * 6);
+  if (roll >= 4) {
+    next.gold += stake * 2;
+    L(next, `Dice ${roll}. The table pays double. Choose a dungeon favor.`, `骰子 ${roll}。庄家赔双倍。选一个地牢恩惠。`);
+  } else {
+    setFavor("elite");
+    L(next, `Dice ${roll}. The next floor gains an extra elite.`, `骰子 ${roll}。下一层会多一只精英。`);
+  }
+  return next;
+}
+
+export function claimFavor(g: Game, favor: "chest" | "calm"): Game {
+  const next = clone(g);
+  setFavor(favor);
+  L(next, favor === "chest" ? "The next dungeon hides extra gold." : "The next dungeon starts slow.", favor === "chest" ? "下一层地牢会多一笔金币。" : "下一层地牢开场会变慢。");
+  return next;
+}
+
+export function dropPocket(g: Game, index: number): Game {
+  const next = clone(g);
+  if (!next.pocket[index]) return next;
+  next.pocket[index] = null;
+  clearQuick(next, index);
+  L(next, "You drop it.", "你丢掉了它。");
+  return next;
+}
+
+export function setQuick(g: Game, index: number, slot: 0 | 1): Game {
+  const next = clone(g);
+  const it = next.pocket[index];
+  if (!it || (it.kind !== "potion" && it.kind !== "tonic")) return next;
+  next.quick[slot] = index;
+  if (next.quick[slot === 0 ? 1 : 0] === index) next.quick[slot === 0 ? 1 : 0] = null;
+  return next;
+}
+
+export function storePocket(g: Game, index: number): Game {
+  const next = clone(g);
+  const it = next.pocket[index];
+  if (!it || next.zone !== "town") return next;
+  const chest = loadChest();
+  const slot = chest.findIndex((s) => !s);
+  if (slot < 0) {
+    L(next, "The chest is full.", "箱子满了。");
+    return next;
+  }
+  chest[slot] = it;
+  saveChest(chest);
+  next.pocket[index] = null;
+  clearQuick(next, index);
+  L(next, "Stored in the chest.", "放进了箱子。");
+  return next;
+}
+
+export function takeChest(g: Game, index: number): Game {
+  const next = clone(g);
+  if (next.zone !== "town") return next;
+  const chest = loadChest();
+  const it = chest[index];
+  if (!it) return next;
+  if (!giveItem(next, it)) {
+    L(next, "Your pocket is full.", "口袋满了。");
+    return next;
+  }
+  chest[index] = null;
+  saveChest(chest);
+  L(next, "Taken from the chest.", "从箱子取出。");
+  return next;
+}
+
+function pocketOrGold(g: Game, item: Item) {
+  if (giveItem(g, freshItem(g, item))) return true;
+  g.gold += 6;
+  L(g, "Pocket full. It becomes 6 gold.", "口袋满了，变成 6 金币。");
+  return false;
+}
+function spillChest(g: Game, tier: number) {
+  const coins = 4 + tier * 2;
+  g.gold += coins;
+  L(g, `The chest spills ${coins} gold.`, `宝箱洒出 ${coins} 金币。`);
+  const roll = Math.random();
+  if (roll < 0.22) {
+    const heal = 8 + Math.floor(Math.random() * 6);
+    pocketOrGold(g, { id: "", kind: "potion", heal });
+    return;
+  }
+  if (roll < 0.48) {
+    pocketOrGold(g, { id: "", kind: "weapon", weapon: rollWeapon(tier) });
+    return;
+  }
+  if (roll < 0.7) {
+    pocketOrGold(g, { id: "", kind: "armor", armor: rollArmor(tier) });
+    return;
+  }
+  if (roll < 0.88) {
+    pocketOrGold(g, { id: "", kind: "charm", charm: rollCharm(tier) });
+    return;
+  }
+  const book = (Object.keys(SKILL_INFO) as SkillId[]).filter((s) => !player(g).skills.includes(s));
+  const learned = book[Math.floor(Math.random() * book.length)];
+  if (learned) pocketOrGold(g, { id: "", kind: "book", skill: learned });
+  else pocketOrGold(g, { id: "", kind: "potion", heal: 6 });
+}
+function tryMove(g: Game, a: Actor, dx: number, dy: number) {
+  const nx = a.x + dx;
+  const ny = a.y + dy;
+  if (!inBounds(nx, ny) || tileAt(g, nx, ny) === 0) {
+    if (a.kind === "player") L(g, "Solid stone.", "坚硬的石墙。");
+    return;
+  }
+  const block = blockerAt(g, nx, ny);
+  if (block && block.id !== a.id) {
+    g.battleId = a.kind === "player" ? block.id : a.id;
+    L(
+      g,
+      a.kind === "player" ? `You meet the ${actorLabel(block, "en")}.` : `The ${actorLabel(a, "en")} meets you.`,
+      a.kind === "player" ? `你遭遇了${actorLabel(block, "zh")}。` : `${actorLabel(a, "zh")}向你扑来。`,
+    );
+    return;
+  }
+  const merchant = g.actors.find((o) => o.alive && o.kind === "merchant" && o.x === nx && o.y === ny);
+  if (a.kind === "player" && merchant) {
+    g.shopOpen = true;
+    L(g, "The merchant opens a case of goods.", "商人打开了货箱。");
+    return;
+  }
+  a.x = nx;
+  a.y = ny;
+  if (a.kind !== "player") return;
+  const chest = g.actors.find((o) => o.alive && o.kind === "chest" && o.x === nx && o.y === ny);
+  if (chest) stashChest(g, chest);
+}
+function enemyAct(g: Game, e: Actor) {
+  if (!e.alive || g.over || g.battleId != null) return;
+  if (hasStatus(e, "stun")) {
+    tickStatus(e, "stun");
+    L(g, `${actorLabel(e, "en")} is stunned.`, `${actorLabel(e, "zh")}被眩晕了。`);
+    return;
+  }
+  bleedTick(g, e);
+  if (!e.alive) return;
+  const p = player(g);
+  const dx = Math.sign(p.x - e.x);
+  const dy = Math.sign(p.y - e.y);
+  const dist = Math.max(Math.abs(p.x - e.x), Math.abs(p.y - e.y));
+  const sees = dist <= 7 && !!g.visible[idx(e.x, e.y)];
+  if (!sees) {
+    if (Math.random() > 0.3) return;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+    const pick = dirs[Math.floor(Math.random() * dirs.length)]!;
+    if (tileAt(g, e.x + pick[0], e.y + pick[1]) !== 0 && !blockerAt(g, e.x + pick[0], e.y + pick[1])) {
+      e.x += pick[0];
+      e.y += pick[1];
+    }
+    return;
+  }
+  if (dist <= 1) {
+    g.battleId = e.id;
+    L(g, `The ${actorLabel(e, "en")} closes in.`, `${actorLabel(e, "zh")}逼近了。`);
+    return;
+  }
+  const opts: [number, number][] = [];
+  if (dx) opts.push([dx, 0]);
+  if (dy) opts.push([0, dy]);
+  for (const [mx, my] of opts) {
+    if (tileAt(g, e.x + mx, e.y + my) === 0 || blockerAt(g, e.x + mx, e.y + my)) continue;
+    e.x += mx;
+    e.y += my;
+    return;
+  }
+}
+function afterPlayer(g: Game) {
+  const p = player(g);
+  if (!g.over && g.battleId == null) {
+    for (const e of foes(g)) {
+      enemyAct(g, e);
+      if (g.battleId != null || g.over) break;
+    }
+  }
+  if (p.alive) {
+    p.stamina = Math.min(p.maxStamina, p.stamina + 1);
+    p.mana = Math.min(p.maxMana, p.mana + 1);
+  }
+  g.turn += 1;
+  refreshFov(g);
+  g.score = (g.floor - 1) * 100 + p.xp;
+  if (g.floor > g.best) {
+    g.best = g.floor;
+    saveBest(g.best);
+  }
+}
+function clone(g: Game): Game {
+  return {
+    ...g,
+    tiles: g.tiles,
+    visible: g.visible.slice(),
+    explored: g.explored.slice(),
+    actors: g.actors.map((a) => ({
+      ...a,
+      weapon: { ...a.weapon },
+      armor: a.armor ? { ...a.armor } : null,
+      charm: a.charm ? { ...a.charm } : null,
+      skills: [...a.skills],
+      statuses: a.statuses.map((s) => ({ ...s })),
+    })),
+    messages: g.messages.slice(),
+    offers: g.offers.map((o) => (o.kind === "weapon" ? { ...o, weapon: { ...o.weapon } } : { ...o })),
+    pocket: g.pocket.map((it) => (it ? cloneItem(it) : null)),
+    quick: [...g.quick],
+    shots: g.shots.map((s) => ({ ...s })),
+    hazards: g.hazards.map((h) => ({ ...h })),
+  };
+}
+
+export function step(g: Game, dx: number, dy: number, descend: boolean): Game {
+  if (g.over || g.battleId != null) return g;
+  const next = clone(g);
+  next.shopOpen = false;
+  const p = player(next);
+  if (descend) {
+    if (tileAt(next, p.x, p.y) !== 2) {
+      L(next, "No stairs here.", "这里没有楼梯。");
+      return next;
+    }
+    if (foes(next).some((e) => e.rank === "boss" || e.rank === "elite-boss")) {
+      L(next, "The floor guardian still bars the stairs.", "这一层的守护者仍守着楼梯。");
+      return next;
+    }
+    const deeper = spawnFloor(p, next.floor + 1, next.nextId, p.classId, next.gold, next.lang);
+    grantEmbers(1);
+    deeper.embersGained = 0;
+    deeper.pocket = next.pocket.map((it) => (it ? cloneItem(it) : null));
+    deeper.quick = [...next.quick];
+    L(deeper, "The vault keeps 1 ember.", "地库留下了 1 点余烬。");
+    deeper.best = Math.max(next.best, deeper.floor);
+    if (deeper.floor > next.best) saveBest(deeper.floor);
+    return deeper;
+  }
+  if (hasStatus(p, "stun")) {
+    tickStatus(p, "stun");
+    L(next, "You are stunned.", "你被眩晕了。");
+    afterPlayer(next);
+    return next;
+  }
+  bleedTick(next, p);
+  if (next.over) return next;
+  if (dx === 0 && dy === 0) {
+    p.stamina = Math.min(p.maxStamina, p.stamina + 2);
+    p.mana = Math.min(p.maxMana, p.mana + 1);
+    L(next, "You catch your breath.", "你喘了口气。");
+  } else tryMove(next, p, dx, dy);
+  if (next.battleId != null || next.shopOpen) return next;
+  afterPlayer(next);
+  return next;
+}
+
+function useSkillOn(g: Game, skill: SkillId, only: Actor | null) {
+  const p = player(g);
+  if (skill === "mend") {
+    p.hp = Math.min(p.maxHp, p.hp + 10);
+    applyStatus(p, "ward", 1);
+    L(g, "Mend restores 10 and raises a ward.", "治愈回复 10 点生命，并升起守护。");
+    return;
+  }
+  const targets = only ? [only] : skill === "cleave" || skill === "rage"
+    ? foes(g).filter((e) => Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 1)
+    : [nearestFoe(g, skill === "bolt" ? 6 : skill === "shadowstep" ? 4 : 5)].filter((e): e is Actor => !!e);
+  if (!targets.length) {
+    L(g, "No one to mark.", "没有目标。");
+    return;
+  }
+  for (const e of targets) {
+    const bonus = skill === "rage" || skill === "shadowstep" ? 4 : skill === "bolt" || skill === "smite" ? 2 : skill === "volley" ? 2 : 1;
+    const ignore = skill === "bolt" ? 2 : 0;
+    strike(g, p, e, bonus, ignore);
+    if (e.alive) inflict(e, skill);
+    if (skill === "smite") p.hp = Math.min(p.maxHp, p.hp + 3);
+  }
+  if (p.classId === "fatfish" && skill === "rage") {
+    p.hp = Math.min(p.maxHp, p.hp + 3);
+    g.shake = Math.max(g.shake, 0.65);
+    L(g, "Basin Crash! The ringing basin restores 3 HP.", "铁盆奥义！震耳的盆鸣回复了 3 点生命。");
+  }
+  L(g, `${skillName(skill, "en")} inflicts ${statusName(SKILL_INFO[skill].status, "en")}.`, `${skillName(skill, "zh")}施加了${statusName(SKILL_INFO[skill].status, "zh")}。`);
+}
+
+export function castSkill(g: Game, skill: SkillId): Game {
+  if (g.over || g.battleId != null) return g;
+  const next = clone(g);
+  const p = player(next);
+  if (!p.skills.includes(skill) || !spendPool(next, skill)) return next;
+  useSkillOn(next, skill, null);
+  afterPlayer(next);
+  return next;
+}
+
+function foeInBattle(g: Game) {
+  return g.actors.find((a) => a.id === g.battleId && a.alive) ?? null;
+}
+function finishExchange(g: Game, guard = false) {
+  const e = foeInBattle(g);
+  const p = player(g);
+  if (!e || !p.alive) {
+    g.battleId = null;
+    return;
+  }
+  if (hasStatus(e, "stun")) {
+    tickStatus(e, "stun");
+    L(g, `${actorLabel(e, "en")} is stunned and cannot strike.`, `${actorLabel(e, "zh")}被眩晕，无法攻击。`);
+    bleedTick(g, e);
+    if (!e.alive) g.battleId = null;
+    return;
+  }
+  bleedTick(g, e);
+  if (!e.alive || !p.alive) {
+    g.battleId = null;
+    return;
+  }
+  if (guard) {
+    const before = p.hp;
+    strike(g, e, p);
+    if (p.alive) p.hp = Math.min(p.maxHp, p.hp + Math.ceil((before - p.hp) / 2));
+    L(g, "You guard and shed half the blow.", "你格挡，卸去一半伤害。");
+  } else strike(g, e, p);
+  if (!e.alive || !p.alive) g.battleId = null;
+}
+
+export function battleAttack(g: Game): Game {
+  if (g.over || g.battleId == null) return g;
+  const next = clone(g);
+  const p = player(next);
+  bleedTick(next, p);
+  if (next.over) return next;
+  const e = foeInBattle(next);
+  if (!e) {
+    next.battleId = null;
+    return next;
+  }
+  strike(next, p, e);
+  if (e.alive && p.alive) finishExchange(next);
+  else next.battleId = null;
+  return next;
+}
+export function battleSkill(g: Game, skill: SkillId): Game {
+  if (g.over || g.battleId == null) return g;
+  const next = clone(g);
+  const p = player(next);
+  const e = foeInBattle(next);
+  if (!e || !p.skills.includes(skill) || !spendPool(next, skill)) {
+    if (!e) next.battleId = null;
+    return next;
+  }
+  bleedTick(next, p);
+  if (next.over) return next;
+  useSkillOn(next, skill, skill === "mend" ? null : e);
+  if (e.alive && p.alive) finishExchange(next);
+  else next.battleId = null;
+  return next;
+}
+export function battleHeal(g: Game): Game {
+  if (g.over || g.battleId == null) return g;
+  const next = clone(g);
+  const p = player(next);
+  if (p.mana < 4) {
+    L(next, "Need 4 mana to heal.", "治疗需要 4 点法力。");
+    return next;
+  }
+  p.mana -= 4;
+  p.hp = Math.min(p.maxHp, p.hp + 10);
+  applyStatus(p, "ward", 1);
+  L(next, "You bind the wound for 10 and raise a ward.", "你包扎伤口，回复 10 点并升起守护。");
+  finishExchange(next);
+  return next;
+}
+export function battleGuard(g: Game): Game {
+  if (g.over || g.battleId == null) return g;
+  const next = clone(g);
+  L(next, "You raise your guard.", "你举起防御。");
+  finishExchange(next, true);
+  return next;
+}
+export function battleFlee(g: Game): Game {
+  if (g.over || g.battleId == null) return g;
+  const next = clone(g);
+  const p = player(next);
+  if (Math.random() < 0.55) {
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+    const spot = dirs.map(([dx, dy]) => ({ x: p.x + dx, y: p.y + dy })).find((s) => tileAt(next, s.x, s.y) !== 0 && !blockerAt(next, s.x, s.y));
+    if (spot) {
+      p.x = spot.x;
+      p.y = spot.y;
+    }
+    next.battleId = null;
+    L(next, "You slip away.", "你脱身了。");
+    refreshFov(next);
+    return next;
+  }
+  L(next, "You fail to break away.", "你没能脱身。");
+  finishExchange(next);
+  return next;
+}
+export function closeShop(g: Game): Game {
+  if (!g.shopOpen) return g;
+  const next = clone(g);
+  next.shopOpen = false;
+  return next;
+}
+export function buy(g: Game, offerId: string): Game {
+  if (g.over || !g.shopOpen) return g;
+  const next = clone(g);
+  const offer = next.offers.find((o) => o.id === offerId);
+  if (!offer) return next;
+  if (next.gold < offer.price) {
+    L(next, "Not enough gold.", "金币不够。");
+    return next;
+  }
+  next.gold -= offer.price;
+  const item: Item | null =
+    offer.kind === "potion"
+      ? { id: "", kind: "potion", heal: 12 }
+      : offer.kind === "tonic"
+        ? { id: "", kind: "tonic" }
+        : offer.kind === "weapon"
+          ? { id: "", kind: "weapon", weapon: { ...offer.weapon } }
+          : { id: "", kind: "book", skill: offer.skill };
+  if (!giveItem(next, freshItem(next, item))) {
+    next.gold += offer.price;
+    L(next, "Your pocket is full.", "口袋满了。");
+    return next;
+  }
+  if (offer.kind === "weapon" || offer.kind === "book") next.offers = next.offers.filter((o) => o.id !== offerId);
+  L(next, "Bought. It waits in your pocket.", "买下了，先放在口袋里。");
+  return next;
+}
+
+export type Stick = { x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean };
+
+export function attackRange(classId: ClassId) {
+  if (classId === "archer") return 4.4;
+  if (classId === "wizard") return 3.8;
+  if (classId === "cleric") return 2.6;
+  return 1.25;
+}
+
+function solid(g: Game, x: number, y: number) {
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
+  return g.tiles[idx(tx, ty)] === 0;
+}
+
+function slide(g: Game, a: Actor, dx: number, dy: number) {
+  const r = 0.22;
+  const tryX = a.x + dx;
+  if (!solid(g, tryX - r, a.y) && !solid(g, tryX + r, a.y) && !solid(g, tryX, a.y - r) && !solid(g, tryX, a.y + r)) a.x = tryX;
+  const tryY = a.y + dy;
+  if (!solid(g, a.x - r, tryY) && !solid(g, a.x + r, tryY) && !solid(g, a.x, tryY - r) && !solid(g, a.x, tryY + r)) a.y = tryY;
+}
+
+function foeSpeed(e: Actor, g: Game) {
+  const base = e.kind === "rat" || e.kind === "spider" ? 2.45 : e.rank === "elite" ? 2.5 : e.rank === "boss" || e.rank === "elite-boss" ? 2.2 : 2.05;
+  const slow = hasStatus(e, "slow") ? 0.55 : 1;
+  const affixSpeed = e.affix === "swift" ? 1.28 : 1;
+  const calm = g.favor === "calm" && g.clock < 12 ? 0.62 : 1;
+  return base * slow * calm * affixSpeed;
+}
+
+function decayStatuses(g: Game, dt: number) {
+  for (const a of g.actors) {
+    if (!a.alive || !a.statuses.length) continue;
+    let bleedPulse = false;
+    a.statuses = a.statuses.flatMap((s) => {
+      const left = s.turns - dt;
+      if (s.id === "bleed" && Math.floor(s.turns + 0.0001) !== Math.floor(Math.max(0, left) + 0.0001)) bleedPulse = true;
+      return left > 0 ? [{ id: s.id, turns: left }] : [];
+    });
+    if (!bleedPulse) continue;
+    a.hp -= 2;
+    if (a.hp <= 0) {
+      a.hp = 0;
+      a.alive = false;
+      if (a.kind === "player") {
+        finishRun(g);
+        L(g, "You bleed out.", "你失血而死。");
+      } else killReward(g, a);
+    }
+  }
+}
+
+function equipIfBetter(g: Game, w: Weapon) {
+  pocketOrGold(g, { id: "", kind: "weapon", weapon: w });
+  L(g, `Endurance finds ${weaponLabel(w, "en")}.`, `坚持找到了${weaponLabel(w, "zh")}。`);
+}
+
+function castNow(g: Game, skill: SkillId) {
+  const p = player(g);
+  if (!p.alive || !p.skills.includes(skill) || !spendPool(g, skill)) return;
+  if (skill === "mend") {
+    p.hp = Math.min(p.maxHp, p.hp + 10);
+    applyStatus(p, "ward", 4);
+    L(g, "Mend restores 10 and raises a ward.", "治愈回复 10 点生命，并升起守护。");
+    return;
+  }
+  const range = skill === "bolt" ? 6.2 : skill === "cleave" || skill === "rage" ? 1.45 : 5;
+  const near = foes(g)
+    .map((e) => ({ e, d: Math.hypot(e.x - p.x, e.y - p.y) }))
+    .filter((o) => o.d <= range)
+    .sort((a, b) => a.d - b.d);
+  if (!near.length) {
+    L(g, "No one in reach.", "范围内没有敌人。");
+    return;
+  }
+  const targets = skill === "cleave" || skill === "rage" ? near.map((o) => o.e) : [near[0]!.e];
+  for (const e of targets) {
+    if (skill === "shadowstep") {
+      const dx = Math.sign(e.x - p.x) || 1;
+      const sideX = e.x - dx * 0.75;
+      if (!solid(g, sideX, e.y)) {
+        p.x = sideX;
+        p.y = e.y;
+      }
+    }
+    const bonus = skill === "rage" || skill === "shadowstep" ? 4 : skill === "bolt" ? 3 : 2;
+    strike(g, p, e, bonus, skill === "bolt" ? 2 : 0);
+    if (e.alive) inflict(e, skill);
+    if (skill === "smite" && p.alive) p.hp = Math.min(p.maxHp, p.hp + 3);
+  }
+}
+
+function syncShop(g: Game, interact: boolean) {
+  const p = player(g);
+  const merchant = g.actors.find((a) => a.alive && a.kind === "merchant");
+  if (!merchant) {
+    g.shopNear = false;
+    g.shopOpen = false;
+    return;
+  }
+  const dist = Math.hypot(merchant.x - p.x, merchant.y - p.y);
+  const near = dist < (g.shopNear ? 1.45 : 1.05);
+  g.shopNear = near;
+  if (!near) {
+    g.shopOpen = false;
+    return;
+  }
+  if (!interact) return;
+  g.shopOpen = !g.shopOpen;
+  if (g.shopOpen) L(g, "The merchant opens a case of goods.", "商人打开了货箱。");
+}
+
+function startDungeon(g: Game): Game {
+  const p = player(g);
+  const dive = spawnFloor(p, 1, g.nextId, p.classId, g.gold, g.lang);
+  dive.zone = "dungeon";
+  dive.pocket = g.pocket.map((it) => (it ? cloneItem(it) : null));
+  dive.quick = [...g.quick];
+  const home = loadHome();
+  dive.pet = home.pet;
+  dive.guard = home.pet === "dove";
+  dive.favor = takeFavor();
+  if (dive.favor === "chest") {
+    dive.gold += 18;
+    L(dive, "The wager left 18 gold in the dark.", "赌注在黑暗里留下了 18 金币。");
+  }
+  if (dive.favor === "elite") {
+    const hero = player(dive);
+    dive.actors.push(makeFoe(dive.nextId++, "orc", "elite", 1, hero.x + 1, hero.y));
+    L(dive, "The house sent an extra elite.", "赌场多派了一只精英。");
+  }
+  L(dive, "The dungeon wakes. Foes are already moving.", "地牢醒了。怪物已经在朝你走来。");
+  return dive;
+}
+
+export function nextWave(g: Game): Game {
+  if (!g.rest || g.over) return g;
+  const next = clone(g);
+  next.rest = false;
+  next.wave += 1;
+  next.floor = next.wave;
+  next.hazards = [];
+  spawnWave(next);
+  return next;
+}
+
+export function extract(g: Game): Game {
+  const p = player(g);
+  const town = spawnTown(p.classId, g.lang);
+  const hero = player(town);
+  hero.hp = Math.min(p.maxHp, p.hp);
+  hero.maxHp = p.maxHp;
+  hero.atk = p.atk;
+  hero.def = p.def;
+  hero.stamina = p.stamina;
+  hero.maxStamina = p.maxStamina;
+  hero.mana = p.mana;
+  hero.maxMana = p.maxMana;
+  hero.xp = p.xp;
+  hero.weapon = { ...p.weapon };
+  hero.armor = p.armor ? { ...p.armor } : null;
+  hero.charm = p.charm ? { ...p.charm } : null;
+  hero.skills = [...p.skills];
+  hero.statuses = [];
+  town.gold = g.gold;
+  town.pocket = g.pocket.map((it) => (it ? cloneItem(it) : null));
+  town.quick = [...g.quick] as [number | null, number | null];
+  town.best = Math.max(town.best, g.wave);
+  if (g.wave > loadBest()) saveBest(g.wave);
+  L(town, "You carry your gear and sealed chests home.", "你带着整备和未开的宝箱回了家。在炉火边打开。");
+  return town;
+}
+
+export function liveTick(g: Game, stick: Stick, dt: number): Game {
+  if (g.over && g.zone === "dungeon") return failHome(g);
+  if (g.over) return g;
+  const stepDt = Math.min(0.05, Math.max(0, dt));
+  if (stepDt === 0) return g;
+  const next = clone(g);
+  const p = player(next);
+  next.clock += stepDt;
+  if (next.pet === "moth" && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + (1.2 + loadHome().petBond * 0.08) * stepDt);
+  next.iframe = Math.max(0, next.iframe - stepDt);
+  const reflexRank = loadMeta().ranks.reflex ?? 0;
+  next.dodgeCd = Math.max(0, next.dodgeCd - stepDt * (1 + reflexRank * 0.05));
+  next.attackCd = Math.max(0, next.attackCd - stepDt);
+  next.dash = Math.max(0, next.dash - stepDt);
+  decayStatuses(next, stepDt);
+  if (next.over || !p.alive) return next;
+
+  const len = Math.hypot(stick.x, stick.y);
+  if (len > 0.12) {
+    next.aimX = stick.x / len;
+    next.aimY = stick.y / len;
+  }
+  if (stick.dodge && next.dodgeCd <= 0 && p.stamina >= 4 && next.dash <= 0) {
+    p.stamina -= 4;
+    next.dash = 0.18;
+    next.iframe = 0.26;
+    next.dodgeCd = 0.72;
+    next.dashX = next.aimX || 1;
+    next.dashY = next.aimY || 0;
+  }
+  const moving = next.dash > 0 || len > 0.12;
+  if (moving) {
+    const speed = (next.dash > 0 ? 8.4 : 3.55) * stepDt;
+    const mx = next.dash > 0 ? next.dashX : stick.x / len;
+    const my = next.dash > 0 ? next.dashY : stick.y / len;
+    slide(next, p, mx * speed, my * speed);
+  }
+  p.stamina = Math.min(p.maxStamina, p.stamina + 2.4 * stepDt);
+  p.mana = Math.min(p.maxMana, p.mana + 2 * stepDt);
+
+  if (next.zone === "town") {
+    const hearth = next.actors.find((a) => a.alive && a.name === "hearth");
+    const homeLevel = loadHome().homeLevel;
+    if (hearth && Math.hypot(hearth.x - p.x, hearth.y - p.y) < 1.2) p.hp = Math.min(p.maxHp, p.hp + (10 + homeLevel * 2) * stepDt);
+    syncShop(next, stick.interact);
+    const spot = placeAt(p.x, p.y);
+    next.place = spot;
+    if (spot === "gate") {
+      next.focus = null;
+      if (stick.interact) return startDungeon(next);
+      const hint = next.lang === "zh" ? "按 E 进入地牢。" : "Press E to enter the dungeon.";
+      if (next.messages[0] !== hint) L(next, "Press E to enter the dungeon.", "按 E 进入地牢。");
+      return next;
+    }
+    if (!spot || next.shopNear) next.focus = null;
+    else if (stick.interact) next.focus = next.focus === spot ? null : spot;
+    if (next.shopOpen || next.focus) return next;
+    const tx = Math.floor(p.x);
+    const ty = Math.floor(p.y);
+    const onGate = tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H && next.tiles[idx(tx, ty)] === 2;
+    if (onGate && stick.interact) return startDungeon(next);
+    return next;
+  }
+
+  const bodies = foes(next);
+  syncShop(next, stick.interact);
+  if (next.shopOpen) return next;
+  for (const e of bodies) {
+    if (!e.alive || hasStatus(e, "stun")) continue;
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    const dist = Math.hypot(dx, dy) || 0.001;
+    const ranged = e.kind === "cultist" || e.kind === "wraith";
+    e.xp = Math.max(0, e.xp - stepDt);
+    if (ranged && dist > 2.2 && dist < 7 && e.xp <= 0) {
+      const aim = Math.atan2(dy, dx);
+      const speed = e.kind === "wraith" ? 5.1 : 4.3;
+      next.shots.push({ x: e.x, y: e.y, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, life: 2.2, dmg: e.kind === "wraith" ? 5 : 4 });
+      e.xp = e.kind === "wraith" ? 1.45 : 1.9;
+      L(next, e.kind === "wraith" ? "The wraith releases a seeking mote." : "The cultist casts a dark bolt.", e.kind === "wraith" ? "怨灵释放追踪暗弹。" : "邪教徒施放暗弹。");
+      continue;
+    }
+    if (ranged && dist < 2.2) {
+      slide(next, e, (-dx / dist) * foeSpeed(e, next) * stepDt * 0.75, (-dy / dist) * foeSpeed(e, next) * stepDt * 0.75);
+    } else if ((!ranged && dist > 0.58) || (ranged && dist > 7)) {
+      slide(next, e, (dx / dist) * foeSpeed(e, next) * stepDt, (dy / dist) * foeSpeed(e, next) * stepDt);
+    }
+    if (Math.hypot(p.x - e.x, p.y - e.y) < 0.72 && e.xp <= 0 && p.alive) {
+      if (next.iframe > 0) {
+        // A dodge that passes through an enemy's attack window earns a brief counter opportunity.
+        e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
+        applyStatus(e, "stun", 0.45);
+        strike(next, p, e, 2);
+        L(next, "Perfect dodge! Counterattack.", "完美闪避！反击成功。");
+      } else {
+        e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
+        if (next.pet === "dove" && next.guard) {
+          next.guard = false;
+          L(next, "The dove takes the blow.", "赦鸽替你挡下了这一下。");
+        } else {
+          const hpBefore = p.hp;
+          strike(next, e, p);
+          if (e.affix === "siphon" && e.alive) e.hp = Math.min(e.maxHp, e.hp + Math.ceil(Math.max(0, hpBefore - p.hp) * 0.35));
+        }
+        if (next.over) return failHome(next);
+      }
+    }
+  }
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i]!;
+      const b = bodies[j]!;
+      if (!a.alive || !b.alive) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 0.001;
+      if (dist > 0.48) continue;
+      const push = ((0.48 - dist) / dist) * 0.35;
+      slide(next, a, -dx * push, -dy * push);
+      slide(next, b, dx * push, dy * push);
+    }
+  }
+
+  if (next.attackCd <= 0 && p.alive) {
+    const reach = attackRange(p.classId);
+    let best: Actor | null = null;
+    let bestD = reach;
+    for (const e of foes(next)) {
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d <= bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+    if (best) {
+      next.attackCd = p.classId === "archer" ? 0.38 : 0.48;
+      next.aimX = best.x - p.x;
+      next.aimY = best.y - p.y;
+      strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0);
+    }
+  }
+  if (!next.rest) {
+    for (const b of bodies) {
+      if (!b.alive || (b.rank !== "boss" && b.rank !== "elite-boss")) continue;
+      b.mana -= stepDt;
+      if (b.mana > 0) continue;
+      const elite = b.rank === "elite-boss";
+      b.mana = elite ? 3.2 : 4.5;
+      const dist = Math.hypot(p.x - b.x, p.y - b.y);
+      if (b.hp <= b.maxHp * 0.45 && !b.name.includes("[final]")) {
+        b.name += " [final]";
+        next.shake = Math.max(next.shake, 0.9);
+        L(next, "The guardian sheds its shell. Final phase!", "守护者破壳而出，最终阶段开始！");
+      }
+      if (b.hp < b.maxHp * 0.5 && Math.random() < (elite ? 0.52 : 0.42)) {
+        const heal = Math.round(b.maxHp * (elite ? 0.18 : 0.12));
+        b.hp = Math.min(b.maxHp, b.hp + heal);
+        L(next, "The curtain mends itself.", "首领回了一大截血。");
+      } else if (dist < 2.6) {
+        // Telegraph the boss's close-range shock ring before it detonates.
+        next.hazards.push({ x: b.x, y: b.y, r: 2.6, kind: "vent", life: 1.05, arm: 0.78, tick: 0.65 });
+        L(next, "The guardian gathers power — escape the warning ring!", "守护者正在蓄力——离开预警范围！");
+      } else {
+        const n = elite ? 12 : 8;
+        L(next, "A barrage fills the oval.", "弹幕铺满了场地。");
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + (elite ? next.clock : 0);
+          const speed = elite ? 5.4 : 4.3;
+          next.shots.push({ x: b.x, y: b.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, life: 2.6, dmg: elite ? 6 : 4 });
+        }
+        if (elite || b.hp <= b.maxHp * 0.45) {
+          const aim = Math.atan2(p.y - b.y, p.x - b.x);
+          const spread = b.hp <= b.maxHp * 0.45 ? 0.14 : 0.18;
+          for (let i = -3; i <= 3; i++) {
+            const a = aim + i * spread;
+            next.shots.push({ x: b.x, y: b.y, vx: Math.cos(a) * (elite ? 6.4 : 5.6), vy: Math.sin(a) * (elite ? 6.4 : 5.6), life: 2.2, dmg: elite ? 5 : 4 });
+          }
+          if (b.hp <= b.maxHp * 0.45) L(next, "The guardian enters its final phase!", "守护者进入最终阶段！");
+        }
+      }
+    }
+    const kept: Shot[] = [];
+    for (const s of next.shots) {
+      s.x += s.vx * stepDt;
+      s.y += s.vy * stepDt;
+      s.life -= stepDt;
+      if (s.life <= 0) continue;
+      const tx = Math.floor(s.x);
+      const ty = Math.floor(s.y);
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || next.tiles[idx(tx, ty)] === 0) continue;
+      if (p.alive && Math.hypot(s.x - p.x, s.y - p.y) < 0.38) {
+        if (next.iframe <= 0) {
+          p.hp -= s.dmg;
+          next.shake = 1;
+          if (p.hp <= 0) {
+            p.hp = 0;
+            p.alive = false;
+            finishRun(next);
+            L(next, "A shot brings you down.", "你被弹幕打倒了。");
+          }
+        }
+        continue;
+      }
+      kept.push(s);
+    }
+    next.shots = kept;
+    const beat = Math.floor(next.clock / 7);
+    if (next.wave > 1 && beat > next.turn) {
+      next.turn = beat;
+      spawnHazard(next);
+    }
+    const still: Hazard[] = [];
+    for (const h of next.hazards) {
+      h.life -= stepDt;
+      h.arm = Math.max(0, h.arm - stepDt);
+      if (h.life <= 0) continue;
+      const dist = Math.hypot(p.x - h.x, p.y - h.y);
+      if (h.kind === "vent") {
+        if (h.arm > 0) {
+          still.push(h);
+          continue;
+        }
+        if (dist < h.r) hurtByHazard(next, p, 6);
+        L(next, "The crack bursts.", "裂隙爆开。");
+        continue;
+      }
+      if (dist < h.r) {
+        p.stamina = Math.max(0, p.stamina - 4 * stepDt);
+        h.tick -= stepDt;
+        if (h.tick <= 0) {
+          h.tick = 0.65;
+          hurtByHazard(next, p, 2);
+        }
+      }
+      still.push(h);
+    }
+    next.hazards = still;
+  }
+
+  if (stick.skill && p.alive && !next.over) castNow(next, stick.skill);
+
+  const due = Math.floor(next.clock / 12);
+  if (due > next.lootAt && p.alive && !next.over) {
+    next.lootAt = due;
+    next.gold += 6 + due * 4;
+  }
+
+  if (!p.alive || next.over) return next.zone === "dungeon" && next.over ? failHome(next) : next;
+  const chest = next.actors.find((a) => a.alive && a.kind === "chest" && Math.hypot(a.x - p.x, a.y - p.y) < 0.55);
+  if (chest) stashChest(next, chest);
+
+  if (!next.rest && p.alive && foes(next).length === 0 && next.wave > 0) {
+    if (next.wave % 5 === 0) {
+      next.rest = true;
+      next.shots = [];
+      next.hazards = [];
+      dropSealed(next, p.x + 0.9, p.y);
+      L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");
+    } else {
+      next.wave += 1;
+      next.floor = next.wave;
+      next.hazards = [];
+      spawnWave(next);
+    }
+  }
+
+  next.visible = next.tiles.map((t) => t !== 0);
+  for (let i = 0; i < next.visible.length; i++) if (next.visible[i]) next.explored[i] = true;
+  return next;
+}
+

@@ -1,0 +1,1503 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
+import {
+  CLASSES,
+  MAP_H,
+  MAP_W,
+  SKILL_INFO,
+  actorLabel,
+  attackRange,
+  battleAttack,
+  battleFlee,
+  battleGuard,
+  battleHeal,
+  battleSkill,
+  buy,
+  castSkill,
+  classBlurb,
+  className,
+  changeClass,
+  closeShop,
+  loadChest,
+  itemLabel,
+  loadLang,
+  dropPocket,
+  setQuick,
+  storePocket,
+  takeChest,
+  usePocket,
+  nextWave,
+  extract,
+  adoptPet,
+  upgradeHearth,
+  castLine,
+  claimFavor,
+  cookPocket,
+  sellPocket,
+  tendPlot,
+  wager,
+  META_TRACKS,
+  buyMeta,
+  loadMeta,
+  metaCost,
+  liveTick,
+  newGame,
+  offerLabel,
+  power,
+  guardOf,
+  continueGame,
+  clearProgress,
+  saveProgress,
+  loadProgress,
+  unequip,
+  rememberLang,
+  setLanguage,
+  skillName,
+  statusName,
+  step,
+  tileIndex,
+  weaponLabel,
+  type ClassId,
+  type Game,
+  type Kind,
+  type Lang,
+  type MetaId,
+  type MetaState,
+  type SkillId,
+} from "@/game/dungeon";
+
+const INK = "#120e0b";
+const FLOOR_LIT = "#6b5844";
+const FLOOR_DIM = "#2a231c";
+const WALL_LIT = "#3d342b";
+const WALL_DIM = "#1a1512";
+const EMBER = "#e07a3d";
+const PARCHMENT = "#e7d7b8";
+const BLOOD = "#c4513a";
+const COPY = {
+  en: {
+    tag: "Vault",
+    floor: "floor",
+    pick: "Pick a fighter. Chests hide potions, weapons, and skill books.",
+    descendAs: "Enter town as",
+    battle: "Battle",
+    armor: "armor",
+    you: "You",
+    foe: "Foe",
+    none: "no status",
+    attack: "Attack",
+    heal: "Heal · 4 mana",
+    guard: "Guard",
+    flee: "Flee",
+    stam: "stamina",
+    mana: "mana",
+    store: "Store",
+    hold: "You hold",
+    gold: "gold",
+    leave: "Leave",
+    fall: "You fall",
+    onFloor: "on floor",
+    deepest: "Deepest reach",
+    again: "Back to town",
+    another: "Choose another hero",
+    life: "Life",
+    stamina: "Stamina",
+    manaBar: "Mana",
+    atk: "Attack",
+    log: "Log",
+    idle: "Pick a class.",
+    wait: "Wait",
+    stairs: "Descend the stairs",
+    find: "Find the stairs",
+    vault: "Turn-based vault",
+  },
+  zh: {
+    tag: "地库",
+    floor: "层",
+    pick: "选择角色。宝箱里有药水、武器和技能书。",
+    descendAs: "进入城镇",
+    battle: "战斗",
+    armor: "护甲",
+    you: "你",
+    foe: "敌人",
+    none: "无状态",
+    attack: "攻击",
+    heal: "治疗 · 4 法力",
+    guard: "格挡",
+    flee: "逃跑",
+    stam: "体力",
+    mana: "法力",
+    store: "商店",
+    hold: "你持有",
+    gold: "金币",
+    leave: "离开",
+    fall: "你倒下了",
+    onFloor: "倒在第",
+    deepest: "最深到达",
+    again: "回到城镇",
+    another: "重选英雄",
+    life: "生命",
+    stamina: "体力",
+    manaBar: "法力",
+    atk: "攻击",
+    log: "记录",
+    idle: "选择职业。",
+    wait: "等待",
+    stairs: "走下楼梯",
+    find: "寻找楼梯",
+    vault: "回合制地库",
+  },
+} as const;
+
+function EmberShop({ lang, meta, onBuy }: { lang: Lang; meta: MetaState; onBuy: (id: MetaId) => void }) {
+  return (
+    <div className="mt-4">
+      <p className="text-xs text-muted">{lang === "zh" ? `余烬 ${meta.embers} · 已深入 ${meta.runs} 次` : `Embers ${meta.embers} · ${meta.runs} runs`}</p>
+      <div className="mt-2 grid gap-2">
+        {META_TRACKS.map((track) => {
+          const rank = meta.ranks[track.id] ?? 0;
+          const maxed = rank >= track.max;
+          const cost = metaCost(track.id, rank);
+          return (
+            <button
+              key={track.id}
+              type="button"
+              disabled={maxed || meta.embers < cost}
+              onClick={() => onBuy(track.id)}
+              className="flex h-12 items-center justify-between rounded-card border border-line px-3 text-left text-xs disabled:opacity-40"
+            >
+              <span>
+                <span className="block text-sm text-fg">{lang === "zh" ? track.zh : track.en}</span>
+                <span className="text-muted">
+                  {lang === "zh" ? track.gainZh : track.gainEn} · {rank}/{track.max}
+                </span>
+              </span>
+              <span className="text-muted">{maxed ? (lang === "zh" ? "已满" : "Max") : cost}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function LangSwitch({ lang, onPick }: { lang: Lang; onPick: (lang: Lang) => void }) {
+  return (
+    <div className="flex gap-1">
+      {(["en", "zh"] as const).map((id) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onPick(id)}
+          className={`h-8 rounded-card px-3 text-xs ${lang === id ? "bg-ember text-bg" : "bg-surface-2 text-muted"}`}
+        >
+          {id === "en" ? "English" : "中文"}
+        </button>
+      ))}
+    </div>
+  );
+}
+const MOSS = "#7d9a62";
+const ASH = "#8d8378";
+
+const COLORS: Record<Kind, string> = {
+  player: PARCHMENT,
+  rat: ASH,
+  spider: "#6e8b74",
+  skeleton: "#cbbfa8",
+  goblin: MOSS,
+  cultist: "#8b6bb5",
+  orc: BLOOD,
+  wraith: "#9aa7c2",
+  brute: "#a3543a",
+  champion: "#e8c56b",
+  potion: EMBER,
+  chest: "#d4a24a",
+  merchant: "#d4a24a",
+};
+
+const HERO = new Image();
+HERO.src = "/player.png";
+const FATFISH_HERO = new Image();
+FATFISH_HERO.src = "/fatfish.png";
+
+const SIGNS: { id: string; x: number; y: number; src: string; zh: string; en: string }[] = [
+  { id: "home", x: 7.2, y: 4.6, src: "/home/house.svg", zh: "家", en: "Home" },
+  { id: "shop", x: 25.2, y: 4.6, src: "/home/shop.svg", zh: "商店", en: "Shop" },
+  { id: "farm", x: 7.2, y: 14.4, src: "/home/garden.jpg", zh: "回声田", en: "Field" },
+  { id: "casino", x: 24.2, y: 14.4, src: "/home/casino.jpg", zh: "赌场", en: "Table" },
+  { id: "dock", x: 30.2, y: 14.4, src: "/home/dock.jpg", zh: "码头", en: "Dock" },
+  { id: "kennel", x: 10.6, y: 4.6, src: "/home/pets.jpg", zh: "伙伴", en: "Pets" },
+  { id: "gate", x: 16, y: 16.6, src: "/home/gate.svg", zh: "地牢", en: "Vault" },
+  { id: "tailor", x: 16.5, y: 3.4, src: "/home/tailor.svg", zh: "换角", en: "Roles" },
+];
+const SIGN_IMG: Record<string, HTMLImageElement> = {};
+for (const sign of SIGNS) {
+  const img = new Image();
+  img.src = sign.src;
+  SIGN_IMG[sign.id] = img;
+}
+
+function drawSign(ctx: CanvasRenderingContext2D, sign: (typeof SIGNS)[number], ox: number, oy: number, tile: number) {
+  const w = tile * 1.8;
+  const h = tile * 1.15;
+  const x = ox + sign.x * tile - w / 2;
+  const y = oy + sign.y * tile - h * 0.85;
+  ctx.fillStyle = "#3a2a1c";
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 16);
+  ctx.fillStyle = "#120e0b";
+  ctx.fillRect(x, y, w, h);
+  const img = SIGN_IMG[sign.id];
+  if (img?.complete && img.naturalWidth > 0) ctx.drawImage(img, x, y, w, h);
+  else {
+    ctx.strokeStyle = PARCHMENT;
+    ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
+  }
+  ctx.fillStyle = PARCHMENT;
+  ctx.font = `${Math.max(9, Math.floor(tile * 0.28))}px "IBM Plex Mono", ui-monospace, monospace`;
+  ctx.textAlign = "center";
+  ctx.fillText(sign.zh, x + w / 2, y + h + 11);
+  ctx.textAlign = "left";
+}
+
+function shade(n: number) {
+  return ((n * 73856093) ^ 0x9e3779b9) >>> 0;
+}
+
+function drawHeldWeapon(ctx: CanvasRenderingContext2D, classId: string, s: number) {
+  ctx.save();
+  ctx.translate(s * 0.34, s * 0.02);
+  ctx.rotate(0.5);
+  ctx.strokeStyle = PARCHMENT;
+  ctx.fillStyle = EMBER;
+  ctx.lineWidth = Math.max(1.3, s * 0.07);
+  ctx.lineCap = "round";
+  if (classId === "archer") {
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.22, -1.2, 1.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.18);
+    ctx.lineTo(0, s * 0.18);
+    ctx.stroke();
+  } else if (classId === "wizard") {
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.28);
+    ctx.lineTo(0, s * 0.22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.32, s * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (classId === "assassin") {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.08, -s * 0.26);
+    ctx.lineTo(s * 0.02, s * 0.2);
+    ctx.moveTo(s * 0.08, -s * 0.2);
+    ctx.lineTo(-s * 0.02, s * 0.26);
+    ctx.stroke();
+  } else if (classId === "cleric") {
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.08, s * 0.1, Math.PI, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.22);
+    ctx.lineTo(0, -s * 0.08);
+    ctx.stroke();
+  } else if (classId === "fatfish") {
+    ctx.fillStyle = "#aeb8c8";
+    ctx.strokeStyle = "#e8edf5";
+    ctx.lineWidth = Math.max(2, s * 0.07);
+    ctx.beginPath();
+    ctx.ellipse(0, -s * 0.08, s * 0.24, s * 0.13, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.08, s * 0.16, s * 0.07, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#6f7894"; ctx.fillRect(-s * 0.035, s * 0.02, s * 0.07, s * 0.25);
+  } else if (classId === "berserker") {
+    ctx.beginPath();
+    ctx.ellipse(0, -s * 0.08, s * 0.16, s * 0.08, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, s * 0.24);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.34);
+    ctx.lineTo(0, s * 0.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.08, -s * 0.08);
+    ctx.lineTo(s * 0.08, -s * 0.08);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const FOE_ICON: Record<string, string[]> = {
+  rat: ["..aa..", ".a..a.", "aaaaaa", ".a..a.", "..aa.."],
+  spider: ["a.a.a.", ".aaa..", "a.a.a.", "..a...", "a...a."],
+  skeleton: [".aaaa.", "a.aa.a", ".aaaa.", "..aa..", ".a..a."],
+  goblin: [".aaaa.", "aa..aa", ".aaaa.", "aa..aa", ".a..a."],
+  cultist: ["..aa..", ".aaaa.", "aa..aa", ".aaaa.", "..aa.."],
+  orc: ["aaaaaa", "a.aa.a", "aaaaaa", ".a..a.", "aa..aa"],
+  wraith: [".aaaa.", "a.aa.a", ".aaaa.", "a....a", ".a..a."],
+  brute: ["aaaaaa", "a.aa.a", "aaaaaa", "aa..aa", "a.aa.a"],
+  champion: [".a..a.", "aaaaaa", "a.aa.a", ".aaaa.", "..aa.."],
+};
+
+const CLASS_ICON: Record<string, string[]> = {
+  knight: ["...aa...", "..aaaa..", "...aa...", "..aaaa..", ".a.aa.a.", "...aa..."],
+  archer: ["..aaa...", ".a..a...", "a...a...", ".a..aaa.", "..aa....", "...a...."],
+  wizard: ["...aa...", "..a..a..", ".aaaaaa.", "...aa...", "...aa...", "..a..a.."],
+  assassin: ["a....a..", ".a..a...", "..aa....", "..aa....", ".a..a...", "a....a.."],
+  cleric: ["...aa...", "...aa...", ".aaaaaa.", "...aa...", "...aa...", "...aa..."],
+  berserker: [".aaaaaa.", "a......a", ".aaaaaa.", "...aa...", "...aa...", "..aaaa.."],
+  fatfish: ["..aaaa..", ".aaaaaa.", "aa.aa.aa", "..aaaa..", ".a.aa.a.", "..aaaa.."],
+};
+
+function drawPixelIcon(ctx: CanvasRenderingContext2D, rows: string[], fill: string, accent: string, px: number) {
+  const h = rows.length;
+  const w = rows[0]?.length ?? 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const ch = rows[y]?.[x];
+      if (!ch || ch === ".") continue;
+      ctx.fillStyle = ch === "a" ? fill : accent;
+      ctx.fillRect((x - w / 2) * px, (y - h / 2) * px, px, px);
+    }
+  }
+}
+
+function PixelMark({ id }: { id: string }) {
+  const rows = CLASS_ICON[id] ?? CLASS_ICON.knight!;
+  const px = 4;
+  const w = (rows[0]?.length ?? 8) * px;
+  const h = rows.length * px;
+  return (
+    <svg className="pixel-mark" viewBox={`0 0 ${w} ${h}`} aria-hidden>
+      <rect width={w} height={h} fill="#120e0b" />
+      {rows.flatMap((row, y) =>
+        [...row].map((ch, x) => (ch === "." ? null : <rect key={`${x}-${y}`} x={x * px} y={y * px} width={px} height={px} fill="#e07a3d" />)),
+      )}
+    </svg>
+  );
+}
+
+function drawSwing(ctx: CanvasRenderingContext2D, classId: string, aimX: number, aimY: number, cd: number, tile: number) {
+  const max = classId === "archer" ? 0.38 : 0.48;
+  const t = Math.max(0, Math.min(1, cd / max));
+  if (t < 0.12) return;
+  const ang = Math.atan2(aimY, aimX);
+  const reach = tile * (0.7 + (1 - t) * 0.8);
+  ctx.save();
+  ctx.translate(0, 0);
+  ctx.rotate(ang);
+  const px = Math.max(2, Math.floor(tile * 0.12));
+  const swingColor = classId === "fatfish" ? "#dce8ff" : classId === "wizard" ? "#9ecbff" : classId === "cleric" ? "#f3e6cf" : classId === "berserker" ? "#e07a3d" : classId === "assassin" ? "#b9a6ff" : "#f2d2a2";
+  ctx.fillStyle = swingColor;
+  if (classId !== "archer" && classId !== "wizard") {
+    ctx.save(); ctx.globalAlpha = 0.18 + (1 - t) * 0.55; ctx.strokeStyle = swingColor; ctx.lineWidth = Math.max(2, tile * 0.07); ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(tile * 0.12, 0, tile * (0.68 + (1 - t) * 0.22), -0.82, 0.82); ctx.stroke(); ctx.restore();
+  }
+  if (classId === "archer") {
+    const x = reach * t;
+    ctx.fillRect(x, -px / 2, px * 3, px);
+    ctx.fillRect(x + px * 3, -px, px, px * 2);
+  } else if (classId === "wizard") {
+    for (const [dx, dy] of [
+      [0, 0],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      ctx.fillRect(reach * 0.7 + dx * px, dy * px, px, px);
+    }
+  } else if (classId === "assassin") {
+    ctx.fillRect(tile * 0.2, -px * 2, px * 3, px);
+    ctx.fillRect(tile * 0.45, px, px * 3, px);
+  } else if (classId === "cleric") {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.fillRect(Math.cos(a) * tile * 0.55, Math.sin(a) * tile * 0.55, px, px);
+    }
+  } else if (classId === "fatfish") {
+    ctx.save(); ctx.rotate(-0.35 + (1 - t) * 1.05);
+    ctx.fillStyle = "#c6d2e3"; ctx.strokeStyle = "#f4f7ff"; ctx.lineWidth = Math.max(2, px * 0.7);
+    ctx.beginPath(); ctx.ellipse(reach * 0.55, 0, tile * 0.24, tile * 0.16, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(reach * 0.55, 0, tile * 0.16, tile * 0.09, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#78849c"; ctx.fillRect(tile * 0.18, -px * 0.5, tile * 0.42, px); ctx.restore();
+    ctx.fillStyle = "#e8f1ff"; ctx.fillRect(reach * 0.55, -tile * 0.25, px, px); ctx.fillRect(reach * 0.55, tile * 0.2, px, px);
+  } else if (classId === "berserker") {
+    ctx.fillRect(tile * 0.15, -px * 2, px * 4, px);
+    ctx.fillRect(tile * 0.35, -px, px * 3, px);
+    ctx.fillRect(tile * 0.15, px, px * 4, px);
+  } else {
+    ctx.fillRect(tile * 0.2, -px * 2, px * 2, px);
+    ctx.fillRect(tile * 0.45, -px, px * 2, px);
+    ctx.fillRect(tile * 0.7, 0, px * 2, px);
+  }
+  ctx.restore();
+}
+
+function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const color = COLORS[kind];
+  const r = s * 0.28;
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.95, r * 0.9, r * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.4, s * 0.07);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (rank === "elite" || rank === "boss" || rank === "elite-boss") {
+    ctx.strokeStyle = rank === "elite" ? EMBER : BLOOD;
+    ctx.strokeRect(-r * 1.35, -r * 1.35, r * 2.7, r * 2.7);
+    ctx.strokeStyle = color;
+  }
+  if (kind === "player") {
+    const heroImage = classId === "fatfish" ? FATFISH_HERO : HERO;
+    if (heroImage.complete && heroImage.naturalWidth > 0) {
+      const size = s * 2.35;
+      ctx.drawImage(heroImage, -size / 2, -size * 0.78, size, size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawHeldWeapon(ctx, classId, s);
+  } else if (kind === "potion") {
+    ctx.fillRect(-r * 0.22, -r * 0.15, r * 0.44, r * 0.9);
+    ctx.fillRect(-r * 0.12, -r * 0.5, r * 0.24, r * 0.35);
+    ctx.fillStyle = INK;
+    ctx.fillRect(-r * 0.08, r * 0.05, r * 0.16, r * 0.35);
+  } else if (kind === "chest" || kind === "merchant") {
+    ctx.fillRect(-r, -r * 0.2, r * 2, r * 1.05);
+    ctx.fillStyle = kind === "merchant" ? PARCHMENT : INK;
+    ctx.fillRect(-r * 0.9, -r * 0.55, r * 1.8, r * 0.4);
+    ctx.fillStyle = INK;
+    ctx.fillRect(-r * 0.12, r * 0.05, r * 0.24, r * 0.4);
+  } else if (FOE_ICON[kind]) {
+    const accent = rank === "elite" ? EMBER : rank === "boss" || rank === "elite-boss" ? "#ffd56a" : INK;
+    drawPixelIcon(ctx, FOE_ICON[kind]!, color, accent, Math.max(3, Math.floor(s * 0.16)));
+    if (rank === "boss" || rank === "elite-boss") {
+      ctx.fillStyle = "#ffd56a";
+      ctx.fillRect(-s * 0.08, -s * 0.62, s * 0.16, s * 0.16);
+    }
+  } else {
+    drawPixelIcon(ctx, FOE_ICON.goblin!, color, INK, Math.max(3, Math.floor(s * 0.16)));
+  }
+  ctx.restore();
+}
+
+function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
+  const parent = canvas.parentElement;
+  if (!parent) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = parent.clientWidth;
+  const h = parent.clientHeight;
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = INK;
+  ctx.fillRect(0, 0, w, h);
+
+  const p = g.actors.find((a) => a.id === g.playerId)!;
+  const tile = Math.max(18, Math.min(48, Math.floor(Math.min(w / 14, h / 10))));
+  const ox = Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
+  const oy = Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
+
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const sx = ox + x * tile;
+      const sy = oy + y * tile;
+      if (sx > w || sy > h || sx + tile < 0 || sy + tile < 0) continue;
+      const i = tileIndex(x, y);
+      if (!g.explored[i]) continue;
+      const vis = g.visible[i];
+      const t = g.tiles[i];
+      if (t === 0) {
+        const lit = vis ? WALL_LIT : WALL_DIM;
+        ctx.fillStyle = lit;
+        ctx.fillRect(sx, sy, tile, tile);
+        if (vis) {
+          ctx.fillStyle = "rgba(231,215,184,0.07)";
+          ctx.fillRect(sx + 1, sy + 1, tile - 2, 1);
+          ctx.fillStyle = "rgba(0,0,0,0.2)";
+          ctx.fillRect(sx + 1, sy + tile - 2, tile - 2, 1);
+        }
+        if (vis && shade(x + y * 3) % 5 === 0) {
+          ctx.fillStyle = "rgba(231,215,184,0.08)";
+          ctx.fillRect(sx + 2, sy + 2, tile - 4, 2);
+        }
+      } else {
+        const grit = shade(x * 13 + y) % 18;
+        ctx.fillStyle = vis ? FLOOR_LIT : FLOOR_DIM;
+        ctx.fillRect(sx, sy, tile, tile);
+        if (vis) {
+          // Subtle beveled floor edges give the dungeon more depth without
+          // changing its original tile-art language or gameplay readability.
+          ctx.fillStyle = "rgba(255,230,190,0.055)";
+          ctx.fillRect(sx + 1, sy + 1, tile - 2, 1);
+          ctx.fillRect(sx + 1, sy + 1, 1, tile - 2);
+          ctx.fillStyle = "rgba(10,7,5,0.18)";
+          ctx.fillRect(sx + 1, sy + tile - 2, tile - 2, 1);
+          ctx.fillRect(sx + tile - 2, sy + 1, 1, tile - 2);
+        }
+        if (vis && g.zone === "town") {
+          const farm = x >= 4 && x <= 11 && y >= 13 && y <= 17;
+          const water = x >= 28 && x <= 32 && y >= 13 && y <= 17;
+          const house = x >= 4 && x <= 11 && y >= 3 && y <= 7;
+          const table = x >= 22 && x <= 27 && y >= 13 && y <= 17;
+          if (water) ctx.fillStyle = "#1c3a44";
+          else if (farm) ctx.fillStyle = "#3d4a28";
+          else if (house) ctx.fillStyle = "#4a3424";
+          else if (table) ctx.fillStyle = "#4a2430";
+          if (water || farm || house || table) ctx.fillRect(sx, sy, tile, tile);
+        }
+        if (vis) {
+          ctx.fillStyle = grit > 14 ? "rgba(18,14,11,0.25)" : "rgba(231,215,184,0.05)";
+          ctx.fillRect(sx + (grit % 5), sy + ((grit * 3) % 5), 3, 2);
+        }
+        if (t === 2) {
+          ctx.strokeStyle = vis ? EMBER : ASH;
+          ctx.lineWidth = 1.5;
+          for (let step = 0; step < 3; step++) {
+            const yy = sy + tile * (0.28 + step * 0.18);
+            ctx.beginPath();
+            ctx.moveTo(sx + tile * 0.28, yy);
+            ctx.lineTo(sx + tile * 0.72, yy);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  if (g.zone === "dungeon") {
+    for (const h of g.hazards) {
+      const hx = ox + h.x * tile;
+      const hy = oy + h.y * tile;
+      const hr = h.r * tile;
+      ctx.beginPath();
+      ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+      if (h.kind === "seep") {
+        ctx.fillStyle = "rgba(70, 48, 120, 0.45)";
+        ctx.fill();
+      } else {
+        const pulse = 0.65 + (Math.sin(g.clock * 18) + 1) * 0.16;
+        ctx.strokeStyle = h.arm > 0.35 ? `rgba(255, 170, 85, ${pulse})` : "rgba(224, 122, 61, 0.35)";
+        ctx.lineWidth = h.arm > 0 ? 2 + pulse * 1.8 : 4;
+        ctx.setLineDash(h.arm > 0 ? [tile * 0.18, tile * 0.1] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (h.arm > 0) {
+          ctx.fillStyle = `rgba(255, 180, 95, ${0.08 + pulse * 0.08})`;
+          ctx.beginPath(); ctx.arc(hx, hy, hr * 0.92, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+  }
+
+  if (g.zone === "town") {
+    for (const sign of SIGNS) drawSign(ctx, sign, ox, oy, tile);
+  }
+
+  const drawables = g.actors.filter((a) => a.alive && (a.kind === "player" || g.visible[tileIndex(a.x, a.y)]));
+  drawables.sort((a, b) => Number(a.kind === "player") - Number(b.kind === "player"));
+  for (const a of drawables) {
+    if (a.name === "hearth" || a.name === "farm" || a.name === "dock" || a.name === "casino" || a.name === "kennel" || a.name === "tailor") {
+      const mark = a.name === "dock" ? "#7eb6c9" : a.name === "farm" ? "#b6c97e" : a.name === "casino" ? "#e0b15a" : a.name === "kennel" ? "#d7c4a3" : a.name === "tailor" ? "#c58bdc" : "#e07a3d";
+      ctx.fillStyle = mark;
+      ctx.fillRect(ox + a.x * tile - tile * 0.28, oy + a.y * tile - tile * 0.28, tile * 0.56, tile * 0.56);
+      continue;
+    }
+    const bob = a.kind === "player" ? Math.sin(g.clock * 7) * tile * 0.035 : 0;
+    if (a.kind === "player" && a.classId === "fatfish") {
+      ctx.save(); ctx.globalAlpha = 0.2 + (Math.sin(g.clock * 3.2) + 1) * 0.08; ctx.strokeStyle = "#9ecbff"; ctx.lineWidth = Math.max(1, tile * 0.045);
+      ctx.beginPath(); ctx.ellipse(ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.52, tile * (0.55 + Math.sin(g.clock * 4) * 0.035), tile * 0.18, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+    if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
+      const pulse = 0.5 + (Math.sin(g.clock * 5) + 1) * 0.16;
+      ctx.save(); ctx.globalAlpha = pulse; ctx.strokeStyle = a.name.includes("[final]") ? "#ff6b55" : "#ffd56a"; ctx.lineWidth = Math.max(2, tile * 0.055);
+      ctx.beginPath(); ctx.arc(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2, tile * (0.72 + Math.sin(g.clock * 3) * 0.08), 0, Math.PI * 2); ctx.stroke();
+      if (a.name.includes("[final]")) { ctx.beginPath(); ctx.arc(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2, tile * 0.95, 0, Math.PI * 2); ctx.stroke(); } ctx.restore();
+    }
+    drawGlyph(ctx, a.kind, a.classId, ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2 + bob, tile, a.rank);
+    if (a.affix) {
+      ctx.save();
+      ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
+      ctx.font = `bold ${Math.max(8, Math.floor(tile * 0.22))}px ui-monospace`;
+      ctx.textAlign = "center";
+      ctx.fillText(a.affix === "swift" ? "S" : a.affix === "bulwark" ? "B" : a.affix === "siphon" ? "V" : "!", ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.18);
+      ctx.restore();
+    }
+    if (a.kind === "player" && g.attackCd > 0.08) {
+      ctx.save();
+      ctx.translate(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2);
+      drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
+      ctx.restore();
+    }
+  }
+
+  if (g.zone === "dungeon") {
+    for (const s of g.shots) {
+      ctx.fillStyle = "#e7d7b8";
+      ctx.beginPath();
+      ctx.arc(ox + s.x * tile + tile / 2, oy + s.y * tile + tile / 2, Math.max(2, tile * 0.12), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (g.pet) {
+      ctx.fillStyle = g.pet === "dove" ? PARCHMENT : g.pet === "rat" ? "#c4a574" : EMBER;
+      ctx.beginPath();
+      ctx.arc(ox + p.x * tile + tile * 0.9, oy + p.y * tile + tile * 0.2, tile * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(ox + p.x * tile + tile / 2, oy + p.y * tile + tile / 2, attackRange(p.classId) * tile, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(224,122,61,0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  if (g.iframe > 0) {
+    ctx.strokeStyle = PARCHMENT;
+    ctx.strokeRect(ox + p.x * tile + 2, oy + p.y * tile + 2, tile - 4, tile - 4);
+  }
+
+  const cell = 4;
+  const mw = MAP_W * cell;
+  const mh = MAP_H * cell;
+  const mx = w - mw - 10;
+  const my = 10;
+  const glow = ctx.createRadialGradient(w / 2, h / 2, tile * 1.5, w / 2, h / 2, Math.max(w, h) * 0.62);
+  glow.addColorStop(0, "rgba(0,0,0,0)");
+  glow.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = "rgba(18,14,11,0.9)";
+  ctx.strokeStyle = "#5c4b38";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(mx - 6, my - 6, mw + 12, mh + 12, 8);
+  ctx.fill();
+  ctx.stroke();
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const i = tileIndex(x, y);
+      if (!g.explored[i] || g.tiles[i] === 0) continue;
+      ctx.fillStyle = g.tiles[i] === 2 ? EMBER : g.visible[i] ? FLOOR_LIT : "#4a3d32";
+      ctx.fillRect(mx + x * cell, my + y * cell, cell - 1, cell - 1);
+    }
+  }
+  for (const a of g.actors) {
+    if (!a.alive || a.kind === "player") continue;
+    if (!g.explored[tileIndex(a.x, a.y)]) continue;
+    if (a.kind === "chest") ctx.fillStyle = "#d4a24a";
+    else if (a.rank === "boss" || a.rank === "elite-boss") ctx.fillStyle = BLOOD;
+    else if (a.rank === "elite") ctx.fillStyle = EMBER;
+    else continue;
+    ctx.fillRect(mx + a.x * cell, my + a.y * cell, cell - 1, cell - 1);
+  }
+  ctx.fillStyle = PARCHMENT;
+  ctx.fillRect(mx + p.x * cell, my + p.y * cell, cell - 1, cell - 1);
+
+  const barW = Math.min(168, w * 0.32);
+  const drawBar = (y: number, label: string, frac: number, color: string) => {
+    ctx.fillStyle = "rgba(18,14,11,0.88)";
+    ctx.beginPath();
+    ctx.roundRect(10, y, barW, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.fillRect(12, y + 4, Math.max(0, (barW - 36) * frac), 8);
+    ctx.fillStyle = PARCHMENT;
+    ctx.font = "10px IBM Plex Mono, ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.fillText(label, 8 + barW - 4, y + 12);
+  };
+  drawBar(12, "HP", p.hp / p.maxHp, BLOOD);
+  drawBar(32, "ST", p.maxStamina ? p.stamina / p.maxStamina : 0, EMBER);
+  ctx.fillStyle = PARCHMENT;
+  ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(`${Math.floor(g.clock)}s`, 12, 62);
+
+  canvas.dataset.tile = String(tile);
+  canvas.dataset.ox = String(ox);
+  canvas.dataset.oy = String(oy);
+}
+
+let audio: AudioContext | null = null;
+function blip(freq: number) {
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return;
+  if (!audio) audio = new Ctx();
+  if (audio.state === "suspended") void audio.resume();
+  const o = audio.createOscillator();
+  const gain = audio.createGain();
+  o.type = "square";
+  o.frequency.value = freq;
+  gain.gain.value = 0.03;
+  o.connect(gain);
+  gain.connect(audio.destination);
+  o.start();
+  gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.08);
+  o.stop(audio.currentTime + 0.09);
+}
+
+const DIRS: Record<string, [number, number, boolean]> = {
+  ArrowUp: [0, -1, false],
+  ArrowDown: [0, 1, false],
+  ArrowLeft: [-1, 0, false],
+  ArrowRight: [1, 0, false],
+  w: [0, -1, false],
+  s: [0, 1, false],
+  a: [-1, 0, false],
+  d: [1, 0, false],
+  k: [0, -1, false],
+  j: [0, 1, false],
+  h: [-1, 0, false],
+  l: [1, 0, false],
+  y: [-1, -1, false],
+  u: [1, -1, false],
+  b: [-1, 1, false],
+  n: [1, 1, false],
+  ".": [0, 0, false],
+  ">": [0, 0, true],
+};
+
+function Bar({ label, value, max, tone }: { label: string; value: number; max: number; tone: "blood" | "ember" | "fg" }) {
+  const pct = max ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs text-muted">
+        <span>{label}</span>
+        <span>
+          {value}/{max}
+        </span>
+      </div>
+    <div className="meter">
+      <span className={tone === "blood" ? "meter-blood" : tone === "ember" ? "meter-ember" : "meter-fg"} style={{ width: `${pct}%` }} />
+    </div>
+    </div>
+  );
+}
+
+export function RogueGame() {
+  const [game, setGame] = useState<Game | null>(null);
+  const [started, setStarted] = useState(false);
+  const [klass, setKlass] = useState<ClassId>("knight");
+  const [fishUnlocked, setFishUnlocked] = useState(() => { try { return localStorage.getItem("rogue-fatfish-unlocked") === "1"; } catch { return false; } });
+  const [titleTaps, setTitleTaps] = useState(0);
+  const [lang, setLang] = useState<Lang>(loadLang);
+  const [meta, setMeta] = useState<MetaState>(loadMeta);
+  const [chest, setChest] = useState(loadChest);
+  const [bag, setBag] = useState<number | null>(null);
+  const [gearOpen, setGearOpen] = useState(false);
+  const [hasSave, setHasSave] = useState(() => loadProgress() != null);
+  const [home, setHome] = useState<Home>(loadHome);
+  const copy = COPY[lang];
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const gameRef = useRef<Game | null>(null);
+  const keysRef = useRef(new Set<string>());
+  const stickRef = useRef({ x: 0, y: 0, dodge: false, skill: null as SkillId | null, interact: false, pointer: false });
+
+  const redraw = useCallback(() => {
+    const c = canvasRef.current;
+    const g = gameRef.current;
+    if (!c || !g) return;
+    paint(c, g, g.shake);
+  }, []);
+
+  useEffect(() => {
+    redraw();
+  }, [game, redraw]);
+
+  useEffect(() => {
+    setMeta(loadMeta());
+    setHome(loadHome());
+  }, [game?.floor, game?.wave, game?.over, game?.embersGained, game?.gold]);
+
+  useEffect(() => {
+    if (!started || !game) return;
+    const id = window.setTimeout(() => {
+      const current = gameRef.current;
+      if (current) {
+        saveProgress(current);
+        setHasSave(true);
+      }
+    }, 400);
+    const onHide = () => {
+      const current = gameRef.current;
+      if (current) saveProgress(current);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [game, started]);
+
+  useEffect(() => {
+    const onResize = () => redraw();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [redraw]);
+
+  const act = useCallback((dx: number, dy: number, descend = false) => {
+    setGame((g) => {
+      if (!g || g.over || g.battleId != null) return g;
+      const next = step(g, dx, dy, descend);
+      blip(next.over ? 90 : next.shake ? 160 : 320);
+      return { ...next, shake: 0 };
+    });
+  }, []);
+
+  const apply = useCallback((fn: (g: Game) => Game, tone = 180) => {
+    setGame((g) => {
+      const base = gameRef.current ?? g;
+      if (!base || base.over) return base;
+      const next = fn(base);
+      gameRef.current = next;
+      blip(next.over ? 90 : tone);
+      return { ...next, shake: 0 };
+    });
+  }, []);
+
+  const cast = useCallback((skill: SkillId) => {
+    stickRef.current.skill = skill;
+  }, []);
+
+  useEffect(() => {
+    if (!started) return;
+    const down = keysRef.current;
+    const onDown = (e: KeyboardEvent) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        setGearOpen((open) => !open);
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key.startsWith("arrow") || key === " ") e.preventDefault();
+      down.add(key);
+      if (key === " " || key === "shift") stickRef.current.dodge = true;
+      if (key === "e") stickRef.current.interact = true;
+      const g = gameRef.current;
+      if ((key === "q" || key === "r") && g) {
+        const slot = key === "q" ? g.quick[0] : g.quick[1];
+        if (slot != null) apply((game) => usePocket(game, slot));
+      }
+      if (g && (key === "1" || key === "2")) {
+        const hero = g.actors.find((a) => a.id === g.playerId);
+        const skill = key === "2" ? hero?.skills[1] : hero?.skills[0];
+        if (skill) stickRef.current.skill = skill;
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      down.delete(key);
+    };
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", onUp);
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const g = gameRef.current;
+      if (g && !g.over) {
+        if (!stickRef.current.pointer) {
+          let x = 0;
+          let y = 0;
+          if (down.has("a") || down.has("arrowleft")) x -= 1;
+          if (down.has("d") || down.has("arrowright")) x += 1;
+          if (down.has("w") || down.has("arrowup")) y -= 1;
+          if (down.has("s") || down.has("arrowdown")) y += 1;
+          stickRef.current.x = x;
+          stickRef.current.y = y;
+        }
+        const stick = { ...stickRef.current };
+        stickRef.current.dodge = false;
+        stickRef.current.skill = null;
+        stickRef.current.interact = false;
+        const next = liveTick(g, stick, dt);
+        gameRef.current = next;
+        const canvas = canvasRef.current;
+        if (canvas) paint(canvas, next, next.shake);
+        acc += dt;
+        if (next.over || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
+          acc = 0;
+          setGame(next);
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", onUp);
+      down.clear();
+    };
+  }, [started]);
+
+  const onCanvasClick = () => {
+    /* movement is free, not tile steps */
+  };
+
+  const begin = (id: ClassId) => {
+    clearProgress();
+    setKlass(id);
+    const next = newGame(id, lang);
+    gameRef.current = next;
+    setGame(next);
+    setStarted(true);
+    setHasSave(false);
+    blip(440);
+  };
+
+  const resume = () => {
+    const next = continueGame(lang);
+    const hero = next.actors.find((a) => a.id === next.playerId);
+    if (hero) setKlass(hero.classId);
+    gameRef.current = next;
+    setGame(next);
+    setStarted(true);
+    blip(440);
+  };
+
+  const tapSecretTitle = () => {
+    setTitleTaps((n) => {
+      const next = n + 1;
+      if (next >= 5) { setFishUnlocked(true); try { localStorage.setItem("rogue-fatfish-unlocked", "1"); } catch { /* private mode */ } }
+      return next >= 5 ? 0 : next;
+    });
+  };
+
+  const pickLang = (next: Lang) => {
+    setLang(next);
+    rememberLang(next);
+    setGame((g) => (g ? setLanguage(g, next) : g));
+  };
+
+  const p = game?.actors.find((a) => a.id === game.playerId);
+  const foe = game?.battleId != null ? game.actors.find((a) => a.id === game.battleId && a.alive) : undefined;
+  const onStairs = game && p ? game.tiles[tileIndex(p.x, p.y)] === 2 : false;
+
+  return (
+    <div className="rogue flex min-h-dvh flex-col bg-bg text-fg lg:flex-row">
+      <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 lg:hidden">
+        <div>
+          <p className="font-display text-xl leading-none">Rogue</p>
+          <p className="text-xs text-muted">
+            {p ? actorLabel(p, lang) : copy.tag} · {game?.zone === "town" ? (lang === "zh" ? "城镇" : "Town") : lang === "zh" ? `第 ${game?.wave ?? 1} 波` : `wave ${game?.wave ?? 1}`}
+          </p>
+        </div>
+        <LangSwitch lang={lang} onPick={pickLang} />
+      </header>
+
+      <div className="stage relative min-h-[42vh] flex-1 lg:min-h-dvh">
+        <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" />
+        {!started && (
+          <div className="absolute inset-0 flex items-end justify-center overflow-auto bg-bg/80 p-4 sm:items-center">
+            <div className="pixel-panel panel w-full max-w-lg border border-line bg-surface p-5">
+              <div className="flex items-end gap-3">
+                <img src="/player.png" alt="" className="pixel-mark h-20 w-20 object-contain" />
+                <button type="button" onClick={tapSecretTitle} className="pixel-title font-display text-4xl leading-none tracking-tight" aria-label="Rogue title" title={lang === "zh" ? "旧标题似乎藏着秘密……" : "The old title seems to hide a secret…"}>ROGUE</button>
+                <LangSwitch lang={lang} onPick={pickLang} />
+              </div>
+              <p className="mt-2 text-sm text-muted">{copy.pick}</p>
+              {fishUnlocked && <p className="mb-1 text-xs font-semibold text-sky-300">{lang === "zh" ? "彩蛋已解锁：大肥鱼！" : "Easter egg unlocked: Big Fat Fish!"}</p>}
+              <p className="mt-1 text-xs text-muted">{lang === "zh" ? "先在城镇里走动。南边楼梯才是地牢，站上去才会开始。地牢里怪会追你，你自动攻击，空格闪避。" : "Walk the town first. The south stairs are the dungeon, and it starts only when you stand on them. Inside, foes chase, you auto-attack, and Space dodges."}</p>
+              <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                {CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setKlass(c.id)}
+                    className={`pixel-card class-card flex items-center gap-2 border px-2 py-2 text-left ${klass === c.id ? "is-on border-ember bg-surface-2" : "border-line"}`}
+                  >
+                    <PixelMark id={c.id} />
+                    <span>
+                      <span className="block font-display text-lg leading-none">{className(c.id, lang)}</span>
+                      <span className="mt-1 block text-xs text-muted">{classBlurb(c.id, lang)}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {hasSave && (
+                <button type="button" onClick={resume} className="pixel-card btn-ember mt-4 h-12 w-full bg-ember font-medium text-bg">
+                  {lang === "zh" ? "继续冒险" : "Continue"}
+                </button>
+              )}
+              <button type="button" onClick={() => begin(klass)} className={`${hasSave ? "mt-2 h-12 w-full border border-line" : "pixel-card btn-ember mt-4 h-12 w-full bg-ember font-medium text-bg"}`}>
+                {hasSave ? (lang === "zh" ? "用这个角色重新开始" : "Start over with this role") : `${copy.descendAs} ${className(klass, lang)}`}
+              </button>
+              <EmberShop lang={lang} meta={meta} onBuy={(id) => setMeta(buyMeta(id))} />
+            </div>
+          </div>
+        )}
+        {foe && p && (
+          <div className="absolute inset-0 flex items-center justify-center bg-bg/80 p-4">
+            <div className="w-full max-w-md rounded-card border border-line bg-surface p-5">
+              <p className="font-display text-2xl leading-none">{copy.battle}</p>
+              <p className="mt-1 text-xs text-muted">
+                {actorLabel(foe, lang)} · {copy.armor} {foe.def}
+              </p>
+              <div className="mt-4 grid gap-3">
+                <Bar label={actorLabel(p, lang)} value={p.hp} max={p.maxHp} tone="blood" />
+                <Bar label={actorLabel(foe, lang)} value={foe.hp} max={foe.maxHp} tone="ember" />
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                {copy.you}: {p.statuses.length ? p.statuses.map((s) => `${statusName(s.id, lang)} ${s.turns}`).join(", ") : copy.none}
+              </p>
+              <p className="text-xs text-muted">
+                {copy.foe}: {foe.statuses.length ? foe.statuses.map((s) => `${statusName(s.id, lang)} ${s.turns}`).join(", ") : copy.none}
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button type="button" className="h-12 rounded-card bg-ember font-medium text-bg" onClick={() => apply(battleAttack)}>
+                  {copy.attack}
+                </button>
+                <button type="button" className="h-12 rounded-card bg-surface-2 text-fg" onClick={() => apply(battleHeal)}>
+                  {copy.heal}
+                </button>
+                <button type="button" className="h-12 rounded-card bg-surface-2 text-fg" onClick={() => apply(battleGuard)}>
+                  {copy.guard}
+                </button>
+                <button type="button" className="h-12 rounded-card bg-surface-2 text-fg" onClick={() => apply(battleFlee)}>
+                  {copy.flee}
+                </button>
+                {p.skills.map((skill) => (
+                  <button
+                    key={skill}
+                    type="button"
+                    className="h-12 rounded-card border border-line px-2 text-left text-xs"
+                    onClick={() => apply((g) => battleSkill(g, skill))}
+                  >
+                    <span className="block text-sm text-fg">{p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
+                    <span className="text-muted">
+                      {SKILL_INFO[skill].cost} {SKILL_INFO[skill].pool === "mana" ? copy.mana : copy.stam}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+        {game?.rest && game.zone === "dungeon" && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+            <div className="panel pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface p-5">
+              <p className="font-display text-2xl leading-none">{lang === "zh" ? `第 ${game.wave} 波结束` : `Wave ${game.wave} clear`}</p>
+              <p className="mt-2 text-sm text-muted">
+                {lang === "zh" ? "宝箱先收着，回家在炉火边再开。可以继续，也可以带着整备离开。" : "Chests stay sealed until the hearth. Continue, or leave with your gear."}
+              </p>
+              <button type="button" className="btn-ember mt-4 h-12 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(nextWave)}>
+                {lang === "zh" ? "继续下一波" : "Continue"}
+              </button>
+              <button type="button" className="mt-2 h-12 w-full rounded-card border border-line" onClick={() => apply(extract)}>
+                {lang === "zh" ? "带着整备回家" : "Leave with gear"}
+              </button>
+            </div>
+          </div>
+        )}
+        {game?.place && !game.focus && !game.shopOpen && !game.rest && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+            <button type="button" className="pointer-events-auto h-12 rounded-card bg-ember px-5 font-medium text-bg" onClick={() => (stickRef.current.interact = true)}>
+              {game.place === "gate" ? (lang === "zh" ? "进入地牢（E）" : "Enter dungeon (E)") : game.place === "tailor" ? (lang === "zh" ? "换角色（E）" : "Change role (E)") : game.place === "farm" ? (lang === "zh" ? "回声田（E）" : "Echo field (E)") : game.place === "dock" ? (lang === "zh" ? "钓鱼（E）" : "Fish (E)") : game.place === "casino" ? (lang === "zh" ? "赌场（E）" : "Casino (E)") : game.place === "kennel" ? (lang === "zh" ? "宠物（E）" : "Pets (E)") : lang === "zh" ? "炉火（E）" : "Hearth (E)"}
+            </button>
+          </div>
+        )}
+        {game?.focus && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3">
+            <div className="pointer-events-auto w-full max-w-md overflow-hidden rounded-card border border-line bg-surface">
+              <img
+                src={game.focus === "dock" ? "/home/dock.jpg" : game.focus === "casino" ? "/home/casino.jpg" : game.focus === "farm" ? "/home/garden.jpg" : game.focus === "tailor" ? "/home/tailor.svg" : "/home/pets.jpg"}
+                alt=""
+                className="h-28 w-full object-cover"
+              />
+              <div className="p-4">
+                <div className="flex items-center justify-between">
+                  <p className="font-display text-2xl leading-none">
+                    {game.focus === "farm" ? (lang === "zh" ? "回声田" : "Echo field") : game.focus === "dock" ? (lang === "zh" ? "夜码头" : "Night dock") : game.focus === "casino" ? (lang === "zh" ? "赌桌" : "Table") : game.focus === "kennel" ? (lang === "zh" ? "伙伴" : "Companions") : game.focus === "tailor" ? (lang === "zh" ? "换角色" : "Change role") : lang === "zh" ? "炉火" : "Hearth"}
+                  </p>
+                  <button type="button" className="h-9 rounded-card border border-line px-3 text-sm" onClick={() => (stickRef.current.interact = true)}>
+                    {copy.leave}
+                  </button>
+                </div>
+                {game.focus === "tailor" && (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`h-12 rounded-card border px-2 text-left text-sm ${p?.classId === c.id ? "border-ember bg-surface-2" : "border-line"}`}
+                        onClick={() => {
+                          setKlass(c.id);
+                          apply((g) => changeClass(g, c.id));
+                        }}
+                      >
+                        {className(c.id, lang)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {game.focus === "farm" && (
+                  <div className="mt-3 grid grid-cols-4 gap-2">
+                    {home.plots.map((plot, i) => (
+                      <div key={i} className="space-y-1">
+                        <p className="text-[10px] text-muted">{plot.echo ? `${plot.echo} ${plot.grow}/3` : lang === "zh" ? "空地" : "empty"}</p>
+                        {!plot.echo && (
+                          <button type="button" className="h-8 w-full rounded-card bg-surface-2 text-xs" onClick={() => { apply((g) => tendPlot(g, i, "plant")); setHome(loadHome()); }}>
+                            {lang === "zh" ? "种" : "Plant"}
+                          </button>
+                        )}
+                        {plot.echo && plot.grow < 3 && (
+                          <button type="button" className="h-8 w-full rounded-card bg-surface-2 text-xs" onClick={() => { apply((g) => tendPlot(g, i, "water")); setHome(loadHome()); }}>
+                            {lang === "zh" ? "浇" : "Water"}
+                          </button>
+                        )}
+                        {plot.grow >= 3 && (
+                          <button type="button" className="h-8 w-full rounded-card bg-ember text-xs text-bg" onClick={() => { apply((g) => tendPlot(g, i, "harvest")); setHome(loadHome()); }}>
+                            {lang === "zh" ? "收" : "Pick"}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {game.focus === "dock" && (
+                  <button type="button" className="mt-3 h-11 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(castLine)}>
+                    {lang === "zh" ? "抛竿 · 2 体力" : "Cast · 2 stamina"}
+                  </button>
+                )}
+                {game.focus === "hearth" && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs text-muted">{lang === "zh" ? `站在炉边会回血。家园等级 ${home.homeLevel}/3 · 宠物羁绊 ${home.petBond}/10。` : `The hearth restores health. Home level ${home.homeLevel}/3 · pet bond ${home.petBond}/10.`}</p>
+                    <p className="text-[11px] text-muted">{lang === "zh" ? `冒险记录：击败 ${home.totalKills} · 首领 ${home.bossKills} · 最深波次 ${home.bestWave}` : `Records: ${home.totalKills} foes · ${home.bossKills} bosses · best wave ${home.bestWave}`}</p>
+                    <button type="button" disabled={home.homeLevel >= 3 || game.gold < homeUpgradeCost(home.homeLevel)} className="h-11 w-full rounded-card bg-ember text-sm font-medium text-bg disabled:opacity-40" onClick={() => apply((g) => upgradeHearth(g))}>
+                      {home.homeLevel >= 3 ? (lang === "zh" ? "炉火已满级" : "Hearth fully restored") : `${lang === "zh" ? "升级家园" : "Restore hearth"} · ${homeUpgradeCost(home.homeLevel)}g`}
+                    </button>
+                  </div>
+                )}
+                {game.focus === "casino" && (
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" className="h-11 flex-1 rounded-card bg-ember text-sm text-bg" onClick={() => apply((g) => wager(g, 20))}>
+                      {lang === "zh" ? "押 20" : "Bet 20"}
+                    </button>
+                    <button type="button" className="h-11 flex-1 rounded-card bg-surface-2 text-sm" onClick={() => apply((g) => claimFavor(g, "calm"))}>
+                      {lang === "zh" ? "恩惠·迟缓" : "Favor · slow"}
+                    </button>
+                    <button type="button" className="h-11 flex-1 rounded-card bg-surface-2 text-sm" onClick={() => apply((g) => claimFavor(g, "chest"))}>
+                      {lang === "zh" ? "恩惠·金币" : "Favor · gold"}
+                    </button>
+                  </div>
+                )}
+                {game.focus === "kennel" && (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {PETS.map((pet) => (
+                      <button key={pet.id} type="button" disabled={home.pet === pet.id || game.gold < pet.cost} className="min-h-20 rounded-card border border-line bg-surface-2 p-2 text-xs disabled:opacity-45" onClick={() => { apply((g) => adoptPet(g, pet.id)); setHome(loadHome()); }}>
+                        <span className="block font-medium">{lang === "zh" ? pet.zh : pet.en}</span>
+                        <span className="mt-1 block text-muted">{lang === "zh" ? pet.zhEffect : pet.enEffect}</span>
+                        <span className="mt-1 block text-ember">{home.pet === pet.id ? (lang === "zh" ? `同行中 · 羁绊 ${home.petBond}/10` : `Active · Bond ${home.petBond}/10`) : `${pet.cost}g`}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-2 text-xs text-muted">{home.pet ? (lang === "zh" ? `当前伙伴会随你进入地牢。羁绊通过击败敌人提升。` : `Your companion joins each dive. Bond grows when you defeat foes.`) : lang === "zh" ? "还没有伙伴。" : "No companion yet."} {lang === "zh" ? `上一缕回声：${home.lastEcho}` : `Last echo: ${home.lastEcho}`}</p>
+              </div>
+            </div>
+          </div>
+        )}
+        {game?.shopNear && !game.shopOpen && !game.focus && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+            <button
+              type="button"
+              className="pointer-events-auto h-12 rounded-card bg-ember px-5 font-medium text-bg"
+              onClick={() => (stickRef.current.interact = true)}
+            >
+              {lang === "zh" ? "交易（E）" : "Trade (E)"}
+            </button>
+          </div>
+        )}
+        {game?.shopOpen && p && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+            <div className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-2xl leading-none">{copy.store}</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {copy.hold} {game.gold} {copy.gold}.
+                  </p>
+                </div>
+                <button type="button" className="h-10 rounded-card border border-line px-3 text-sm" onClick={() => apply(closeShop, 240)}>
+                  {copy.leave}
+                </button>
+              </div>
+              <ul className="mt-4 space-y-2">
+                {game.offers.map((offer) => {
+                  const poor = game.gold < offer.price;
+                  return (
+                    <li key={offer.id}>
+                      <button
+                        type="button"
+                        disabled={poor}
+                        className="flex h-12 w-full items-center justify-between rounded-card bg-surface-2 px-3 text-sm disabled:opacity-40"
+                        onClick={() => apply((g) => buy(g, offer.id), 360)}
+                      >
+                        <span>{offerLabel(offer, lang)}</span>
+                        <span className="text-muted">{offer.price}g</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 text-xs text-muted">{lang === "zh" ? "再按 E，或走远，都会关上。" : "Press E again, or walk away, to close."}</p>
+            </div>
+          </div>
+        )}
+        {game?.over && (
+          <div className="absolute inset-0 flex items-center justify-center bg-bg/75 p-6">
+            <div className="w-full max-w-sm rounded-card border border-line bg-surface p-6 text-center">
+              <p className="font-display text-3xl">{copy.fall}</p>
+              <p className="mt-2 text-sm text-muted">
+                {p ? actorLabel(p, lang) : ""} {copy.onFloor} {game.floor}
+                {lang === "zh" ? " 层。" : "."}
+              </p>
+              <p className="mt-3 text-sm">
+                {copy.deepest} {game.best}
+                {game.embersGained > 0 ? (lang === "zh" ? ` · 余烬 +${game.embersGained}` : ` · embers +${game.embersGained}`) : ""}
+              </p>
+              <EmberShop lang={lang} meta={meta} onBuy={(id) => setMeta(buyMeta(id))} />
+              <button type="button" onClick={() => begin(klass)} className="mt-5 h-12 w-full rounded-card bg-ember font-medium text-bg">
+                {copy.again}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStarted(false);
+                  setGame(null);
+                }}
+                className="mt-2 h-12 w-full rounded-card border border-line bg-surface-2 font-medium text-fg"
+              >
+                {copy.another}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <aside className="sheet flex max-h-[52vh] flex-col gap-3 overflow-auto border-t border-line bg-surface p-4 lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l">
+        <div className="hidden lg:block">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-display text-3xl leading-none">Rogue</p>
+            <LangSwitch lang={lang} onPick={pickLang} />
+          </div>
+          <p className="mt-1 text-xs text-muted">{p ? `${actorLabel(p, lang)} · ${weaponLabel(p.weapon, lang)}` : copy.vault}</p>
+        </div>
+        {p && (
+          <>
+            <Bar label={copy.life} value={p.hp} max={p.maxHp} tone="blood" />
+            <Bar label={copy.stamina} value={p.stamina} max={p.maxStamina} tone="ember" />
+            <Bar label={copy.manaBar} value={p.mana} max={p.maxMana} tone="fg" />
+            <p className="text-xs text-muted">
+              {copy.atk} {power(p)} · {copy.armor} {guardOf(p)} · {game?.gold ?? 0} {copy.gold} · {lang === "zh" ? "余烬" : "embers"} {meta.embers} · {game?.zone === "town" ? (lang === "zh" ? "城镇" : "Town") : lang === "zh" ? `第 ${game?.wave ?? 1} 波` : `wave ${game?.wave ?? 1}`}
+            </p>
+            {game?.zone === "dungeon" && (
+              <div className="grid grid-cols-2 gap-2">
+                {([0, 1] as const).map((slot) => {
+                  const index = game.quick[slot];
+                  const it = index != null ? game.pocket[index] : null;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      disabled={!it}
+                      className="h-12 rounded-card bg-ember/20 px-2 text-left text-xs disabled:opacity-40"
+                      onClick={() => index != null && apply((g) => usePocket(g, index))}
+                    >
+                      <span className="block text-sm text-fg">{slot === 0 ? "Q" : "R"}</span>
+                      <span className="text-muted">{it ? itemLabel(it, lang) : lang === "zh" ? "空" : "empty"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div>
+              <div className="flex items-center justify-between">
+                <p className="text-xs uppercase tracking-wide text-muted">{lang === "zh" ? "装备" : "Gear"}</p>
+                <button type="button" className="text-xs text-muted" onClick={() => setGearOpen((open) => !open)}>
+                  Tab
+                </button>
+              </div>
+              {gearOpen && (
+                <div className="mt-1 grid gap-1">
+                  <p className="text-[10px] text-muted">{lang === "zh" ? `武器 ${weaponLabel(p.weapon, lang)}` : `Weapon ${weaponLabel(p.weapon, lang)}`}</p>
+                  <button type="button" className="h-10 rounded-card bg-surface-2 px-2 text-left text-xs" onClick={() => apply((g) => unequip(g, "armor"))}>
+                    {lang === "zh" ? "护具" : "Armor"} {p.armor ? (lang === "zh" ? p.armor.nameZh : p.armor.nameEn) : lang === "zh" ? "空" : "empty"}
+                  </button>
+                  <button type="button" className="h-10 rounded-card bg-surface-2 px-2 text-left text-xs" onClick={() => apply((g) => unequip(g, "charm"))}>
+                    {lang === "zh" ? "饰品" : "Charm"} {p.charm ? (lang === "zh" ? p.charm.nameZh : p.charm.nameEn) : lang === "zh" ? "空" : "empty"}
+                  </button>
+                </div>
+              )}
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-wide text-muted">{lang === "zh" ? "口袋" : "Pocket"}</p>
+              <div className="mt-1 grid grid-cols-4 gap-1">
+                {game?.pocket.map((it, index) => (
+                  <button
+                    key={it?.id ?? `empty-${index}`}
+                    type="button"
+                    onClick={() => setBag(bag === index ? null : index)}
+                    className={`slot h-12 rounded-card px-1 text-left text-[10px] leading-tight ${bag === index ? "is-on bg-ember text-bg" : "bg-surface-2 text-fg"}`}
+                  >
+                    {it ? itemLabel(it, lang) : ""}
+                  </button>
+                ))}
+              </div>
+              {bag != null && game?.pocket[bag] && (
+                <div className="mt-2 grid grid-cols-2 gap-1">
+                  <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => usePocket(g, bag))}>
+                    {game.pocket[bag]?.kind === "weapon" || game.pocket[bag]?.kind === "armor" || game.pocket[bag]?.kind === "charm" ? (lang === "zh" ? "装备" : "Equip") : lang === "zh" ? "使用" : "Use"}
+                  </button>
+                  {(game.pocket[bag]?.kind === "potion" || game.pocket[bag]?.kind === "tonic") && (
+                    <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => setQuick(g, bag, 0))}>
+                      {lang === "zh" ? "放上 Q" : "Set Q"}
+                    </button>
+                  )}
+                  {game.zone === "town" && (
+                    <button
+                      type="button"
+                      className="h-10 rounded-card bg-surface-2 text-xs"
+                      onClick={() => {
+                        apply((g) => storePocket(g, bag));
+                        setChest(loadChest());
+                      }}
+                    >
+                      {lang === "zh" ? "放进箱子" : "Store"}
+                    </button>
+                  )}
+                  <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => dropPocket(g, bag))}>
+                    {lang === "zh" ? "丢掉" : "Drop"}
+                  </button>
+                  {game.pocket[bag]?.kind === "fish" && game.zone === "town" && (
+                    <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => sellPocket(g, bag))}>
+                      {lang === "zh" ? "卖掉" : "Sell"}
+                    </button>
+                  )}
+                  {game.pocket[bag]?.kind === "fish" && game.focus === "hearth" && (
+                    <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => cookPocket(g, bag))}>
+                      {lang === "zh" ? "煎" : "Fry"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {game?.zone === "town" && (
+              <div>
+                <p className="text-xs uppercase tracking-wide text-muted">{lang === "zh" ? "家里的箱子" : "Home chest"}</p>
+                <div className="mt-1 grid grid-cols-4 gap-1">
+                  {chest.map((it, index) => (
+                    <button
+                      key={it?.id ?? `chest-${index}`}
+                      type="button"
+                      className="h-12 rounded-card bg-surface-2 px-1 text-left text-[10px] leading-tight text-fg"
+                      onClick={() => {
+                        if (!it) return;
+                        apply((g) => takeChest(g, index));
+                        setChest(loadChest());
+                      }}
+                    >
+                      {it ? itemLabel(it, lang) : ""}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              {p.skills.map((skill) => (
+                <button
+                  key={skill}
+                  type="button"
+                  onClick={() => cast(skill)}
+                  className="h-12 rounded-card bg-surface-2 px-2 text-left text-xs"
+                >
+                  <span className="block text-sm text-fg">{p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
+                  <span className="text-muted">
+                    {SKILL_INFO[skill].cost} {SKILL_INFO[skill].pool === "mana" ? copy.mana : copy.stam}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <div className="min-h-16">
+          <p className="text-xs uppercase tracking-wide text-muted">{copy.log}</p>
+          <ul className="mt-1 space-y-1 text-sm leading-snug">
+            {(game?.messages ?? [copy.idle]).map((m, i) => (
+              <li key={`${i}-${m}`} className={i === 0 ? "text-fg" : "text-muted"}>
+                {m}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex items-center gap-3 lg:hidden">
+          <div
+            className="stick relative h-28 w-28 touch-none rounded-full bg-surface-2"
+            onPointerDown={(e) => {
+              (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+              stickRef.current.pointer = true;
+            }}
+            onPointerMove={(e) => {
+              if (!stickRef.current.pointer) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = (e.clientX - rect.left - rect.width / 2) / (rect.width / 2);
+              const y = (e.clientY - rect.top - rect.height / 2) / (rect.height / 2);
+              const len = Math.hypot(x, y) || 1;
+              const cap = Math.min(1, len);
+              stickRef.current.x = (x / len) * cap;
+              stickRef.current.y = (y / len) * cap;
+            }}
+            onPointerUp={() => {
+              stickRef.current.pointer = false;
+              stickRef.current.x = 0;
+              stickRef.current.y = 0;
+            }}
+            onPointerCancel={() => {
+              stickRef.current.pointer = false;
+              stickRef.current.x = 0;
+              stickRef.current.y = 0;
+            }}
+          />
+          <button type="button" className="btn-ember h-14 flex-1 rounded-card bg-ember font-medium text-bg" onClick={() => (stickRef.current.dodge = true)}>
+            {lang === "zh" ? "闪避" : "Dodge"}
+          </button>
+        </div>
+        <button type="button" className="btn-ember hidden h-12 rounded-card bg-ember font-medium text-bg lg:block" onClick={() => (stickRef.current.dodge = true)}>
+          {lang === "zh" ? "闪避（空格）" : "Dodge (Space)"}
+        </button>
+        <p className="text-xs text-muted">
+          {game?.zone === "town"
+            ? lang === "zh"
+              ? "房屋床边可以回血。商人在东屋。南边楼梯进入地牢。"
+              : "The west hearth heals. The merchant is in the east house. South stairs enter the dungeon."
+            : lang === "zh"
+              ? `已坚持 ${Math.floor(game?.clock ?? 0)} 秒。走位绕圈，击败首领后站上楼梯。`
+              : `Endured ${Math.floor(game?.clock ?? 0)}s. Circle the foes, then stand on the stairs after the boss falls.`}
+        </p>
+      </aside>
+    </div>
+  );
+}

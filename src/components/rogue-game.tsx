@@ -306,6 +306,10 @@ function drawHeldWeapon(ctx: CanvasRenderingContext2D, classId: string, s: numbe
     ctx.moveTo(0, -s * 0.22);
     ctx.lineTo(0, -s * 0.08);
     ctx.stroke();
+  } else if (classId === "fatfish-ranged") {
+    ctx.strokeStyle = "#dce8f5"; ctx.fillStyle = "#aeb8c8";
+    ctx.beginPath(); ctx.ellipse(0,-s*.06,s*.25,s*.14,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-s*.08,s*.04); ctx.lineTo(s*.08,s*.04); ctx.stroke();
   } else if (classId === "fatfish") {
     ctx.fillStyle = "#aeb8c8";
     ctx.strokeStyle = "#e8edf5";
@@ -570,7 +574,7 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   ctx.restore();
 }
 
-function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0) {
+function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee") {
   ctx.save();
   ctx.translate(cx, cy);
   const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
@@ -620,7 +624,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
     } else {
       drawClassHero(ctx, classId, s, clock, attack);
     }
-    drawHeldWeapon(ctx, classId, s, clock, attack);
+    drawHeldWeapon(ctx, classId === "fatfish" && fatfishMode === "ranged" ? "fatfish-ranged" : classId, s, clock, attack);
   } else if (kind === "potion") {
     ctx.fillRect(-r * 0.22, -r * 0.15, r * 0.44, r * 0.9);
     ctx.fillRect(-r * 0.12, -r * 0.5, r * 0.24, r * 0.35);
@@ -907,7 +911,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const attackMax = a.classId === "archer" ? 0.38 : 0.48;
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
-    drawGlyph(ctx, a.kind, a.classId, ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2 + bob, tile, a.rank, g.clock, attackProgress);
+    drawGlyph(ctx, a.kind, a.classId, ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2 + bob, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee");
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";

@@ -684,9 +684,11 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }
     } else if (classId === "knight") {
-      const pose = gKnightPose;
-      const drawn = drawKnightFrame(ctx, s, clock, pose, attack);
-      if (!drawn) drawClassHero(ctx, classId, s, clock, attack);
+      // Always paint the procedural knight first as a visible safety layer.
+      // If the atlas is delayed, malformed, or its selected cell is transparent,
+      // the player still has a complete character instead of disappearing.
+      drawClassHero(ctx, classId, s, clock, attack);
+      drawKnightFrame(ctx, s, clock, gKnightPose, attack);
     } else {
       drawClassHero(ctx, classId, s, clock, attack);
     }

@@ -74,6 +74,15 @@ const WALL_DIM = "#1a1512";
 const EMBER = "#e07a3d";
 const PARCHMENT = "#e7d7b8";
 const BLOOD = "#c4513a";
+
+// Hand-painted knight atlas: 4 columns × 4 animation rows (idle, run,
+// attack, hurt). Other classes retain their current renderer until their
+// dedicated frame sheets are authored.
+const KNIGHT_FRAMES = typeof Image !== "undefined" ? new Image() : null;
+if (KNIGHT_FRAMES) KNIGHT_FRAMES.src = "/knight-frames.webp";
+let previousPlayerSample: { x: number; y: number } | null = null;
+let playerMotionUntil = 0;
+
 const COPY = {
   en: {
     tag: "Vault",
@@ -604,7 +613,23 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   ctx.restore();
 }
 
-function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee") {
+function drawKnightFrame(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, clock: number, pose: "idle" | "run" | "attack" | "hurt", attack: number) {
+  const sheet = KNIGHT_FRAMES;
+  if (!sheet?.complete || sheet.naturalWidth < 4 || sheet.naturalHeight < 4) return false;
+  const row = pose === "idle" ? 0 : pose === "run" ? 1 : pose === "attack" ? 2 : 3;
+  const frame = pose === "attack"
+    ? Math.min(3, Math.max(0, Math.floor(attack * 4)))
+    : pose === "hurt" ? Math.min(3, Math.floor((clock * 9) % 4))
+    : Math.floor(clock * (pose === "run" ? 10 : 3.5)) % 4;
+  const fw = sheet.naturalWidth / 4, fh = sheet.naturalHeight / 4;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sheet, frame * fw, row * fh, fw, fh, cx - s * .62, cy - s * .82, s * 1.24, s * 1.24);
+  ctx.restore();
+  return true;
+}
+
+function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle") {
   ctx.save();
   ctx.translate(cx, cy);
   const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
@@ -656,10 +681,16 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       } else {
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }
+    } else if (classId === "knight") {
+      const pose = gKnightPose;
+      const drawn = drawKnightFrame(ctx, cx, cy, s, clock, pose, attack);
+      if (!drawn) drawClassHero(ctx, classId, s, clock, attack);
     } else {
       drawClassHero(ctx, classId, s, clock, attack);
     }
-    drawHeldWeapon(ctx, classId === "fatfish" && fatfishMode === "ranged" ? "fatfish-ranged" : classId, s, clock, attack);
+    if (classId !== "knight" || !KNIGHT_FRAMES?.complete || KNIGHT_FRAMES.naturalWidth < 4) {
+      drawHeldWeapon(ctx, classId === "fatfish" && fatfishMode === "ranged" ? "fatfish-ranged" : classId, s, clock, attack);
+    }
   } else if (kind === "potion") {
     ctx.fillRect(-r * 0.22, -r * 0.15, r * 0.44, r * 0.9);
     ctx.fillRect(-r * 0.12, -r * 0.5, r * 0.24, r * 0.35);
@@ -841,6 +872,11 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.fillRect(0, 0, w, h);
 
   const p = g.actors.find((a) => a.id === g.playerId)!;
+  const sampleNow = performance.now();
+  if (previousPlayerSample && Math.hypot(p.x - previousPlayerSample.x, p.y - previousPlayerSample.y) > 0.001) {
+    playerMotionUntil = sampleNow + 150;
+  }
+  previousPlayerSample = { x: p.x, y: p.y };
   const tile = Math.max(18, Math.min(48, Math.floor(Math.min(w / 14, h / 10))));
   const ox = Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
   const oy = Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
@@ -1055,7 +1091,10 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const attackMax = a.classId === "archer" ? 0.38 : 0.48;
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
-    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee");
+    const knightPose = a.kind === "player" && a.classId === "knight"
+      ? g.iframe > 0 ? "hurt" : g.attackCd > 0.06 ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
+      : "idle";
+    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", knightPose);
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";

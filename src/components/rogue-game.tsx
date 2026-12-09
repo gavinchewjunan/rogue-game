@@ -684,29 +684,14 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }
     } else if (classId === "knight") {
-      // Temporarily bypass the knight atlas. Reset inherited canvas paint state
-      // so a previous effect cannot make the hero transparent.
+      // Use one knight renderer only: the layered emergency silhouette
+      // caused a second body to overlap the procedural character.
       ctx.save();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
       ctx.shadowBlur = 0;
       ctx.filter = "none";
       drawClassHero(ctx, classId, s, clock, attack);
-      // High-contrast emergency silhouette, deliberately independent of assets.
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = "#26384d";
-      ctx.fillRect(-s * .23, -s * .18, s * .46, s * .56);
-      ctx.fillStyle = "#8299ad";
-      ctx.fillRect(-s * .19, -s * .16, s * .38, s * .27);
-      ctx.fillStyle = "#d7e0e8";
-      ctx.fillRect(-s * .16, -s * .62, s * .32, s * .34);
-      ctx.fillStyle = "#25384b";
-      ctx.fillRect(-s * .22, -s * .65, s * .44, s * .13);
-      ctx.fillStyle = "#e7bd76";
-      ctx.fillRect(-s * .08, -s * .49, s * .16, s * .045);
-      ctx.fillStyle = "#182535";
-      ctx.fillRect(-s * .2, s * .32, s * .15, s * .28);
-      ctx.fillRect(s * .05, s * .32, s * .15, s * .28);
       ctx.restore();
     } else {
       drawClassHero(ctx, classId, s, clock, attack);

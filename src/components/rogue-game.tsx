@@ -492,9 +492,11 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   const c = palette[classId] ?? palette.knight!;
   const w = s * 0.78, h = s * 1.42;
   ctx.save();
-  ctx.translate(0, -s * 0.12 + Math.abs(stride) * s * 0.025);
+  const attackDrive = attack > 0 ? Math.sin(Math.min(1,attack)*Math.PI) : 0;
+  ctx.translate(attackDrive*s*.055, -s*.12 + Math.abs(stride)*s*.025 - attackDrive*s*.035);
+  ctx.rotate(-attackDrive*.09 + stride*.012);
   // Cape and cloth sway independently to keep the silhouette alive.
-  const capeSway = stride * s * 0.055;
+  const capeSway = stride*s*.055 + attackDrive*s*.08;
   // Ground shadow and trailing mantle.
   ctx.fillStyle = "rgba(0,0,0,.42)";
   ctx.beginPath(); ctx.ellipse(0, s * .62, s * .46, s * .16, 0, 0, Math.PI * 2); ctx.fill();
@@ -507,7 +509,7 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   // Legs and boots.
   ctx.fillStyle = c.dark;
   for (const side of [-1, 1]) {
-    ctx.save(); ctx.translate(side*s*.13, s*.28); ctx.rotate(side*stride*.16);
+    ctx.save(); ctx.translate(side*s*.13, s*.28); ctx.rotate(side*stride*.16 + (attackDrive ? -attackDrive*.22 : 0));
     ctx.fillRect(-s*.085,0,s*.17,s*.29);
     ctx.fillStyle = classId==="cleric" ? "#e8dfc8" : "#302722";
     ctx.fillRect(-s*.105,s*.23,s*.21,s*.12); ctx.restore();
@@ -515,7 +517,7 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   // Animated arms swing with the gait; the weapon arm follows attacks.
   for (const side of [-1, 1]) {
     ctx.save(); ctx.translate(side*w*.28,-s*.12);
-    ctx.rotate(side*stride*.19 + (side===1 ? -attackSwing*.95 : attackSwing*.25));
+    ctx.rotate(side*stride*.19 + (side===1 ? -attackSwing*1.28 : attackSwing*.38) + (attackDrive ? -attackDrive*.12 : 0));
     ctx.fillStyle=c.main; ctx.fillRect(-s*.075,0,s*.15,s*.34);
     ctx.fillStyle=c.dark; ctx.fillRect(-s*.09,s*.27,s*.18,s*.11);
     ctx.restore();
@@ -524,6 +526,10 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   ctx.fillStyle = c.main;
   ctx.beginPath(); ctx.moveTo(-w*.31,-s*.22); ctx.lineTo(w*.31,-s*.22); ctx.lineTo(w*.25,s*.31); ctx.lineTo(-w*.25,s*.31); ctx.closePath(); ctx.fill();
   ctx.fillStyle = c.light;
+  if(attackDrive>.05){
+    ctx.globalAlpha=.16+attackDrive*.18;ctx.fillStyle=c.accent;
+    ctx.fillRect(-w*.36,-s*.2,w*.72,s*.08);ctx.globalAlpha=1;
+  }
   if(classId==="knight" || classId==="berserker") {
     ctx.fillRect(-w*.38,-s*.22,w*.22,s*.17); ctx.fillRect(w*.16,-s*.22,w*.22,s*.17);
     ctx.strokeStyle=c.accent;ctx.lineWidth=Math.max(1,s*.035);ctx.strokeRect(-w*.27,-s*.16,w*.54,s*.4);
@@ -670,11 +676,39 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   ctx.beginPath();ctx.ellipse(X(16.5),Y(5.02),tile*1.95,tile*.36,-.03,0,Math.PI*2);ctx.fill();
   ctx.beginPath();ctx.ellipse(X(24.55),Y(16.35),tile*2.55,tile*.48,0,0,Math.PI*2);ctx.fill();
   ctx.beginPath();ctx.ellipse(X(10.62),Y(6.38),tile*1.42,tile*.28,0,0,Math.PI*2);ctx.fill();ctx.restore();
+  // Layered pixel trees, stone planters and tiny lantern posts establish foreground depth.
+  const tree=(x:number,y:number,scale:number=1)=>{
+    ctx.save();ctx.translate(X(x),Y(y));ctx.scale(scale,scale);
+    ctx.fillStyle="rgba(0,0,0,.28)";ctx.beginPath();ctx.ellipse(0,tile*.18,tile*.42,tile*.15,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#493326";ctx.fillRect(-tile*.09,-tile*.12,tile*.18,tile*.48);
+    for(const [dx,dy,r,col] of [[-.18,-.35,.34,"#294536"],[.14,-.48,.38,"#36583d"],[0,-.72,.34,"#496b45"],[.27,-.22,.23,"#3d6042"]] as const){
+      ctx.fillStyle=col;ctx.fillRect(dx*tile-r*tile*.72,dy*tile-r*tile*.58,r*tile*1.45,r*tile*1.25);
+      ctx.fillStyle="rgba(174,196,126,.18)";ctx.fillRect(dx*tile-r*tile*.42,dy*tile-r*tile*.48,r*tile*.5,r*tile*.18);
+      ctx.fillStyle="rgba(9,19,16,.22)";ctx.fillRect(dx*tile+r*tile*.35,dy*tile-r*tile*.12,r*tile*.28,r*tile*.6);
+    }
+    ctx.restore();
+  };
+  tree(2.5,8.2,.9);tree(11.7,8.4,.78);tree(20.2,8.5,1.02);tree(27.1,11.9,.72);
+  for(const [lx,ly] of [[12.8,9.4],[20.1,11.2],[27.2,17.5]] as const){
+    ctx.fillStyle="#44342a";ctx.fillRect(X(lx)-tile*.045,Y(ly)-tile*.05,tile*.09,tile*.48);
+    ctx.fillStyle="#b17a42";ctx.fillRect(X(lx)-tile*.13,Y(ly)-tile*.12,tile*.26,tile*.18);
+    glow(lx,ly-.1,.9,"rgba(255,183,94,.20)");
+    ctx.fillStyle="#ffe0a1";ctx.fillRect(X(lx)-tile*.055,Y(ly)-tile*.09,tile*.11,tile*.11);
+  }
   // Moonlit sea with moving highlights.
   rect(28,13,5,5,"#102b37");
   for(let row=0;row<5;row++)for(let i=0;i<4;i++){
     const x=28.15+i*1.12+Math.sin(clock*1.25+row*1.7+i)*.12,y=13.25+row*.86+Math.sin(clock*2+row+i)*.05;
     stroke(x,y,.42,"rgba(118,190,202,.45)");stroke(x+.5,y+.18,.22,"rgba(205,225,216,.22)");
+    const shimmer=(Math.sin(clock*3.4+row*2+i*1.3)+1)*.5;
+    ctx.fillStyle="rgba(218,244,238,"+(0.08+shimmer*.24)+")";
+    ctx.fillRect(X(x+.16),Y(y+.12),tile*(.06+shimmer*.12),Math.max(1,tile*.025));
+  }
+  // Occasional silver pixel ripples and a tiny fish silhouette under the pier.
+  for(let i=0;i<3;i++){
+    const fx=29.1+i*.92+Math.sin(clock*1.4+i)*.18,fy=16.75+Math.sin(clock*2+i)*.08;
+    ctx.fillStyle="rgba(130,190,205,.22)";ctx.fillRect(X(fx),Y(fy),tile*.18,tile*.055);
+    ctx.fillRect(X(fx+tile*.12/tile),Y(fy-tile*.04/tile),tile*.06,tile*.06);
   }
   rect(27.78,13,.22,5,"#55432f");glow(29.4,14.2,3.2,"rgba(48,158,193,.20)");
   // Timber pier, mooring posts, warm lamps and a bobbing fishing boat.
@@ -688,7 +722,11 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   // Casino facade with illuminated marquee, stained glass and gold bulbs.
   glow(24.6,15.2,4.2,"rgba(239,157,58,.30)");
   rect(22.25,13.15,4.7,3.1,"#211521");rect(22.05,13,4.95,.34,"#7c3c3b");rect(22.28,13.42,4.62,2.55,"#422333");rect(22.02,13.02,5.02,.12,"#e7b66d");
-  for(let i=0;i<13;i++){ctx.fillStyle=Math.floor(clock*3+i)%3===0?"#fff0b0":"#e8a94e";ctx.shadowColor="#ffc56c";ctx.shadowBlur=tile*.16;ctx.beginPath();ctx.arc(X(22.18+i*.39),Y(13.18),tile*.045,0,Math.PI*2);ctx.fill();}ctx.shadowBlur=0;
+  for(let i=0;i<13;i++){const flicker=.72+.28*Math.sin(clock*5+i*1.7);ctx.globalAlpha=flicker;ctx.fillStyle=Math.floor(clock*3+i)%3===0?"#fff0b0":"#e8a94e";ctx.shadowColor="#ffc56c";ctx.shadowBlur=tile*.2;ctx.beginPath();ctx.arc(X(22.18+i*.39),Y(13.18),tile*(.04+(i%3)*.008),0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;ctx.shadowBlur=0;
+  // Animated stained-glass reflections and a glowing casino sign.
+  ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=.16+.08*Math.sin(clock*2.6);
+  const signGlow=ctx.createLinearGradient(X(22.4),Y(13.55),X(26.7),Y(13.55));signGlow.addColorStop(0,"#e96c78");signGlow.addColorStop(.5,"#f7d17e");signGlow.addColorStop(1,"#8b7fe1");
+  ctx.fillStyle=signGlow;ctx.fillRect(X(22.48),Y(13.52),tile*4.25,tile*.11);ctx.restore();
   for(const x of [22.7,24,25.3]){rect(x,14,.82,1.15,"#f1b85c");rect(x+.08,14.08,.66,1,"#7d3a39");}
   rect(24.05,15.3,.9,1.25,"#a96a42");rect(24.14,15.38,.72,1.17,"#25151a");
   ctx.fillStyle="#ffe5a5";ctx.font=`bold ${Math.max(9,tile*.22)}px Georgia`;ctx.textAlign="center";ctx.fillText("✦",X(24.55),Y(13.86));
@@ -703,6 +741,15 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   ctx.strokeStyle="rgba(238,197,139,.55)";ctx.lineWidth=Math.max(1,tile*.035);ctx.beginPath();ctx.moveTo(X(4.58),Y(4.28));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.48),Y(4.28));ctx.stroke();
   rect(6.08,5.18,.86,1.48,"#211711");rect(6.16,5.26,.7,1.4,"#57382a");rect(6.5,5.28,.055,1.35,"#c08c55");
   for(const wx of [5.25,7.45]){rect(wx,4.72,.55,.7,"#f4c97a");rect(wx+.06,4.78,.43,.56,"#9b744e");ctx.fillStyle="rgba(255,244,198,.72)";ctx.fillRect(X(wx+.1),Y(4.82),tile*.12,tile*.08);}
+  // Chimney, drifting smoke pixels and roof shingle highlights.
+  rect(7.62,3.22,.42,.78,"#493025");rect(7.7,3.15,.26,.12,"#b27a4e");
+  for(let i=0;i<4;i++){
+    const drift=Math.sin(clock*1.3+i*.8)*.12;
+    const rise=(clock*.22+i*.24)%1;
+    ctx.globalAlpha=(1-rise)*.26;ctx.fillStyle="#c7b7a0";
+    ctx.fillRect(X(7.82+drift+rise*.16),Y(3.02-rise*.55),tile*(.07+rise*.04),tile*(.07+rise*.04));
+  }ctx.globalAlpha=1;
+  for(let row=0;row<3;row++)stroke(4.9,3.55+row*.22,3.25,"rgba(238,190,133,.22)");
   // Farm beds with raised soil, planted rows and tiny leaves.
   rect(4.15,13.15,7.1,3.9,"#344026");
   for(let row=0;row<4;row++){
@@ -728,6 +775,13 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   ctx.fillStyle="#130f0e";ctx.beginPath();ctx.moveTo(X(14.85),Y(16.9));ctx.lineTo(X(14.85),Y(16.05));ctx.quadraticCurveTo(X(16.15),Y(14.25),X(17.45),Y(16.05));ctx.lineTo(X(17.45),Y(16.9));ctx.closePath();ctx.fill();
   for(let i=0;i<5;i++){ctx.strokeStyle="#9a805e";ctx.lineWidth=tile*.045;ctx.beginPath();ctx.moveTo(X(15.05+i*.28),Y(15.65));ctx.lineTo(X(15.05+i*.28),Y(16.9));ctx.stroke();}
   glow(16.15,16.2,1.4,"rgba(185,81,44,.17)");
+  // Ancient runes pulse along the gate stones; the bars catch the ember light.
+  for(let i=0;i<5;i++){
+    const rx=14.55+i*.78,ry=15.48+(i%2)*.12;
+    ctx.globalAlpha=.35+.25*Math.sin(clock*2.2+i);
+    ctx.fillStyle="#d69b62";ctx.fillRect(X(rx),Y(ry),tile*.12,tile*.035);
+    ctx.fillRect(X(rx+.04),Y(ry-.06),tile*.035,tile*.11);
+  }ctx.globalAlpha=1;
     glow(6.5,5.2,3,"rgba(230,132,61,.16)");rect(4.7,4.15,3.75,2.55,"#493426");rect(4.95,4.32,3.25,2.35,"#725038");
   ctx.fillStyle="#38251d";ctx.beginPath();ctx.moveTo(X(4.42),Y(4.35));ctx.lineTo(X(6.55),Y(2.95));ctx.lineTo(X(8.55),Y(4.35));ctx.closePath();ctx.fill();
   ctx.fillStyle="#85543b";ctx.beginPath();ctx.moveTo(X(4.55),Y(4.24));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.42),Y(4.24));ctx.closePath();ctx.fill();

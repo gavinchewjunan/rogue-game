@@ -684,14 +684,15 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }
     } else if (classId === "knight") {
-      // Use one knight renderer only: the layered emergency silhouette
-      // caused a second body to overlap the procedural character.
+      // Prefer the hand-painted frame atlas as the single source of the knight.
+      // Fall back to the procedural renderer only while the atlas is unavailable.
       ctx.save();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
       ctx.shadowBlur = 0;
       ctx.filter = "none";
-      drawClassHero(ctx, classId, s, clock, attack);
+      const atlasDrawn = drawKnightFrame(ctx, s, clock, gKnightPose, attack);
+      if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack);
       ctx.restore();
     } else {
       drawClassHero(ctx, classId, s, clock, attack);

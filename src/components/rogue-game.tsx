@@ -613,7 +613,7 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   ctx.restore();
 }
 
-function drawKnightFrame(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, clock: number, pose: "idle" | "run" | "attack" | "hurt", attack: number) {
+function drawKnightFrame(ctx: CanvasRenderingContext2D, s: number, clock: number, pose: "idle" | "run" | "attack" | "hurt", attack: number) {
   const sheet = KNIGHT_FRAMES;
   if (!sheet?.complete || sheet.naturalWidth < 4 || sheet.naturalHeight < 4) return false;
   const row = pose === "idle" ? 0 : pose === "run" ? 1 : pose === "attack" ? 2 : 3;
@@ -624,7 +624,9 @@ function drawKnightFrame(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   const fw = sheet.naturalWidth / 4, fh = sheet.naturalHeight / 4;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(sheet, frame * fw, row * fh, fw, fh, cx - s * .62, cy - s * .82, s * 1.24, s * 1.24);
+  // drawGlyph has already translated the canvas to the actor's world
+  // position, so destination coordinates must stay local to that origin.
+  ctx.drawImage(sheet, frame * fw, row * fh, fw, fh, -s * .62, -s * .82, s * 1.24, s * 1.24);
   ctx.restore();
   return true;
 }
@@ -683,7 +685,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       }
     } else if (classId === "knight") {
       const pose = gKnightPose;
-      const drawn = drawKnightFrame(ctx, cx, cy, s, clock, pose, attack);
+      const drawn = drawKnightFrame(ctx, s, clock, pose, attack);
       if (!drawn) drawClassHero(ctx, classId, s, clock, attack);
     } else {
       drawClassHero(ctx, classId, s, clock, attack);

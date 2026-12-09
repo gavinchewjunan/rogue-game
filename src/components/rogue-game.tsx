@@ -355,6 +355,47 @@ function drawHeldWeapon(ctx: CanvasRenderingContext2D, classId: string, s: numbe
     ctx.lineTo(s * 0.08, -s * 0.08);
     ctx.stroke();
   }
+  // Readable class-specific attack tells. These are short-lived accents
+  // layered on the weapon, not a replacement for the existing combat logic.
+  if (attack > 0.04 && ["archer","wizard","assassin","cleric","berserker"].includes(classId)) {
+    const power = Math.min(1, attack);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.28 + power * 0.62;
+    if (classId === "archer") {
+      // Drawstring tension and a nocked arrow with a bright arrowhead.
+      ctx.strokeStyle = "#e7f0bd"; ctx.lineWidth = Math.max(1.2,s*.025);
+      ctx.beginPath(); ctx.moveTo(-s*.19,0); ctx.lineTo(0,-s*.015); ctx.lineTo(s*.19,0); ctx.stroke();
+      ctx.strokeStyle = "#ffe2a0"; ctx.beginPath(); ctx.moveTo(0,-s*.02); ctx.lineTo(s*.34,-s*.02); ctx.stroke();
+      ctx.fillStyle = "#fff0c5"; ctx.beginPath(); ctx.moveTo(s*.4,-s*.02); ctx.lineTo(s*.31,-s*.075); ctx.lineTo(s*.31,s*.035); ctx.closePath(); ctx.fill();
+      ctx.shadowColor = "#d9ef9b"; ctx.shadowBlur = s*.18;
+    } else if (classId === "wizard") {
+      // A charged crystal and a rotating arcane ring.
+      ctx.fillStyle = "#b9eaff"; ctx.shadowColor = "#71caff"; ctx.shadowBlur = s*(.18+power*.24);
+      ctx.beginPath(); ctx.arc(0,-s*.32,s*(.075+power*.055),0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle = "#9bdfff"; ctx.lineWidth = Math.max(1,s*.025);
+      ctx.beginPath(); ctx.ellipse(0,-s*.32,s*.2,s*.075,clock*2,0,Math.PI*2); ctx.stroke();
+    } else if (classId === "assassin") {
+      // Two short crossing trails imply a rapid double strike.
+      ctx.strokeStyle = "#d9b4ff"; ctx.lineWidth = Math.max(1.5,s*.055);
+      ctx.beginPath(); ctx.moveTo(-s*.25,-s*.2); ctx.quadraticCurveTo(0,-s*.02,s*.25,s*.19);
+      ctx.moveTo(s*.22,-s*.22); ctx.quadraticCurveTo(0,-s*.02,-s*.22,s*.2); ctx.stroke();
+      ctx.shadowColor = "#bd83f2"; ctx.shadowBlur = s*.16;
+    } else if (classId === "cleric") {
+      // Holy seal flash with four cardinal rays.
+      ctx.strokeStyle = "#ffe8a6"; ctx.lineWidth = Math.max(1.2,s*.035);
+      ctx.beginPath(); ctx.arc(0,-s*.08,s*(.14+power*.1),0,Math.PI*2); ctx.stroke();
+      for(let i=0;i<4;i++){const a=i*Math.PI/2+clock*.4;ctx.beginPath();ctx.moveTo(Math.cos(a)*s*.18,-s*.08+Math.sin(a)*s*.18);ctx.lineTo(Math.cos(a)*s*.31,-s*.08+Math.sin(a)*s*.31);ctx.stroke();}
+      ctx.shadowColor = "#ffe08a"; ctx.shadowBlur = s*.2;
+    } else if (classId === "berserker") {
+      // Heavy axe head silhouette with ember sparks on the downswing.
+      ctx.fillStyle = "#d9c3a3"; ctx.strokeStyle = "#ff9a68"; ctx.lineWidth = Math.max(1,s*.025);
+      ctx.beginPath(); ctx.moveTo(s*.02,-s*.12); ctx.lineTo(s*.24,-s*.22); ctx.lineTo(s*.3,-s*.02); ctx.lineTo(s*.17,s*.12); ctx.lineTo(s*.02,s*.06); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.shadowColor = "#f16d48"; ctx.shadowBlur = s*.2;
+      for(let i=0;i<3;i++){const a=clock*5+i*2.1;ctx.fillStyle="#ffb16c";ctx.fillRect(Math.cos(a)*s*.3,Math.sin(a)*s*.2,s*.035,s*.035);}
+    }
+    ctx.restore();
+  }
   ctx.restore();
 }
 

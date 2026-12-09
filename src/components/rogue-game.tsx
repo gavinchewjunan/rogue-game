@@ -307,9 +307,18 @@ function drawHeldWeapon(ctx: CanvasRenderingContext2D, classId: string, s: numbe
     ctx.lineTo(0, -s * 0.08);
     ctx.stroke();
   } else if (classId === "fatfish-ranged") {
-    ctx.strokeStyle = "#dce8f5"; ctx.fillStyle = "#aeb8c8";
-    ctx.beginPath(); ctx.ellipse(0,-s*.06,s*.25,s*.14,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-s*.08,s*.04); ctx.lineTo(s*.08,s*.04); ctx.stroke();
+    // The thrown-form basin reads as a crafted iron weapon, not a plain oval.
+    ctx.strokeStyle = "#eaf4ff"; ctx.fillStyle = "#8f9eb4";
+    ctx.shadowColor = "#9bcfff"; ctx.shadowBlur = s * (0.08 + attack * 0.12);
+    ctx.beginPath(); ctx.ellipse(0,-s*.07,s*.27,s*.16,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#53647d"; ctx.lineWidth = Math.max(1, s * .035);
+    ctx.beginPath(); ctx.ellipse(0,-s*.07,s*.205,s*.105,0,0,Math.PI*2); ctx.stroke();
+    ctx.strokeStyle = "#dce8f5"; ctx.lineWidth = Math.max(1.3, s * .045);
+    ctx.beginPath(); ctx.moveTo(-s*.09,s*.055); ctx.lineTo(s*.09,s*.055); ctx.stroke();
+    ctx.fillStyle = "#dce8f5"; ctx.fillRect(-s*.035,s*.035,s*.07,s*.07);
+    ctx.strokeStyle = "rgba(255,255,255,.78)";
+    ctx.beginPath(); ctx.arc(-s*.04,-s*.1,s*.17,-2.7,-1.65); ctx.stroke();
   } else if (classId === "fatfish") {
     ctx.fillStyle = "#aeb8c8";
     ctx.strokeStyle = "#e8edf5";
@@ -954,7 +963,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
 
   const drawables = g.actors.filter((a) => a.alive && (a.kind === "player" || g.visible[tileIndex(a.x, a.y)]));
-  drawables.sort((a, b) => Number(a.kind === "player") - Number(b.kind === "player"));
+  // Painter's order: actors farther north render first, actors farther south render over them.
+  // This keeps the town/dungeon perspective coherent instead of forcing the player above every foe.
+  drawables.sort((a, b) => a.y - b.y || Number(a.kind === "player") - Number(b.kind === "player"));
   for (const a of drawables) {
     if (a.name === "hearth" || a.name === "farm" || a.name === "dock" || a.name === "casino" || a.name === "kennel" || a.name === "tailor") {
       // Landmark buildings are drawn as complete scene art above; keep their

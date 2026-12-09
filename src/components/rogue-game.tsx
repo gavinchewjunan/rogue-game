@@ -531,6 +531,10 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
     ctx.fillStyle=c.dark;ctx.beginPath();ctx.moveTo(-w*.34,-s*.2);ctx.lineTo(-w*.52,s*.02);ctx.lineTo(-w*.22,s*.1);ctx.closePath();ctx.fill();
     ctx.beginPath();ctx.moveTo(w*.34,-s*.2);ctx.lineTo(w*.52,s*.02);ctx.lineTo(w*.22,s*.1);ctx.closePath();ctx.fill();
   }
+  // Layered armor bevels and stitched seams improve the pixel silhouette.
+  ctx.fillStyle="rgba(255,255,255,.12)";ctx.fillRect(-w*.22,-s*.19,w*.44,s*.035);
+  ctx.fillStyle="rgba(0,0,0,.22)";ctx.fillRect(-w*.22,s*.24,w*.44,s*.045);
+  ctx.strokeStyle="rgba(245,226,190,.32)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(-w*.22,-s*.12);ctx.lineTo(-w*.18,s*.22);ctx.moveTo(w*.22,-s*.12);ctx.lineTo(w*.18,s*.22);ctx.stroke();
   // Class insignia / chest detail.
   ctx.fillStyle=c.accent;
   if(classId==="cleric"){ctx.fillRect(-s*.035,-s*.12,s*.07,s*.28);ctx.fillRect(-s*.13,-s*.02,s*.26,s*.07);}
@@ -609,6 +613,11 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
         ctx.save();
         ctx.rotate(Math.sin(clock * 3.1) * 0.035 - attack * 0.12);
         ctx.drawImage(heroImage, -size / 2, -size * 0.78 - idleLift, size, size);
+        const fin = Math.sin(clock * 8.5) * s * .055;
+        ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = .42; ctx.fillStyle = "#9bd9ee";
+        ctx.beginPath();ctx.moveTo(-s*.48,-s*.24);ctx.lineTo(-s*.7-fin,-s*.04);ctx.lineTo(-s*.48,s*.02);ctx.closePath();ctx.fill();
+        ctx.beginPath();ctx.moveTo(s*.46,-s*.22);ctx.lineTo(s*.67+fin,-s*.02);ctx.lineTo(s*.47,s*.04);ctx.closePath();ctx.fill();
+        ctx.globalAlpha=.55;ctx.strokeStyle="#d8f4ff";ctx.lineWidth=Math.max(1,s*.035);ctx.beginPath();ctx.arc(0,-s*.38,s*.76,Math.PI*1.12,Math.PI*1.88);ctx.stroke();
         ctx.restore();
         ctx.fillStyle = "rgba(143,211,231,.8)";
         for (let i=0;i<2;i++) {
@@ -655,6 +664,12 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   const glow=(x:number,y:number,r:number,c:string)=>{const q=ctx.createRadialGradient(X(x),Y(y),0,X(x),Y(y),r*tile);q.addColorStop(0,c);q.addColorStop(1,"rgba(0,0,0,0)");ctx.fillStyle=q;ctx.fillRect(X(x-r),Y(y-r),r*tile*2,r*tile*2);};
   const stroke=(x:number,y:number,w:number,c:string)=>{ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,tile*.025);ctx.beginPath();ctx.moveTo(X(x),Y(y));ctx.lineTo(X(x+w),Y(y));ctx.stroke();};
 
+  // Soft cast shadows ground each structure in the town diorama.
+  ctx.save(); ctx.globalAlpha=.38; ctx.fillStyle="#08090d";
+  ctx.beginPath();ctx.ellipse(X(6.55),Y(6.78),tile*2.15,tile*.43,-.04,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(X(16.5),Y(5.02),tile*1.95,tile*.36,-.03,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(X(24.55),Y(16.35),tile*2.55,tile*.48,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(X(10.62),Y(6.38),tile*1.42,tile*.28,0,0,Math.PI*2);ctx.fill();ctx.restore();
   // Moonlit sea with moving highlights.
   rect(28,13,5,5,"#102b37");
   for(let row=0;row<5;row++)for(let i=0;i<4;i++){
@@ -683,6 +698,11 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   ctx.fillStyle="#392b43";ctx.beginPath();ctx.moveTo(X(14.55),Y(2.78));ctx.lineTo(X(16.48),Y(1.78));ctx.lineTo(X(18.4),Y(2.78));ctx.closePath();ctx.fill();
   for(const x of [15.25,17]){rect(x,3.15,.36,1.03,"#7b5592");rect(x+.14,3.2,.07,.95,"#d6b2e5");}
   rect(16.05,3.75,.82,1.1,"#6e4c6c");rect(16.13,3.83,.66,1.02,"#241923");
+  // Roof ridge, deep eaves and timber framing add architectural depth.
+  rect(4.62,4.12,3.86,.13,"#a8794f"); rect(4.78,4.27,.13,2.38,"#38251d"); rect(8.18,4.27,.13,2.38,"#38251d");
+  ctx.strokeStyle="rgba(238,197,139,.55)";ctx.lineWidth=Math.max(1,tile*.035);ctx.beginPath();ctx.moveTo(X(4.58),Y(4.28));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.48),Y(4.28));ctx.stroke();
+  rect(6.08,5.18,.86,1.48,"#211711");rect(6.16,5.26,.7,1.4,"#57382a");rect(6.5,5.28,.055,1.35,"#c08c55");
+  for(const wx of [5.25,7.45]){rect(wx,4.72,.55,.7,"#f4c97a");rect(wx+.06,4.78,.43,.56,"#9b744e");ctx.fillStyle="rgba(255,244,198,.72)";ctx.fillRect(X(wx+.1),Y(4.82),tile*.12,tile*.08);}
   // Farm beds with raised soil, planted rows and tiny leaves.
   rect(4.15,13.15,7.1,3.9,"#344026");
   for(let row=0;row<4;row++){
@@ -693,6 +713,10 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
       ctx.strokeStyle="#81965a";ctx.lineWidth=Math.max(2,tile*.045);ctx.beginPath();ctx.moveTo(X(xx),Y(yy+.2));ctx.lineTo(X(xx-.08),Y(yy-.06));ctx.moveTo(X(xx),Y(yy+.2));ctx.lineTo(X(xx+.1),Y(yy-.08));ctx.stroke();
     }
   }
+  // Kennel eaves and recessed doorway create a miniature 3D facade.
+  rect(9.32,4.12,2.62,.12,"#b38a5a");rect(9.48,4.25,.12,1.9,"#39291f");rect(11.62,4.25,.12,1.9,"#39291f");
+  rect(10.05,5.05,1.15,1.15,"#241914");rect(10.12,5.12,1.01,1.08,"#0c0a09");
+  ctx.strokeStyle="rgba(226,188,135,.6)";ctx.lineWidth=Math.max(1,tile*.03);ctx.beginPath();ctx.moveTo(X(9.25),Y(4.2));ctx.lineTo(X(10.62),Y(3.35));ctx.lineTo(X(12),Y(4.2));ctx.stroke();
   // Kennel and pet shelter with a little warm lantern.
   rect(9.35,4.05,2.55,2.15,"#4b3b2d");rect(9.55,4.25,2.15,1.95,"#73533a");
   ctx.fillStyle="#302019";ctx.beginPath();ctx.moveTo(X(9.25),Y(4.2));ctx.lineTo(X(10.62),Y(3.35));ctx.lineTo(X(12),Y(4.2));ctx.closePath();ctx.fill();
@@ -776,6 +800,10 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
         ctx.fillStyle = floorGradient;
         ctx.fillRect(sx, sy, tile, tile);
         if (vis) {
+          ctx.fillStyle = "rgba(255,229,185,0.10)";
+          ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(sx+tile,sy); ctx.lineTo(sx+tile*.88,sy+tile*.12); ctx.lineTo(sx+tile*.12,sy+tile*.12); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = "rgba(0,0,0,0.13)";
+          ctx.beginPath(); ctx.moveTo(sx,sy+tile); ctx.lineTo(sx+tile,sy+tile); ctx.lineTo(sx+tile*.88,sy+tile*.88); ctx.lineTo(sx+tile*.12,sy+tile*.88); ctx.closePath(); ctx.fill();
           ctx.fillStyle = "rgba(255,230,190,0.10)";
           ctx.fillRect(sx + 1, sy + 1, tile - 2, 1);
           ctx.fillRect(sx + 1, sy + 1, 1, tile - 2);
@@ -794,6 +822,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
           ctx.stroke();
         }
         if (vis && g.zone === "town") {
+          const detail = shade(x * 211 + y * 97);
+          if (detail % 11 === 0) { ctx.fillStyle = "rgba(191,173,132,.20)"; ctx.fillRect(sx+tile*.22,sy+tile*.62,tile*.08,tile*.035); ctx.fillRect(sx+tile*.32,sy+tile*.58,tile*.06,tile*.035); }
+          if (detail % 17 === 0 && x > 1 && y > 1) { ctx.fillStyle = "rgba(89,123,70,.5)"; ctx.fillRect(sx+tile*.68,sy+tile*.62,tile*.055,tile*.16); ctx.fillRect(sx+tile*.58,sy+tile*.7,tile*.12,tile*.045); }
           const farm = x >= 4 && x <= 11 && y >= 13 && y <= 17;
           const water = x >= 28 && x <= 32 && y >= 13 && y <= 17;
           const house = x >= 4 && x <= 11 && y >= 3 && y <= 7;

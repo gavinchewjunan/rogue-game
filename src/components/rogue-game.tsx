@@ -536,10 +536,16 @@ function drawSwing(ctx: CanvasRenderingContext2D, classId: string, aimX: number,
   }
   ctx.restore();
 }
-function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number, clock: number, attack = 0) {
+function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number, clock: number, attack = 0, pose: "idle" | "run" | "attack" | "hurt" = "idle") {
   const pulse = 0.5 + Math.sin(clock * 3.2) * 0.5;
-  const stride = Math.sin(clock * 8.5);
-  const attackSwing = attack > 0 ? Math.sin(Math.min(1, attack) * Math.PI) : 0;
+  // Four deliberately authored pose beats create a crisp pixel-animation cadence.
+  const runFrames = [0, 0.82, 0, -0.82];
+  const runFrame = Math.floor(clock * 10) % 4;
+  const stride = pose === "run" ? runFrames[runFrame]! : pose === "idle" ? Math.sin(Math.floor(clock * 4) * Math.PI / 2) * 0.12 : 0;
+  const attackFrames = [0.12, 0.72, 1, 0.28];
+  const attackFrame = Math.min(3, Math.floor(Math.max(0, Math.min(.999, attack)) * 4));
+  const attackSwing = pose === "attack" ? attackFrames[attackFrame]! : 0;
+  const hurtBeat = pose === "hurt" ? Math.floor(clock * 14) % 2 : 0;
   const palette: Record<string, { main: string; dark: string; light: string; accent: string }> = {
     knight: { main:"#526a86", dark:"#1b2b3d", light:"#c6d0d8", accent:"#e4bd79" },
     archer: { main:"#496d4d", dark:"#1c3327", light:"#9eaa76", accent:"#c6a36b" },
@@ -551,9 +557,9 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   const c = palette[classId] ?? palette.knight!;
   const w = s * 0.78, h = s * 1.42;
   ctx.save();
-  const attackDrive = attack > 0 ? Math.sin(Math.min(1,attack)*Math.PI) : 0;
-  ctx.translate(attackDrive*s*.055, -s*.12 + Math.abs(stride)*s*.025 - attackDrive*s*.035);
-  ctx.rotate(-attackDrive*.09 + stride*.012);
+  const attackDrive = pose === "attack" ? attackSwing : 0;
+  ctx.translate((attackDrive*s*.075) - hurtBeat*s*.025, -s*.12 + Math.abs(stride)*s*.035 - attackDrive*s*.055);
+  ctx.rotate(-attackDrive*.13 + stride*.018 + (pose === "hurt" ? (hurtBeat ? -.055 : .055) : 0));
   // Cape and cloth sway independently to keep the silhouette alive.
   const capeSway = stride*s*.055 + attackDrive*s*.08;
   // Ground shadow and trailing mantle.
@@ -568,7 +574,7 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   // Legs and boots.
   ctx.fillStyle = c.dark;
   for (const side of [-1, 1]) {
-    ctx.save(); ctx.translate(side*s*.13, s*.28); ctx.rotate(side*stride*.16 + (attackDrive ? -attackDrive*.22 : 0));
+    ctx.save(); ctx.translate(side*s*.13, s*.28); ctx.rotate(side*stride*.24 + (attackDrive ? -attackDrive*.3 : 0) + (pose === "hurt" ? side*.12 : 0));
     ctx.fillRect(-s*.085,0,s*.17,s*.29);
     ctx.fillStyle = classId==="cleric" ? "#e8dfc8" : "#302722";
     ctx.fillRect(-s*.105,s*.23,s*.21,s*.12); ctx.restore();
@@ -576,7 +582,12 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   // Animated arms swing with the gait; the weapon arm follows attacks.
   for (const side of [-1, 1]) {
     ctx.save(); ctx.translate(side*w*.28,-s*.12);
-    ctx.rotate(side*stride*.19 + (side===1 ? -attackSwing*1.28 : attackSwing*.38) + (attackDrive ? -attackDrive*.12 : 0));
+    const classAttackPose = classId === "archer" ? (side === 1 ? -attackSwing*1.45 : attackSwing*.12)
+      : classId === "wizard" ? (side === 1 ? -attackSwing*.95 : -attackSwing*.38)
+      : classId === "assassin" ? (side === 1 ? -attackSwing*1.5 : attackSwing*1.25)
+      : classId === "cleric" ? (side === 1 ? -attackSwing*.75 : -attackSwing*.55)
+      : (side === 1 ? -attackSwing*1.5 : attackSwing*.42);
+    ctx.rotate(side*stride*.25 + classAttackPose + (pose === "hurt" ? side*(hurtBeat ? .42 : -.2) : 0));
     ctx.fillStyle=c.main; ctx.fillRect(-s*.075,0,s*.15,s*.34);
     ctx.fillStyle=c.dark; ctx.fillRect(-s*.09,s*.27,s*.18,s*.11);
     ctx.restore();
@@ -789,7 +800,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack);
       ctx.restore();
     } else {
-      drawClassHero(ctx, classId, s, clock, attack);
+      drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
     }
     drawHeldWeapon(ctx, classId === "fatfish" && fatfishMode === "ranged" ? "fatfish-ranged" : classId, s, clock, attack);
   } else if (kind === "potion") {
@@ -1192,10 +1203,10 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const attackMax = a.classId === "archer" ? 0.38 : 0.48;
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
-    const knightPose = a.kind === "player" && a.classId === "knight"
+    const playerPose = a.kind === "player"
       ? g.iframe > 0 ? "hurt" : g.attackCd > 0.06 ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
       : "idle";
-    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", knightPose);
+    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose);
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";

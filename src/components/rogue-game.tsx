@@ -590,6 +590,59 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
     if(classId==="archer"||classId==="assassin"){ctx.fillStyle=c.light;ctx.fillRect(-s*.12,-s*.35,s*.24,s*.035);}
     else {ctx.fillStyle=c.accent;ctx.beginPath();ctx.arc(0,-s*.37,s*.055,0,Math.PI*2);ctx.fill();}
   }
+  // Distinct class silhouettes: layered materials, readable face gear and
+  // signature ornaments. Kept inside the existing animated body transform.
+  if (classId === "archer") {
+    // Forest-leather chest harness and shoulder mantle.
+    ctx.strokeStyle = "#c4a477"; ctx.lineWidth = Math.max(1.2, s*.045);
+    ctx.beginPath(); ctx.moveTo(-w*.22,-s*.17); ctx.lineTo(w*.18,s*.2);
+    ctx.moveTo(w*.22,-s*.17); ctx.lineTo(-w*.18,s*.2); ctx.stroke();
+    ctx.fillStyle = "#8a633f"; ctx.fillRect(-w*.3,s*.08,w*.6,s*.055);
+    ctx.fillStyle = "#d6bd8d"; ctx.fillRect(-s*.035,s*.07,s*.07,s*.075);
+    ctx.fillStyle = "#263b2c"; ctx.beginPath(); ctx.moveTo(-s*.22,-s*.3); ctx.lineTo(-s*.18,-s*.61); ctx.lineTo(0,-s*.7); ctx.lineTo(s*.18,-s*.61); ctx.lineTo(s*.22,-s*.3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#a9bd83"; ctx.lineWidth = Math.max(1,s*.025); ctx.stroke();
+    // Three fletched arrows on the back quiver.
+    ctx.fillStyle = "#d2b27c"; ctx.fillRect(-s*.39,-s*.48,s*.075,s*.52);
+    for(let i=0;i<3;i++){ctx.fillStyle="#d8d0b0";ctx.fillRect(-s*.4+i*s*.025,-s*.52,s*.035,s*.11);}
+  } else if (classId === "wizard") {
+    // Layered arcane mantle, broad pointed hat and floating runic gems.
+    ctx.fillStyle = "#3a285d"; ctx.beginPath(); ctx.moveTo(-w*.32,-s*.18); ctx.lineTo(-w*.48,s*.42); ctx.lineTo(0,s*.52); ctx.lineTo(w*.48,s*.42); ctx.lineTo(w*.32,-s*.18); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#9b82d1"; ctx.lineWidth = Math.max(1,s*.025); ctx.stroke();
+    ctx.fillStyle = "#33234f"; ctx.beginPath(); ctx.moveTo(-s*.29,-s*.52); ctx.lineTo(-s*.12,-s*.68); ctx.lineTo(s*.06,-s*.98); ctx.lineTo(s*.17,-s*.66); ctx.lineTo(s*.29,-s*.52); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#9fdcff"; ctx.shadowColor = "#77caff"; ctx.shadowBlur = s*(.12+pulse*.16);
+    ctx.beginPath(); ctx.arc(s*.06,-s*.68,s*.045,0,Math.PI*2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#9fdcff"; ctx.lineWidth = Math.max(1,s*.018);
+    ctx.beginPath(); ctx.arc(0,s*.02,s*(.2+pulse*.025),clock*.3,clock*.3+Math.PI*1.55); ctx.stroke();
+    for(let i=0;i<3;i++){const a=clock*.55+i*Math.PI*2/3;ctx.fillStyle="#b9eaff";ctx.fillRect(Math.cos(a)*s*.34,Math.sin(a)*s*.25-s*.02,s*.035,s*.035);}
+  } else if (classId === "assassin") {
+    // Wrapped lower-face mask, asymmetrical shoulder plates and twin daggers.
+    ctx.fillStyle = "#17131f"; ctx.fillRect(-s*.15,-s*.34,s*.3,s*.12);
+    ctx.fillStyle = "#d5c2df"; ctx.fillRect(-s*.105,-s*.375,s*.045,s*.025); ctx.fillRect(s*.06,-s*.375,s*.045,s*.025);
+    ctx.strokeStyle = "#b78bd4"; ctx.lineWidth = Math.max(1,s*.025);
+    ctx.beginPath(); ctx.moveTo(-w*.32,-s*.18); ctx.lineTo(-w*.53,s*.02); ctx.lineTo(-w*.25,s*.1);
+    ctx.moveTo(w*.32,-s*.18); ctx.lineTo(w*.45,-s*.02); ctx.stroke();
+    ctx.fillStyle = "#2a2034"; ctx.beginPath(); ctx.moveTo(-s*.2,-s*.59); ctx.lineTo(0,-s*.78); ctx.lineTo(s*.23,-s*.56); ctx.lineTo(s*.15,-s*.28); ctx.lineTo(-s*.16,-s*.28); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#b78bd4"; ctx.stroke();
+    ctx.fillStyle = "#c58af0"; ctx.globalAlpha=.65+.25*pulse; ctx.fillRect(-s*.13,s*.16,s*.26,s*.025); ctx.globalAlpha=1;
+  } else if (classId === "cleric") {
+    // Ivory stole, gold piping, and a softly pulsing sacred halo.
+    ctx.fillStyle = "#e7dcc0"; ctx.beginPath(); ctx.moveTo(-w*.2,-s*.17); ctx.lineTo(-s*.04,-s*.02); ctx.lineTo(-s*.16,s*.34); ctx.lineTo(-s*.3,s*.26); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#c9a85e"; ctx.fillRect(-s*.19,s*.22,s*.045,s*.08);
+    ctx.strokeStyle = "#f5d987"; ctx.lineWidth = Math.max(1.2,s*.035);
+    ctx.beginPath(); ctx.ellipse(0,-s*.62,s*.28,s*.09,-.08,Math.PI,Math.PI*2); ctx.stroke();
+    ctx.globalAlpha=.22+.18*pulse; ctx.fillStyle="#ffe7a3"; ctx.beginPath(); ctx.arc(0,-s*.42,s*.38,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1;
+    ctx.fillStyle="#fff2d0"; ctx.fillRect(-s*.025,-s*.12,s*.05,s*.23);
+  } else if (classId === "berserker") {
+    // Fur mantle, scarred iron mask and asymmetric warpaint.
+    ctx.fillStyle="#4a2b25"; ctx.beginPath(); ctx.moveTo(-w*.34,-s*.2); ctx.lineTo(-w*.58,s*.12); ctx.lineTo(-w*.35,s*.2); ctx.lineTo(-w*.18,s*.02); ctx.closePath(); ctx.fill();
+    ctx.fillStyle="#b69a7d";
+    for(let i=0;i<5;i++){ctx.beginPath();ctx.moveTo(-w*.48+i*s*.075,s*.02);ctx.lineTo(-w*.43+i*s*.075,s*.25);ctx.lineTo(-w*.37+i*s*.075,s*.05);ctx.closePath();ctx.fill();}
+    ctx.fillStyle="#33201d"; ctx.fillRect(-s*.18,-s*.43,s*.36,s*.13);
+    ctx.fillStyle="#f18a59"; ctx.fillRect(-s*.12,-s*.39,s*.07,s*.025); ctx.fillRect(s*.05,-s*.39,s*.07,s*.025);
+    ctx.fillStyle="#5b3028"; ctx.beginPath(); ctx.moveTo(-s*.2,-s*.51); ctx.lineTo(-s*.34,-s*.79); ctx.lineTo(-s*.1,-s*.63); ctx.lineTo(s*.08,-s*.63); ctx.lineTo(s*.32,-s*.82); ctx.lineTo(s*.22,-s*.49); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle="#d17a56"; ctx.lineWidth=Math.max(1,s*.03); ctx.stroke();
+    ctx.strokeStyle="#e26a4c"; ctx.lineWidth=Math.max(1,s*.035); ctx.beginPath(); ctx.moveTo(-s*.1,-s*.18); ctx.lineTo(s*.13,s*.2); ctx.stroke();
+  }
   // Class-specific silhouette props.
   ctx.lineWidth=Math.max(1.5,s*.045);ctx.lineCap="round";ctx.lineJoin="round";
   if(classId==="knight"){

@@ -1005,9 +1005,31 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillStyle = finalPhase ? "#ff6554" : "#e7a94e"; ctx.fillRect(bx - bw / 2, hpY, bw * Math.max(0, a.hp / Math.max(1, a.maxHp)), bh);
       ctx.restore();
     }
+    const actorX = ox + a.x * tile + tile / 2;
+    const actorY = oy + a.y * tile + tile / 2 + bob;
+    // A soft contact shadow anchors every actor to the floor and makes the
+    // painter-sorted scene read as a layered diorama rather than flat sprites.
+    ctx.save();
+    ctx.globalAlpha = a.kind === "player" ? 0.34 : 0.25;
+    ctx.fillStyle = "#070605";
+    ctx.beginPath();
+    ctx.ellipse(actorX, oy + a.y * tile + tile * 0.76, tile * (a.kind === "player" ? 0.31 : 0.27), tile * 0.105, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
+      const bossPulse = 0.5 + (Math.sin(g.clock * 3.5) + 1) * 0.12;
+      ctx.save();
+      ctx.globalAlpha = bossPulse;
+      ctx.strokeStyle = a.name.includes("[final]") ? "rgba(255,91,70,.36)" : "rgba(240,190,112,.2)";
+      ctx.lineWidth = Math.max(1, tile * 0.035);
+      ctx.beginPath();
+      ctx.ellipse(actorX, oy + a.y * tile + tile * 0.77, tile * 0.58, tile * 0.19, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     const attackMax = a.classId === "archer" ? 0.38 : 0.48;
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
-    drawGlyph(ctx, a.kind, a.classId, ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2 + bob, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee");
+    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee");
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
@@ -1119,6 +1141,29 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ambient.addColorStop(0.42, "rgba(190,112,61,0.055)");
   ambient.addColorStop(1, "rgba(20,12,8,0)");
   ctx.fillStyle = ambient; ctx.fillRect(0, 0, w, h);
+  if (g.zone === "town") {
+    // Cool coastal haze balances the warm lantern pools; tiny drifting motes
+    // add life to the square without obscuring navigation or interaction cues.
+    const coastHaze = ctx.createLinearGradient(0, 0, 0, h);
+    coastHaze.addColorStop(0, "rgba(65,112,126,0.055)");
+    coastHaze.addColorStop(0.52, "rgba(20,43,48,0.018)");
+    coastHaze.addColorStop(1, "rgba(7,10,12,0.12)");
+    ctx.fillStyle = coastHaze;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 18; i++) {
+      const drift = g.clock * (3.2 + (i % 5) * 0.8);
+      const px = (shade(i * 59 + 7) % Math.max(1, w)) + Math.sin(g.clock * 0.42 + i * 1.7) * 12;
+      const py = (shade(i * 83 + 19) % Math.max(1, h) + drift * (i % 2 ? 1 : -1) + h * 3) % h;
+      const pulse = 0.35 + (Math.sin(g.clock * 1.8 + i * 2.1) + 1) * 0.2;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = i % 4 === 0 ? "rgba(255,204,132,.68)" : "rgba(151,205,207,.48)";
+      ctx.shadowColor = i % 4 === 0 ? "#ffc77f" : "#8bcbd0";
+      ctx.shadowBlur = i % 4 === 0 ? 7 : 4;
+      ctx.fillRect(px, py, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
+      ctx.restore();
+    }
+  }
   if (g.zone === "dungeon") {
     for (let i = 0; i < 22; i++) {
       const drift = g.clock * (5 + (i % 4) * 2);

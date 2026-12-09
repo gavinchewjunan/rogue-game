@@ -550,6 +550,17 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   ctx.fillStyle="rgba(255,255,255,.12)";ctx.fillRect(-w*.22,-s*.19,w*.44,s*.035);
   ctx.fillStyle="rgba(0,0,0,.22)";ctx.fillRect(-w*.22,s*.24,w*.44,s*.045);
   ctx.strokeStyle="rgba(245,226,190,.32)";ctx.lineWidth=Math.max(1,s*.018);ctx.beginPath();ctx.moveTo(-w*.22,-s*.12);ctx.lineTo(-w*.18,s*.22);ctx.moveTo(w*.22,-s*.12);ctx.lineTo(w*.18,s*.22);ctx.stroke();
+  // Raised collar, belt hardware and tiny material glints give each
+  // costume a readable hand-crafted pixel-art finish at gameplay scale.
+  ctx.fillStyle=c.dark;
+  ctx.fillRect(-w*.24,s*.19,w*.48,s*.075);
+  ctx.fillStyle=c.accent;
+  ctx.fillRect(-s*.045,s*.185,s*.09,s*.085);
+  ctx.fillStyle="rgba(255,244,218,.22)";
+  ctx.fillRect(-w*.29,-s*.2,w*.12,s*.045);
+  ctx.fillRect(w*.17,-s*.2,w*.12,s*.045);
+  ctx.fillStyle="rgba(8,7,9,.22)";
+  ctx.fillRect(-w*.31,s*.28,w*.62,s*.035);
   // Class insignia / chest detail.
   ctx.fillStyle=c.accent;
   if(classId==="cleric"){ctx.fillRect(-s*.035,-s*.12,s*.07,s*.28);ctx.fillRect(-s*.13,-s*.02,s*.26,s*.07);}
@@ -663,9 +674,24 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
   } else if (FOE_ICON[kind]) {
     const accent = rank === "elite" ? EMBER : rank === "boss" || rank === "elite-boss" ? "#ffd56a" : INK;
     drawPixelIcon(ctx, FOE_ICON[kind]!, color, accent, Math.max(3, Math.floor(s * 0.16)));
+    // Lit eyes and a restrained rim highlight keep silhouettes readable.
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.fillStyle = rank === "boss" || rank === "elite-boss" ? "#ffe3a0" : "#ffb18b";
+    ctx.shadowColor = rank === "boss" || rank === "elite-boss" ? "#ffbd62" : "#e87968";
+    ctx.shadowBlur = s * (rank === "boss" || rank === "elite-boss" ? .16 : .08);
+    ctx.fillRect(-s * .17, -s * .12, Math.max(2, s * .065), Math.max(2, s * .055));
+    ctx.fillRect(s * .105, -s * .12, Math.max(2, s * .065), Math.max(2, s * .055));
+    ctx.restore();
     if (rank === "boss" || rank === "elite-boss") {
-      ctx.fillStyle = "#ffd56a";
-      ctx.fillRect(-s * 0.08, -s * 0.62, s * 0.16, s * 0.16);
+      const horn = s * .22;
+      ctx.fillStyle = rank === "elite-boss" ? "#d6c5a5" : "#f0c36e";
+      ctx.beginPath();
+      ctx.moveTo(-s*.2,-s*.28); ctx.lineTo(-s*.34,-s*.28-horn); ctx.lineTo(-s*.04,-s*.2); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(s*.2,-s*.28); ctx.lineTo(s*.34,-s*.28-horn); ctx.lineTo(s*.04,-s*.2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#fff0c4";
+      ctx.fillRect(-s * 0.045, -s * 0.62, s * 0.09, s * 0.12);
     }
   } else {
     drawPixelIcon(ctx, FOE_ICON.goblin!, color, INK, Math.max(3, Math.floor(s * 0.16)));

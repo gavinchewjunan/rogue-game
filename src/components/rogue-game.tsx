@@ -802,7 +802,12 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
     } else {
       drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
     }
-    drawHeldWeapon(ctx, classId === "fatfish" && fatfishMode === "ranged" ? "fatfish-ranged" : classId, s, clock, attack);
+    // Base-class weapons are already part of their character renderer / knight atlas.
+    // Drawing the generic overlay again caused two weapons to occupy the same hand.
+    // Big Fat Fish keeps its separate animated iron-basin prop.
+    if (classId === "fatfish") {
+      drawHeldWeapon(ctx, fatfishMode === "ranged" ? "fatfish-ranged" : "fatfish", s, clock, attack);
+    }
   } else if (kind === "potion") {
     ctx.fillRect(-r * 0.22, -r * 0.15, r * 0.44, r * 0.9);
     ctx.fillRect(-r * 0.12, -r * 0.5, r * 0.24, r * 0.35);

@@ -777,10 +777,15 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
   if (kind !== "potion" && kind !== "chest" && kind !== "merchant") { const squash = 1 + breathing * (kind === "player" ? 0.018 : 0.012); ctx.scale(1 / squash, squash); }
   const color = COLORS[kind];
   const r = s * 0.28;
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(0, r * 0.95, r * 0.9, r * 0.28, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Do not paint a second sprite-level shadow for the player. The previous
+  // ellipse was transformed together with class sprites and could become an
+  // oversized dark patch for non-atlas classes.
+  if (kind !== "player") {
+    ctx.fillStyle = "rgba(0,0,0,0.24)";
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.95, r * 0.72, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
   ctx.lineWidth = Math.max(1.4, s * 0.07);
@@ -1217,15 +1222,18 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const actorX = ox + a.x * tile + tile / 2;
     const actorY = oy + a.y * tile + tile / 2 + bob;
-    // A soft contact shadow anchors every actor to the floor and makes the
-    // painter-sorted scene read as a layered diorama rather than flat sprites.
-    ctx.save();
-    ctx.globalAlpha = a.kind === "player" ? 0.34 : 0.25;
-    ctx.fillStyle = "#070605";
-    ctx.beginPath();
-    ctx.ellipse(actorX, oy + a.y * tile + tile * 0.76, tile * (a.kind === "player" ? 0.31 : 0.27), tile * 0.105, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Keep subtle floor contact shadows for non-player actors only.
+    // Player shadows were doubled with the sprite renderer and produced the
+    // persistent oversized black patch reported during class switching.
+    if (a.kind !== "player") {
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      ctx.fillStyle = "#070605";
+      ctx.beginPath();
+      ctx.ellipse(actorX, oy + a.y * tile + tile * 0.76, tile * 0.24, tile * 0.075, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
       const bossPulse = 0.5 + (Math.sin(g.clock * 3.5) + 1) * 0.12;
       ctx.save();

@@ -562,9 +562,8 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   ctx.rotate(-attackDrive*.13 + stride*.018 + (pose === "hurt" ? (hurtBeat ? -.055 : .055) : 0));
   // Cape and cloth sway independently to keep the silhouette alive.
   const capeSway = stride*s*.055 + attackDrive*s*.08;
-  // Ground shadow and trailing mantle.
-  ctx.fillStyle = "rgba(0,0,0,.42)";
-  ctx.beginPath(); ctx.ellipse(0, s * .62, s * .46, s * .16, 0, 0, Math.PI * 2); ctx.fill();
+  // The world renderer already draws a grounded contact shadow beneath
+  // every actor. Avoid a second oversized black ellipse in class sprites.
   ctx.fillStyle = c.dark;
   ctx.beginPath();
   ctx.moveTo(-w*.27,-s*.18); ctx.lineTo(-w*.52+capeSway,s*.48); ctx.lineTo(-w*.12,s*.36);
@@ -1420,25 +1419,18 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.fillStyle = PARCHMENT;
   ctx.fillRect(mx + p.x * cell, my + p.y * cell, cell - 1, cell - 1);
 
-  const barW = Math.min(168, w * 0.32);
-  const drawBar = (y: number, label: string, frac: number, color: string) => {
-    ctx.fillStyle = "rgba(18,14,11,0.88)";
-    ctx.beginPath();
-    ctx.roundRect(10, y, barW, 16, 4);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.fillRect(12, y + 4, Math.max(0, (barW - 36) * frac), 8);
-    ctx.fillStyle = PARCHMENT;
-    ctx.font = "10px IBM Plex Mono, ui-monospace, monospace";
-    ctx.textAlign = "right";
-    ctx.fillText(label, 8 + barW - 4, y + 12);
-  };
-  drawBar(12, "HP", p.hp / p.maxHp, BLOOD);
-  drawBar(32, "ST", p.maxStamina ? p.stamina / p.maxStamina : 0, EMBER);
+  // The React HUD already presents HP / stamina consistently for every
+  // class. Do not paint a second set into the world canvas: it can appear
+  // detached from the selected hero on narrow or scaled layouts.
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.shadowBlur = 0;
+  ctx.filter = "none";
   ctx.fillStyle = PARCHMENT;
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
-  ctx.fillText(`${Math.floor(g.clock)}s`, 12, 62);
+  if (g.zone === "dungeon") ctx.fillText(`${Math.floor(g.clock)}s`, 12, 62);
 
   canvas.dataset.tile = String(tile);
   canvas.dataset.ox = String(ox);

@@ -695,6 +695,12 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
     ctx.strokeStyle="#d17a56"; ctx.lineWidth=Math.max(1,s*.03); ctx.stroke();
     ctx.strokeStyle="#e26a4c"; ctx.lineWidth=Math.max(1,s*.035); ctx.beginPath(); ctx.moveTo(-s*.1,-s*.18); ctx.lineTo(s*.13,s*.2); ctx.stroke();
   }
+  // Weapon props pivot around the weapon-side grip instead of floating
+  // rigidly beside the body. The same attack beat drives the arm and weapon.
+  ctx.save();
+  ctx.translate(s*.35,-s*.04);
+  ctx.rotate(-attackDrive*.88 + stride*.075 + (pose === "hurt" ? .12 : 0));
+  ctx.translate(-s*.35,s*.04);
   // Class-specific silhouette props.
   ctx.lineWidth=Math.max(1.5,s*.045);ctx.lineCap="round";ctx.lineJoin="round";
   if(classId==="knight"){
@@ -716,6 +722,32 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
     ctx.fillStyle="#b9a18a";ctx.beginPath();ctx.moveTo(s*.52,s*.15);ctx.lineTo(s*.78,s*.02);ctx.lineTo(s*.85,s*.32);ctx.lineTo(s*.61,s*.45);ctx.closePath();ctx.fill();ctx.strokeStyle=c.accent;ctx.stroke();
   }
   ctx.restore();
+  // A compact, class-tinted impact arc peaks on the strike frame. It is
+  // deliberately separate from the weapon silhouette so the weapon stays crisp.
+  if (pose === "attack" && attackDrive > .48) {
+    const impact = Math.min(1, (attackDrive - .48) / .52);
+    const tint = classId === "wizard" ? "#9bdcff"
+      : classId === "cleric" ? "#ffe7a3"
+      : classId === "assassin" ? "#d9a0ff"
+      : classId === "archer" ? "#d9edaa"
+      : classId === "berserker" ? "#ff9b68" : "#dcecff";
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = impact * .72;
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = Math.max(1.5, s * .045);
+    ctx.shadowColor = tint;
+    ctx.shadowBlur = s * .13;
+    ctx.beginPath();
+    ctx.arc(s*.24, -s*.02, s*(.38 + impact*.08), -1.05, .58);
+    ctx.stroke();
+    ctx.globalAlpha = impact * .32;
+    ctx.lineWidth = Math.max(1, s*.018);
+    ctx.beginPath();
+    ctx.arc(s*.24, -s*.02, s*.5, -.92, .32);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawKnightFrame(ctx: CanvasRenderingContext2D, s: number, clock: number, pose: "idle" | "run" | "attack" | "hurt", attack: number) {

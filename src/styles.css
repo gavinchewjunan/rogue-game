@@ -400,3 +400,15 @@
 .rogue .pixel-mark{image-rendering:pixelated}
 .rogue .rpg-divider{opacity:.9}
 @media(hover:none){.rogue .hero-class-card:hover{transform:none}}
+
+
+/* Interactive dock fishing and casino loot reveal. */
+@keyframes case-shake {
+  0%,100% { transform: translateX(0) rotate(0); filter: brightness(1); }
+  15% { transform: translateX(-3px) rotate(-1deg); }
+  30% { transform: translateX(3px) rotate(1deg); filter: brightness(1.35); }
+  45% { transform: translateX(-2px) rotate(-.6deg); }
+  60% { transform: translateX(2px) rotate(.6deg); filter: brightness(1.55); }
+  75% { transform: translateX(-1px); }
+}
+.case-shake { animation: case-shake .24s linear infinite; }

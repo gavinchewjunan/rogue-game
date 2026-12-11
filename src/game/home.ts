@@ -134,10 +134,14 @@ export function harvestPlot(index: number) {
   return { home, echo, heal };
 }
 
-export function rollFish() {
-  const rare = Math.random() < 0.18;
-  if (rare) return { nameZh: "夜渗银鱼", nameEn: "seep silver", heal: 16, price: 22 };
-  return { nameZh: "灯芯鱼", nameEn: "wick fish", heal: 8, price: 9 };
+export function rollFish(skill = 0) {
+  const roll = Math.random();
+  const rareChance = Math.min(0.52, 0.18 + Math.max(0, skill) * 0.075);
+  if (roll < rareChance * 0.16) return { nameZh: "月影锦鲤", nameEn: "moonveil koi", heal: 28, price: 65 };
+  if (roll < rareChance * 0.48) return { nameZh: "深渊琉璃鱼", nameEn: "abyss glassfish", heal: 22, price: 42 };
+  if (roll < rareChance) return { nameZh: "夜渗银鱼", nameEn: "seep silver", heal: 16, price: 22 };
+  if (roll > 0.72) return { nameZh: "灯芯鱼", nameEn: "wick fish", heal: 8, price: 9 };
+  return { nameZh: "潮纹鲈", nameEn: "tide-mark perch", heal: 11, price: 13 };
 }
 
 export function setPet(id: PetId) {

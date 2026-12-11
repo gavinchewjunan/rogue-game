@@ -839,14 +839,10 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack);
       ctx.restore();
     } else if (classId === "archer") {
-      ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-      ctx.shadowBlur = 0;
-      ctx.filter = "none";
-      const atlasDrawn = drawFrameAtlas(ctx, ARCHER_FRAMES, s, clock, gKnightPose, attack);
-      if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
-      ctx.restore();
+      // The current generated atlas contains mostly transparent/empty cells,
+      // which makes the archer blink as the animation advances. Keep the
+      // stable procedural renderer active until a properly packed sheet is ready.
+      drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
     } else {
       drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
     }

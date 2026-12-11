@@ -31,6 +31,7 @@ import {
   adoptPet,
   upgradeHearth,
   castLine,
+  openCrate,
   claimFavor,
   cookPocket,
   sellPocket,
@@ -1534,6 +1535,13 @@ export function RogueGame() {
   const [gearOpen, setGearOpen] = useState(false);
   const [hasSave, setHasSave] = useState(() => loadProgress() != null);
   const [home, setHome] = useState<Home>(loadHome);
+  const [fishingStage, setFishingStage] = useState<"idle" | "waiting" | "bite" | "fight" | "result">("idle");
+  const [fishingTension, setFishingTension] = useState(52);
+  const [fishingQuality, setFishingQuality] = useState(0);
+  const [fishingMessage, setFishingMessage] = useState("");
+  const [caseOpening, setCaseOpening] = useState(false);
+  const [caseTier, setCaseTier] = useState(1);
+  const [caseReveal, setCaseReveal] = useState(false);
   const copy = COPY[lang];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<Game | null>(null);
@@ -1929,9 +1937,54 @@ export function RogueGame() {
                   </div>
                 )}
                 {game.focus === "dock" && (
-                  <button type="button" className="mt-3 h-11 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(castLine)}>
-                    {lang === "zh" ? "抛竿 · 2 体力" : "Cast · 2 stamina"}
-                  </button>
+                  <div className="mt-3 space-y-3">
+                    <div className="flex items-center justify-between text-xs text-muted">
+                      <span>{lang === "zh" ? "潮汐水域 · 鱼种图鉴" : "Tidal waters · Fish journal"}</span>
+                      <span>{lang === "zh" ? "稀有鱼最高 52%" : "Rare fish up to 52%"}</span>
+                    </div>
+                    <div className="rounded-xl border border-line bg-black/25 p-3">
+                      <div className="relative h-16 overflow-hidden rounded-lg border border-sky-900/60 bg-gradient-to-b from-slate-700 via-sky-900 to-slate-950">
+                        <div className="absolute inset-x-0 top-1/2 h-px bg-sky-200/30" />
+                        <div className="absolute inset-x-0 top-[58%] h-px bg-sky-200/20" />
+                        <div className={`absolute top-[42%] h-4 w-3 rounded-full border border-red-200 bg-red-500 shadow-[0_0_14px_rgba(248,113,113,.7)] transition-all ${fishingStage === "bite" ? "left-[52%] animate-bounce" : fishingStage === "waiting" ? "left-[72%]" : "left-[18%]"}`} />
+                        <div className="absolute bottom-1 left-2 text-[9px] tracking-widest text-sky-100/60">NIGHT TIDE</div>
+                      </div>
+                      <p className="mt-2 text-xs text-center text-muted">
+                        {fishingStage === "idle" ? (lang === "zh" ? "抛出鱼线，等待浮标动静。" : "Cast your line and watch the float.") :
+                         fishingStage === "waiting" ? (lang === "zh" ? "鱼线入水……耐心等待鱼讯。" : "Line in the water… wait for a bite.") :
+                         fishingStage === "bite" ? (lang === "zh" ? "有鱼咬钩！马上扬竿！" : "A bite! Set the hook now!") :
+                         fishingStage === "fight" ? (lang === "zh" ? "控制张力，保持在安全区再收线。" : "Manage tension and reel in the safe zone.") :
+                         fishingMessage}
+                      </p>
+                    </div>
+                    {fishingStage === "idle" || fishingStage === "result" ? (
+                      <button type="button" disabled={game.gold < 0 || p.stamina < 2} className="h-11 w-full rounded-card bg-ember font-medium text-bg disabled:opacity-40" onClick={() => {
+                        setFishingStage("waiting"); setFishingMessage("");
+                        apply((g) => ({ ...g, messages: [lang === "zh" ? "鱼线划过夜色，落入潮汐。" : "The line arcs into the moonlit tide.", ...g.messages].slice(0, 8) }));
+                        window.setTimeout(() => setFishingStage((stage) => stage === "waiting" ? "bite" : stage), 1400 + Math.floor(Math.random() * 1500));
+                      }}>
+                        {lang === "zh" ? "抛竿 · 2 体力" : "Cast line · 2 stamina"}
+                      </button>
+                    ) : fishingStage === "bite" ? (
+                      <button type="button" className="h-11 w-full rounded-card bg-ember font-semibold text-bg animate-pulse" onClick={() => { setFishingStage("fight"); setFishingTension(35 + Math.floor(Math.random()*45)); }}>
+                        {lang === "zh" ? "扬竿！" : "SET THE HOOK!"}
+                      </button>
+                    ) : fishingStage === "fight" ? (
+                      <div className="space-y-2">
+                        <div className="flex justify-between text-xs"><span>{lang === "zh" ? "鱼线张力" : "LINE TENSION"}</span><span className={fishingTension > 78 ? "text-red-400" : fishingTension < 25 ? "text-sky-300" : "text-emerald-300"}>{fishingTension}%</span></div>
+                        <input aria-label="Fishing line tension" type="range" min="0" max="100" value={fishingTension} onChange={(e) => setFishingTension(Number(e.target.value))} className="w-full accent-amber-400" />
+                        <div className="flex justify-between text-[10px] text-muted"><span>0</span><span className="text-emerald-300">25–78 SAFE</span><span>100</span></div>
+                        <button type="button" className="h-11 w-full rounded-card bg-ember font-medium text-bg" onClick={() => {
+                          const quality = fishingTension >= 42 && fishingTension <= 66 ? 3 : fishingTension >= 25 && fishingTension <= 78 ? 1 : 0;
+                          apply((g) => castLine(g, quality));
+                          setFishingQuality(quality);
+                          setFishingMessage(quality === 3 ? (lang === "zh" ? "完美收线！稀有鱼概率提升。" : "Perfect reel! Rare chance boosted.") : quality === 1 ? (lang === "zh" ? "成功收线！" : "Clean catch!") : (lang === "zh" ? "张力失控，鱼儿挣脱了。" : "Tension broke. The fish escaped."));
+                          setFishingStage("result");
+                        }}>{lang === "zh" ? "收线！" : "REEL IN!"}</button>
+                      </div>
+                    ) : null}
+                    <p className="text-[10px] text-muted">{lang === "zh" ? "提示：张力 42–66% 可获得完美收线；25–78% 为安全区。" : "Tip: 42–66% is a perfect reel; 25–78% is the safe zone."}</p>
+                  </div>
                 )}
                 {game.focus === "hearth" && (
                   <div className="mt-3 space-y-2">
@@ -1943,16 +1996,33 @@ export function RogueGame() {
                   </div>
                 )}
                 {game.focus === "casino" && (
-                  <div className="mt-3 flex gap-2">
-                    <button type="button" className="h-11 flex-1 rounded-card bg-ember text-sm text-bg" onClick={() => apply((g) => wager(g, 20))}>
-                      {lang === "zh" ? "押 20" : "Bet 20"}
-                    </button>
-                    <button type="button" className="h-11 flex-1 rounded-card bg-surface-2 text-sm" onClick={() => apply((g) => claimFavor(g, "calm"))}>
-                      {lang === "zh" ? "恩惠·迟缓" : "Favor · slow"}
-                    </button>
-                    <button type="button" className="h-11 flex-1 rounded-card bg-surface-2 text-sm" onClick={() => apply((g) => claimFavor(g, "chest"))}>
-                      {lang === "zh" ? "恩惠·金币" : "Favor · gold"}
-                    </button>
+                  <div className="mt-3 space-y-3">
+                    <div className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-950/70 via-stone-950 to-purple-950/60 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] tracking-[.24em] text-amber-200/70">NIGHT MARKET · CASE VAULT</span>
+                        <span className="text-xs text-amber-100">{game.gold} G</span>
+                      </div>
+                      <div className={`my-4 flex h-24 items-center justify-center rounded-lg border border-amber-300/20 bg-black/30 ${caseOpening ? "case-shake" : ""}`}>
+                        <div className={`text-5xl drop-shadow-[0_0_20px_rgba(251,191,36,.55)] ${caseOpening ? "animate-pulse" : ""}`}>{caseOpening ? "✦" : caseReveal ? "♛" : "▣"}</div>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-amber-100">{lang === "zh" ? (caseReveal ? "奖励已揭晓 · 已加入口袋" : "密封战利品箱") : (caseReveal ? "REWARD REVEALED · ADDED TO BAG" : "SEALED LOOT CASE")}</span>
+                        <span className="text-amber-300">{caseTier === 1 ? "I" : "II"}</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[1,2].map((tier) => <button key={tier} type="button" onClick={() => setCaseTier(tier)} className={`h-9 rounded-card border text-xs ${caseTier === tier ? "border-amber-300 bg-amber-900/40 text-amber-100" : "border-line bg-surface-2"}`}>{tier === 1 ? (lang === "zh" ? "标准箱 · 35G" : "Standard · 35G") : (lang === "zh" ? "精英箱 · 60G" : "Elite · 60G")}</button>)}
+                    </div>
+                    <button type="button" disabled={caseOpening || game.gold < (caseTier === 1 ? 35 : 60)} className="h-11 w-full rounded-card bg-ember font-semibold text-bg disabled:opacity-40" onClick={() => {
+                      setCaseOpening(true); setCaseReveal(false);
+                      apply((g) => openCrate(g, caseTier));
+                      window.setTimeout(() => { setCaseOpening(false); setCaseReveal(true); }, 1900);
+                    }}>{caseOpening ? (lang === "zh" ? "正在开启…" : "OPENING…") : (lang === "zh" ? "开启箱子" : "OPEN CASE")}</button>
+                    <div className="flex gap-2">
+                      <button type="button" className="h-10 flex-1 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => wager(g, 20))}>{lang === "zh" ? "骰子押注 20G" : "Dice bet · 20G"}</button>
+                      <button type="button" className="h-10 flex-1 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => claimFavor(g, "chest"))}>{lang === "zh" ? "购买金币恩惠" : "Buy gold favor"}</button>
+                    </div>
+                    <p className="text-[10px] text-muted">{lang === "zh" ? "开箱奖励会直接进入口袋；口袋满时自动折算金币。每次结果由真实掉落逻辑决定。" : "Rewards enter your bag. A full bag converts the drop to gold. Each reveal is tied to the actual loot roll."}</p>
                   </div>
                 )}
                 {game.focus === "kennel" && (

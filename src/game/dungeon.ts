@@ -1401,7 +1401,7 @@ export function tendPlot(g: Game, index: number, mode: "plant" | "water" | "harv
   return next;
 }
 
-export function castLine(g: Game): Game {
+export function castLine(g: Game, quality = 0): Game {
   const next = clone(g);
   const p = player(next);
   if (next.focus !== "dock") return next;
@@ -1410,13 +1410,40 @@ export function castLine(g: Game): Game {
     return next;
   }
   p.stamina -= 2;
-  if (Math.random() < 0.25) {
-    L(next, "The line comes back empty.", "竿收回来，什么也没有。");
+  const skill = Math.max(0, Math.min(3, quality));
+  if (Math.random() < Math.max(0.03, 0.24 - skill * 0.065)) {
+    L(next, "The fish slips away. The line comes back empty.", "鱼儿挣脱了，鱼线空空地收了回来。");
     return next;
   }
-  const fish = rollFish();
+  const fish = rollFish(skill);
   pocketOrGold(next, { id: "", kind: "fish", ...fish });
-  L(next, `You catch a ${fish.nameEn}.`, `你钓到了${fish.nameZh}。`);
+  L(next, `Perfect catch! You land a ${fish.nameEn}.`, `漂亮！你钓到了${fish.nameZh}。`);
+  return next;
+}
+
+export function openCrate(g: Game, tier = 1): Game {
+  const next = clone(g);
+  if (next.focus !== "casino") return next;
+  const cost = 35 + Math.max(0, tier - 1) * 25;
+  if (next.gold < cost) {
+    L(next, `The case needs ${cost} gold.`, `开箱需要 ${cost} 金币。`);
+    return next;
+  }
+  next.gold -= cost;
+  const roll = Math.random();
+  let item: Item;
+  if (roll < 0.38) item = { id: "", kind: "weapon", weapon: rollWeapon(tier + 1) };
+  else if (roll < 0.63) item = { id: "", kind: "armor", armor: rollArmor(tier + 1) };
+  else if (roll < 0.82) item = { id: "", kind: "charm", charm: rollCharm(tier + 1) };
+  else if (roll < 0.94) item = { id: "", kind: "potion", heal: 12 + tier * 2 };
+  else {
+    const books = (Object.keys(SKILL_INFO) as SkillId[]).filter((s) => !player(next).skills.includes(s));
+    const skill = books[Math.floor(Math.random() * books.length)];
+    item = skill ? { id: "", kind: "book", skill } : { id: "", kind: "charm", charm: rollCharm(tier + 2) };
+  }
+  const rarity = item.kind === "weapon" ? item.weapon.rarity : item.kind === "armor" ? item.armor.rarity : item.kind === "charm" ? item.charm.rarity : "common";
+  if (!pocketOrGold(next, item)) L(next, `Case opened: ${rarity} reward converted to gold.`, `开箱获得${rarity}奖励，但口袋已满，已折算金币。`);
+  else L(next, `Case opened: ${rarity.toUpperCase()} · ${itemLabel(item, "en")}!`, `开箱获得：${rarity.toUpperCase()} · ${itemLabel(item, "zh")}！`);
   return next;
 }
 

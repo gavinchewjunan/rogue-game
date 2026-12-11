@@ -78,6 +78,8 @@ const BLOOD = "#c4513a";
 // Hand-painted frame atlases use 4 columns × 4 animation rows (idle, run,
 // attack, hurt). Knight uses its public asset; Archer's transparent sheet is
 // embedded below until it is promoted to a standalone public asset.
+const ARCHER_FRAMES = typeof Image !== "undefined" ? new Image() : null;
+if (ARCHER_FRAMES) ARCHER_FRAMES.src = "data:image/webp;base64,UklGRtwCAABXRUJQVlA4WAoAAAAQAAAAfwAAfwAAQUxQSIUBAAABkHPbtrE9+9x7YxuVnVRqbad665il8QNY2TaqjJS2bdt28l7s4M3zViftFxETgP9M65w1iongbytaOSA3b2quLSAqiaD8epLMz6zjpJBoIig98TiD9yHxFCAFNBWUXkoGkkyes5wRZcRUPkgfWDhyDawyDoPomdFzOJzRRFBzZwhZfn5/WgMweoireoqeWf0ddre9IWpYDGRg5i+70u4tj9oZUULcsGshZgt5kueHaiGo9p6JxabwuhMsdDRo/jkVkxjSXJSGkha5j59YZD5F9hSrhUHTri+ZsjHwSlkRiA6wZccwspj8EFhoaTE5xVQM2RRGkV4pMnuMN8aWFSjSjcUG7oFAU7fxY0wxy8+7E6xVRcoeZ54ZY+wLA9HEoON5HvnAVMhzPkpBV4fcpXYfU0rxQ9577z+1gdEFxpTdxkjGUyz4Y7IYZVDn0bcQ0/v1Uxdt3L7v8NmVEF0AqdSgVau29aGxFPincc5ZI2IAUeOfYowxAsHfAtVFvRL/l/i/xP/6AgBWUDggMAEAABAKAJ0BKoAAgAA+lUqiTSWkoyIhmqhAsBKJaW7hcSDfa7gW+19JBIhRgLZvaJ2jKalrv84uZWV5LaEXZPKLyLcMe5zlNYM0psgnmZi9kE8zMXsgnmZi9hAAAP773S2SvEdrJcsBHaf9RhWR8BIbHhDXiKc6sdEVFurmleF0MCNKqURtuawcBOrgAF9eFcQmdd1Xv/3HWz1fIv10EtLk8kmdRVkxmcdjI31zAGWYCrO6HkWlbOW6r5a8x6KgFIKnYvmZVfbPH0E0ZqhQC8/Gdrra/eyptPlU722j4AWYT6TR2Vx6l+D9ZKi8cjBXV6NfnJHVSn+KkaSRV/BV2OUB8YqxN88fUop6PaScFvjpI+Yc6GxrB4hLB6RmP0d7ZCOZr9iHyBrpX7l9jIfUwAAAAAA=";
 const KNIGHT_FRAMES = typeof Image !== "undefined" ? new Image() : null;
 if (KNIGHT_FRAMES) KNIGHT_FRAMES.src = "/knight-frames.webp";
 // Archer uses the stable procedural renderer until a complete atlas is ready.
@@ -845,6 +847,15 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
     } else if (classId === "archer") {
       // Stable single-pass renderer: no partial atlas frames or alpha fades.
       drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
+    } else if (classId === "archer") {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.shadowBlur = 0;
+      ctx.filter = "none";
+      const atlasDrawn = drawFrameAtlas(ctx, ARCHER_FRAMES, s, clock, gKnightPose, attack);
+      if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
+      ctx.restore();
     } else {
       drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
     }

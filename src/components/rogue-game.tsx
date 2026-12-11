@@ -80,6 +80,10 @@ const BLOOD = "#c4513a";
 // dedicated frame sheets are authored.
 const KNIGHT_FRAMES = typeof Image !== "undefined" ? new Image() : null;
 if (KNIGHT_FRAMES) KNIGHT_FRAMES.src = "/knight-frames.webp";
+// First dedicated non-knight atlas: hand-painted archer 4×4 frame sheet.
+// Embedded to keep the generated transparent asset versioned with this renderer.
+const ARCHER_FRAMES = typeof Image !== "undefined" ? new Image() : null;
+if (ARCHER_FRAMES) ARCHER_FRAMES.src = "data:image/webp;base64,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";
 let previousPlayerSample: { x: number; y: number } | null = null;
 let playerMotionUntil = 0;
 
@@ -749,8 +753,7 @@ function drawClassHero(ctx: CanvasRenderingContext2D, classId: string, s: number
   }
 }
 
-function drawKnightFrame(ctx: CanvasRenderingContext2D, s: number, clock: number, pose: "idle" | "run" | "attack" | "hurt", attack: number) {
-  const sheet = KNIGHT_FRAMES;
+function drawFrameAtlas(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement | null, s: number, clock: number, pose: "idle" | "run" | "attack" | "hurt", attack: number) {
   if (!sheet?.complete || sheet.naturalWidth < 4 || sheet.naturalHeight < 4) return false;
   const row = pose === "idle" ? 0 : pose === "run" ? 1 : pose === "attack" ? 2 : 3;
   const frame = pose === "attack"
@@ -832,8 +835,17 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       ctx.globalCompositeOperation = "source-over";
       ctx.shadowBlur = 0;
       ctx.filter = "none";
-      const atlasDrawn = drawKnightFrame(ctx, s, clock, gKnightPose, attack);
+      const atlasDrawn = drawFrameAtlas(ctx, KNIGHT_FRAMES, s, clock, gKnightPose, attack);
       if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack);
+      ctx.restore();
+    } else if (classId === "archer") {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.shadowBlur = 0;
+      ctx.filter = "none";
+      const atlasDrawn = drawFrameAtlas(ctx, ARCHER_FRAMES, s, clock, gKnightPose, attack);
+      if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
       ctx.restore();
     } else {
       drawClassHero(ctx, classId, s, clock, attack, gKnightPose);

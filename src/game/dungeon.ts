@@ -19,6 +19,7 @@ export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
 export type Actor = {
+  attackUntil?:number; striding?:boolean;
   id: number;
   kind: Kind;
   name: string;
@@ -104,6 +105,7 @@ export type Game = {
   quick: [number | null, number | null];
   place: PlaceId | null;
   focus: PlaceId | null;
+  resident?:number; talking?:number; cropJob?:"active"|"ready"|"paid"; trade?:Weapon; sold?:boolean;
   room?: { id: PlaceId | "shop"; x: number; y: number; facing: boolean; walking: boolean };
   favor: Favor;
   pet: PetId | null;
@@ -423,6 +425,7 @@ function failHome(g: Game): Game {
   if (g.zone !== "dungeon") return g;
   const p = player(g);
   const town = spawnTown(p.classId, g.lang);
+  town.cropJob=g.cropJob;
   const hero = player(town);
   hero.maxHp = p.maxHp;
   hero.hp = hero.maxHp;
@@ -968,6 +971,7 @@ export function saveProgress(g: Game) {
         version: 2,
         classId: p.classId,
         gold: g.gold,
+        cropJob:g.cropJob, trade:g.trade,sold:g.sold,
         xp: p.xp,
         hp: p.hp,
         maxHp: p.maxHp,
@@ -994,6 +998,7 @@ export function continueGame(lang: Lang = loadLang()): Game {
   saveLang(lang);
   const raw = loadProgress() as {
     classId: ClassId;
+    cropJob?:Game["cropJob"];trade?:Weapon;sold?:boolean;
     gold?: number;
     xp?: number;
     hp?: number;
@@ -1013,6 +1018,7 @@ export function continueGame(lang: Lang = loadLang()): Game {
   } | null;
   const g = spawnTown(raw?.classId ?? "knight", lang);
   if (!raw) return g;
+  g.cropJob=raw.cropJob;g.trade=raw.trade;g.sold=raw.sold;
   const p = player(g);
   if (typeof raw.maxHp === "number") {
     p.maxHp = raw.maxHp;
@@ -1430,6 +1436,7 @@ export function tendPlot(g: Game, index: number, mode: "plant" | "water" | "harv
   } else {
     const got = harvestPlot(index);
     if (!got.echo) return next;
+    if(next.cropJob==="active")next.cropJob="ready";
     pocketOrGold(next, { id: "", kind: "potion", heal: got.heal });
     L(next, `Harvested a ${got.echo} echo.`, `收获了${got.echo === "bleed" ? "流血" : got.echo === "ward" ? "守护" : got.echo === "slow" ? "迟缓" : "感电"}回声。`);
   }
@@ -2117,6 +2124,7 @@ function startDungeon(g: Game): Game {
   const dive = spawnFloor(p, 1, g.nextId, p.classId, g.gold, g.lang);
   dive.zone = "dungeon";
   dive.pocket = g.pocket.map((it) => (it ? cloneItem(it) : null));
+  dive.cropJob=g.cropJob;
   dive.quick = [...g.quick];
   const home = loadHome();
   dive.pet = home.pet;
@@ -2165,6 +2173,7 @@ export function extract(g: Game): Game {
   hero.skills = [...p.skills];
   hero.statuses = [];
   town.gold = g.gold;
+  town.cropJob=g.cropJob;
   town.pocket = g.pocket.map((it) => (it ? cloneItem(it) : null));
   town.quick = [...g.quick] as [number | null, number | null];
   town.best = Math.max(town.best, g.wave);
@@ -2173,6 +2182,37 @@ export function extract(g: Game): Game {
   return town;
 }
 
+// Fixed routes away from the building triggers. Walk, pause, work, turn back.
+export const residents=[
+  ["农夫","Farmer",5.8,7.2,11.65],
+  ["渔夫","Fisher",31.8,32.55,15.1],
+  ["流浪商人","Peddler",23.2,25,8.5]
+] as const;
+export function route(i:number,t:number){
+  const [,,a,b,y]=residents[i];
+  const phase=(t+i*3)%14,local=phase%7,left=phase>=7;
+  const f=Math.min(1,local/3);
+  const frame=local<3?[1,0,2,0][Math.floor(local*7)%4]:local>4&&local<5.8?3:0;
+  return {x:a+(b-a)*(left?1-f:f),y,left,frame};
+}
+export function villageDeal(g:Game):Game{
+  if(g.zone!=="town"||g.talking==null)return g;
+  const next=clone(g);
+  if(g.talking===0){
+    if(!g.cropJob)next.cropJob="active";
+    else if(g.cropJob==="ready"){next.gold+=20;next.cropJob="paid";}
+  }else if(g.talking===1){
+    const slot=g.pocket.findIndex(it=>it?.kind==="fish");
+    if(slot>=0)return sellPocket(g,slot);
+  }else if(g.talking===2&&g.trade&&!g.sold){
+    const cost=g.trade.rarity==="epic"?65:35;
+    if(g.gold>=cost && g.pocket.some(it=>!it)){
+      giveItem(next,freshItem(next,{id:"",kind:"weapon",weapon:{...g.trade}}));
+      next.gold-=cost;next.sold=true;
+    }
+  }
+  return next;
+}
 export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (g.over && g.zone === "dungeon") return failHome(g);
   if (g.over) return g;
@@ -2186,6 +2226,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     L(next, next.fatfishMode === "ranged" ? "Big Fat Fish switches to Basin Toss!" : "Big Fat Fish returns to Basin Brawl!", next.fatfishMode === "ranged" ? "大肥鱼切换为铁盆投掷形态！" : "大肥鱼切换回铁盆近战形态！");
   }
   next.clock += stepDt; 
+  if(next.zone==="town"&&next.talking!=null){
+    next.clock=g.clock;
+    if(stick.interact)next.talking=undefined;
+    return next;
+  }
   if(next.zone==="town" && next.room){
     const room=next.room={...next.room};
     room.walking=false;
@@ -2249,7 +2294,21 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     if (hearth && Math.hypot(hearth.x - p.x, hearth.y - p.y) < 1.2) p.hp = Math.min(p.maxHp, p.hp + (10 + homeLevel * 2) * stepDt);
     if(next.focus && stick.interact){next.focus=null;return next;}
     syncShop(next,false);
-    const spot = placeAt(p.x, p.y); 
+    const spot = placeAt(p.x, p.y);  
+    const nearby=residents.findIndex((_,i)=>{
+      const r=route(i,next.clock);
+      return Math.hypot(r.x-p.x,r.y-p.y)<1.1;
+    });
+    next.resident=nearby>=0&&!next.focus&&!spot&&!next.shopNear?nearby:undefined;
+    if(next.resident!=null&&stick.interact){
+      next.talking=next.resident;
+      next.place=null;next.dash=0;
+      if(nearby===2&&!next.trade){
+        const rarity=Math.random()<.28?"epic":"rare";
+        next.trade={name:WEAPON_NAMES[p.classId][rarity],classId:p.classId,rarity,bonus:RARITY_BONUS[rarity]};
+      }
+      return next;
+    }
     if(stick.interact && (next.shopNear || (spot && spot!=="farm" && spot!=="dock"))){
       next.room={id:next.shopNear?"shop":spot!,x:.5,y:.72,facing:false,walking:false};
       next.dash=0;next.focus=null;next.place=null;next.shopNear=false;
@@ -2283,11 +2342,13 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const dist = Math.hypot(dx, dy) || 0.001;
     const ranged = e.kind === "cultist" || e.kind === "wraith";
     e.xp = Math.max(0, e.xp - stepDt);
+    e.striding=(!ranged&&dist>.58)||(ranged&&(dist<2.2||dist>7));
     if (ranged && dist > 2.2 && dist < 7 && e.xp <= 0) {
       const aim = Math.atan2(dy, dx);
       const speed = e.kind === "wraith" ? 5.1 : 4.3;
       next.shots.push({ x: e.x, y: e.y, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, life: 2.2, dmg: e.kind === "wraith" ? 5 : 4 });
       e.xp = e.kind === "wraith" ? 1.45 : 1.9;
+        e.attackUntil=next.clock+.24;
       L(next, e.kind === "wraith" ? "The wraith releases a seeking mote." : "The cultist casts a dark bolt.", e.kind === "wraith" ? "怨灵释放追踪暗弹。" : "邪教徒施放暗弹。");
       continue;
     }
@@ -2300,11 +2361,13 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if (next.iframe > 0) {
         // A dodge that passes through an enemy's attack window earns a brief counter opportunity.
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
+        e.attackUntil=next.clock+.24;
         applyStatus(e, "stun", 0.45);
         strike(next, p, e, 2);
         L(next, "Perfect dodge! Counterattack.", "完美闪避！反击成功。");
       } else {
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
+        e.attackUntil=next.clock+.24;
         if (next.pet === "dove" && next.guard) {
           next.guard = false;
           L(next, "The dove takes the blow.", "赦鸽替你挡下了这一下。");
@@ -2364,6 +2427,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if (b.mana > 0) continue;
       const elite = b.rank === "elite-boss";
       b.mana = elite ? 3.2 : 4.5;
+      b.attackUntil=next.clock+.4;
       const dist = Math.hypot(p.x - b.x, p.y - b.y);
       if (b.hp <= b.maxHp * 0.45 && !b.name.includes("[final]")) {
         b.name += " [final]";

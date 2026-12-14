@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
   CLASSES,
+  route, residents, villageDeal,
   MAP_H,
   MAP_W,
   SKILL_INFO,
@@ -1064,7 +1065,7 @@ function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
     }
   }
   if(i===1||i===3){
-    c.save();c.translate(span*.5,span*.31);paintHero(c,i===1?"cleric":"assassin",size*.85,t,0,"idle");c.restore();
+    if(i===1)folk(c,2,Math.floor(t)%5===0?3:0,span*.5,span*.395,size*1.12,false);
   }
   if(i===4){
     for(let k=0;k<3;k++){
@@ -1113,6 +1114,15 @@ function drawRegion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:n
   c.restore();return true;
 }
 
+const folkAtlas=loadCanvasImage("/harbor-folk.webp");
+const creatureRows:Partial<Record<Kind,number>>={rat:3,spider:4,skeleton:5,goblin:6,cultist:7,orc:8,wraith:9,brute:10,champion:11,chest:19,merchant:2};
+function folk(c:CanvasRenderingContext2D,row:number,frame:number,x:number,y:number,size:number,left:boolean){
+  if(!folkAtlas?.complete||folkAtlas.naturalWidth!==512||folkAtlas.naturalHeight!==2560)return false;
+  c.save();c.translate(x,y);if(left)c.scale(-1,1);
+  c.imageSmoothingEnabled=true;c.imageSmoothingQuality="high";
+  c.drawImage(folkAtlas,128*frame,128*row,128,128,-size*.5,-size*.91,size,size);
+  c.restore();return true;
+}
 function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number){
   const t=g.clock;
   ctx.save();
@@ -1161,14 +1171,26 @@ function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile
     }
     ctx.restore();
   }
-  for(const [j,id] of ["cleric","archer","wizard"].entries()){
-    const phase=t*.34+j*2.1,x=8+j*8+3*Math.sin(phase),y=9.61+j*.36;
-    ctx.save();ctx.translate(x,y);ctx.scale(Math.cos(phase)<0?-1:1,1);
-    ctx.globalAlpha=Math.min(1,.25+Math.hypot(hero.x-x,hero.y-y));
-    ctx.fillStyle="#38243b66";ctx.beginPath();ctx.ellipse(0,0,.26,.065,0,0,Math.PI*2);ctx.fill();
-    ctx.translate(0,-.3);ctx.scale(.01,.01);paintHero(ctx,id, .78*100,t,0,Math.abs(Math.cos(phase))<.15?"idle":"run");
+  residents.forEach((entry,i)=>{
+    const r=route(i,t),near=g.resident===i;
+    ctx.save();ctx.translate(r.x,r.y);
+    ctx.globalAlpha=Math.min(1,.32+Math.hypot(hero.x-r.x,hero.y-r.y));
+    ctx.fillStyle="#38243b66";ctx.beginPath();ctx.ellipse(0,0,.3,.075,0,0,Math.PI*2);ctx.fill();
+    folk(ctx,i,g.talking===i?0:r.frame,0,0,1.27,g.talking===i?hero.x<r.x:r.left);
+    ctx.scale(1/tile,1/tile);ctx.globalAlpha=1;
+    ctx.textAlign="center";ctx.font="bold "+Math.max(11,Math.round(tile*.31))+"px system-ui";
+    ctx.strokeStyle="#2d1d27";ctx.lineWidth=3;
+    const title=(near?"E · ":"")+entry[g.lang==="zh"?0:1];
+    ctx.strokeText(title,0,-tile*1.25);ctx.fillStyle=near?"#ffdb6c":"#fff4ce";ctx.fillText(title,0,-tile*1.25);
     ctx.restore();
-  }
+  });
+
+
+
+
+
+
+
   // Reflections stay in open water beyond the planks and boat.
   for(let i=0;i<45;i++){
     const phase=t*2.6+i*17;
@@ -1465,7 +1487,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const playerPose = a.kind === "player"
       ? g.iframe > 0 ? "hurt" : g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
       : "idle";
+    const guardian=a.rank==="boss"||a.rank==="elite-boss";
+    const row=guardian?12+regionIndex(g.wave):creatureRows[a.kind];
+    const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
+      (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
+    const scale=guardian?1.62:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
+    if(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x)){
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, 1-g.iframe/.26);
+    }
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
@@ -1723,6 +1752,38 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
   );
 }
 
+function VillagePanel({g,deal,close}:{g:Game;deal:()=>void;close:()=>void}){
+  const zh=g.lang==="zh",id=g.talking!,fish=g.pocket.find(it=>it?.kind==="fish"),w=g.trade;
+  let body="",action="",disabled=false;
+  if(id===0){
+    if(!g.cropJob){
+      body=zh?"帮我在回声田收获一次作物，回来领 20 金币。":"Harvest one crop in the field and return for 20 gold.";
+      action=zh?"接受委托":"Accept task";
+    }else if(g.cropJob==="active")body=zh?"到南边的田里播种，浇水三次后收获。":"Plant in the field just south of here. Water three times, then harvest.";
+    else if(g.cropJob==="ready"){body=zh?"这一季收成不错！":"A fine harvest!";action=zh?"领取 20 金币":"Claim 20 gold";}
+    else body=zh?"报酬已经给你了，谢谢帮忙！":"Already paid. Thanks for the helping hand!";
+  }else if(id===1){
+    body=zh?"向左走到栈桥中段抛竿。等浮标下沉再扬竿，张力进入安全区时收线。":"Cast from the middle of the pier to the left. Hook when the float dips. Reel in the safe zone.";
+    if(fish?.kind==="fish")action=zh?"出售 "+fish.nameZh+" · "+fish.price+" 金币":"Sell "+fish.nameEn+" · "+fish.price+" gold";
+    else body+=zh?" 有鱼再来找我。":" Bring me your catch.";
+  }else if(w){
+    const price=w.rarity==="epic"?65:35;
+    body=weaponLabel(w,g.lang)+" +"+w.bonus+" · "+className(w.classId,g.lang);
+    if(g.sold)body+=zh?" · 售罄，下次冒险回来再见。":" · Sold. Return after your next run.";
+    else {
+      action=zh?"购买 · "+price+" 金币":"Buy · "+price+" gold";
+      disabled=g.gold<price||!g.pocket.some(it=>!it);
+      if(disabled)body+=g.gold<price?(zh?" · 金币不足":" · Not enough gold"):(zh?" · 背包已满":" · Pocket full");
+    }
+  }
+  return <div className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface p-4 shadow-xl">
+    <div className="flex items-center justify-between"><strong className="text-ember">{residents[id][zh?0:1]}</strong>
+    <span className="text-sm">{g.gold} {zh?"金币":"gold"}</span></div>
+    <p className="my-3 text-sm leading-6">{body}</p>
+    <div className="flex gap-2">{action&&<button disabled={disabled} className="rounded-card bg-ember px-4 py-2 text-bg disabled:opacity-50" onClick={deal}>{action}</button>}
+    <button className="rounded-card border border-line px-4 py-2" onClick={close}>{zh?"告别":"Leave"} (E)</button></div>
+  </div>
+}
 export function RogueGame() {
   const [game, setGame] = useState<Game | null>(null);
   const [started, setStarted] = useState(false);
@@ -1875,7 +1936,7 @@ export function RogueGame() {
         const canvas = canvasRef.current;
         if (canvas) paint(canvas, next, next.shake);
         acc += dt;
-        if (next.over || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
+        if (next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
           acc = 0;
           setGame(next);
         }
@@ -2085,6 +2146,15 @@ export function RogueGame() {
                 {lang === "zh" ? "带着整备回家" : "Leave with gear"}
               </button>
             </div>
+          </div>
+        )}
+        {game?.resident!=null && !game.room && !game.place && !game.shopNear && !game.focus && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-3">
+          {game.talking==null?
+            <button className="pointer-events-auto rounded-card bg-ember px-5 py-3 font-bold text-bg" onClick={()=>{stickRef.current.interact=true}}>
+              {residents[game.resident][lang==="zh"?0:1]} · {lang==="zh"?"交谈":"Talk"} (E)
+            </button>:
+            <VillagePanel g={game} deal={()=>apply(villageDeal)} close={()=>{stickRef.current.interact=true}}/>}
           </div>
         )}
         {game?.place && !game.focus && !game.shopOpen && !game.rest && (

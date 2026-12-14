@@ -104,6 +104,7 @@ export type Game = {
   quick: [number | null, number | null];
   place: PlaceId | null;
   focus: PlaceId | null;
+  room?: { id: PlaceId | "shop"; x: number; y: number; facing: boolean; walking: boolean };
   favor: Favor;
   pet: PetId | null;
   guard: boolean;
@@ -269,14 +270,16 @@ export function rarityName(id: Rarity, lang: Lang) {
 }
 export function weaponLabel(w: Weapon, lang: Lang) {
   if (!w.name) return "";
-  return `${RARITY_TEXT[lang][w.rarity]} ${WEAPON_TEXT[lang][w.classId][w.rarity]}`;
+  const origin=w.name.match(/^relic-(\d)/);
+  const mark=origin?regions[Number(origin[1])]?.[lang==="zh"?7:8]:"";
+  return (mark?mark+" · ":"")+`${RARITY_TEXT[lang][w.rarity]} ${WEAPON_TEXT[lang][w.classId][w.rarity]}`;
 }
 export function actorLabel(a: Actor, lang: Lang) {
   if (a.kind === "player") return CLASS_TEXT[lang][a.classId].name;
   if (a.kind === "chest") return lang === "zh" ? "宝箱" : "treasure chest";
   if (a.kind === "merchant") return lang === "zh" ? "地库商人" : "vault merchant";
   if (a.kind === "potion") return lang === "zh" ? "药水" : "potion";
-  if (a.name.includes("curtain") && a.rank === "boss") return lang === "zh" ? "幕主" : "Curtain";
+  if(a.name.startsWith("guardian-"))return regions[Number(a.name.charAt(9))]?.[lang==="zh"?2:3] ?? a.name;
   if (a.name.includes("curtain") && a.rank === "elite-boss") return lang === "zh" ? "醒幕" : "Awake curtain";
   const affix = a.affix ? ({ swift: lang === "zh" ? "迅捷" : "Swift ", bulwark: lang === "zh" ? "铁壁" : "Ironbound ", siphon: lang === "zh" ? "嗜血" : "Bloodbound ", volatile: lang === "zh" ? "爆裂" : "Volatile " } as const)[a.affix] : "";
   return `${affix}${RANK_TEXT[lang][a.rank]}${FOE_TEXT[lang][a.kind]}`;
@@ -742,40 +745,60 @@ function approachSpot(dir: number, slot: number, count: number) {
   return ovalRim(base + offset);
 }
 
+export const regions = [
+  ["遗忘森林","Lost Grove","腐化树王","Briar King","#b6e67e","spider","brute","翠枝","Briar"],
+  ["废弃矿洞","Sunken Mine","水晶巨像","Crystal Golem","#65efd9","goblin","brute","晶脉","Geode"],
+  ["幽灵城堡","Hollow Keep","堕落骑士","Fallen Knight","#e3acff","skeleton","champion","暮影","Gloam"],
+  ["熔岩深渊","Cinder Forge","熔岩巨兽","Cinder Beast","#ff8a48","orc","orc","熔心","Cinder"],
+  ["冰封神殿","Frost Temple","冰霜女王","Frost Queen","#97eaff","wraith","wraith","霜华","Frost"],
+  ["虚空圣域","Astral Vault","虚空领主","Void Regent","#d597ff","cultist","cultist","星陨","Astral"],
+  ["深海遗迹","Drowned Ruins","沉舟之主","Tidebreaker","#58f2ff","wraith","champion","深潮","Tidal"]
+] as const;
+export function regionIndex(w:number){return Math.floor((Math.max(w,1)-1)/5)%regions.length;}
 function spawnWave(g: Game) {
   const w = Math.max(1, g.wave);
   const dir = (w - 1) % 8;
-  if (w % 15 === 0) {
-    const spot = approachSpot(dir, 0, 1);
-    const boss = addEliteAffix(makeFoe(g.nextId++, "champion", "elite-boss", w, spot.x, spot.y), w);
-    boss.name = `${boss.name} · elite curtain`;
-    boss.mana = 1.6;
-    g.actors.push(boss);
-    L(g, `Wave ${w}. The elite curtain steps in.`, `第 ${w} 波。精英首领登场。`);
+  const index=regionIndex(w), area=regions[index];
+  if(w%5===0){
+    const spot=approachSpot(dir,0,1);
+    const b=makeFoe(g.nextId++,area[6],w%15===0?"elite-boss":"boss",w,spot.x,spot.y);
+    if(w%15===0)addEliteAffix(b,w);
+    b.name="guardian-"+index;
+    b.mana=2;
+    g.actors.push(b);
+    L(g,"Guardian · "+area[3],"区域首领 · "+area[2]);
     return;
   }
-  if (w % 10 === 0) {
-    const spot = approachSpot(2, 0, 1);
-    const boss = makeFoe(g.nextId++, "wraith", "boss", w, spot.x, spot.y);
-    boss.name = "curtain";
-    boss.mana = 2;
-    g.actors.push(boss);
-    L(g, `Wave ${w}. One boss. Barrage, pulse, and mend.`, `第 ${w} 波。一只首领。它会放弹幕、范围冲击，也会回血。`);
-    return;
-  }
-  if (w % 5 === 0) {
-    const count = 3 + Math.floor(w / 15);
-    for (let i = 0; i < count; i++) {
-      const spot = approachSpot((dir + i * 2) % 8, i, count);
-      g.actors.push(addEliteAffix(makeFoe(g.nextId++, w > 10 ? "brute" : "orc", "elite", w, spot.x, spot.y), w));
-    }
-    L(g, `Wave ${w}. Elites close in.`, `第 ${w} 波。精英从四面压来。`);
-    return;
-  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   const count = 3 + Math.floor(w / 2);
   for (let i = 0; i < count; i++) {
     const spot = approachSpot(dir, i, count);
-    g.actors.push(makeFoe(g.nextId++, rollFoe(w), "normal", w, spot.x, spot.y));
+    g.actors.push(makeFoe(g.nextId++, i%4===0?area[5]:rollFoe(w), "normal", w, spot.x, spot.y));
   }
   const side = APPROACH[dir]!;
   L(g, `Wave ${w} from the ${side.en}.`, `第 ${w} 波，从${side.zh}边来。`);
@@ -784,8 +807,8 @@ function spawnWave(g: Game) {
 function spawnHazard(g: Game) {
   if (g.hazards.length >= 3) return;
   const p = player(g);
-  const boss = g.wave % 10 === 0;
-  const kind: Hazard["kind"] = boss || g.wave % 2 === 1 ? "vent" : "seep";
+  const region=regionIndex(g.wave);
+  const kind: Hazard["kind"] = region===0||region===4||region===6 ? "seep" : region===1||region===3 ? "vent" : g.wave%2?"vent":"seep";
   const cx = (MAP_W - 1) / 2;
   const cy = (MAP_H - 1) / 2;
   let x = cx;
@@ -800,10 +823,10 @@ function spawnHazard(g: Game) {
   g.hazards.push({
     x,
     y,
-    r: kind === "seep" ? 1.2 : 1.45,
+    r: [1.45,1.7,1.35,1.25,1.6,1.5,1.8][region],
     kind,
     life: kind === "seep" ? 8 : 1.7,
-    arm: kind === "vent" ? 1.15 : 0,
+    arm: kind==="vent" ? (region===3 ? .93 : 1.15) : 0,
     tick: 0.4,
   });
   if (kind === "seep") L(g, "Night seep pools on the floor.", "地上渗出一片夜水。");
@@ -871,7 +894,7 @@ function spawnFloor(prev: Actor | null, floor: number, nextId: number, classId: 
   actors.push({ ...makeHero("knight", id++, cx + 1.6, cy), kind: "merchant", name: "vault merchant", hp: 1, maxHp: 1, atk: 0, def: 0 });
   const g: Game = {
     floor, tiles, visible: [], explored: new Array(MAP_W * MAP_H).fill(false), actors, playerId: hero.id,
-    messages: [lang === "zh" ? "波次开始。第 5 波是精英，第 10 波是首领，第 15 波是精英首领。" : "Waves begin. Elites at 5, one boss at 10, an elite boss at 15."],
+    messages:[lang==="zh"?"每五波挑战区域首领，击败后可撤离。":"A guardian every five waves. Win to extract."],
     turn: 0, over: false, shake: 0, score: (floor - 1) * 100 + hero.xp, best: loadBest(), nextId: id,
     gold: startGold, battleId: null, shopOpen: false, shopNear: false, offers: rollOffers(floor), lang, embersGained: 0,
     clock: 0, lootAt: 0, iframe: 0, dash: 0, dashX: 1, dashY: 0, attackCd: 0, dodgeCd: 0, aimX: 1, aimY: 0,
@@ -1026,6 +1049,12 @@ function carve(tiles: Tile[], x: number, y: number, w: number, h: number) {
 function spawnTown(classId: ClassId, lang: Lang): Game {
   const tiles = new Array<Tile>(MAP_W * MAP_H).fill(0);
   carve(tiles, 4, 9, 26, 2);
+  carve(tiles, 5, 8, 8, 1);
+  carve(tiles, 15, 8, 5, 1);
+  carve(tiles, 22, 8, 7, 1);
+  carve(tiles, 4, 11, 7, 1);
+  carve(tiles, 21, 11, 7, 1);
+  carve(tiles, 25, 17, 2, 1);
   carve(tiles, 6, 7, 2, 2);
   carve(tiles, 10, 7, 2, 2);
   carve(tiles, 16, 7, 2, 2);
@@ -1596,7 +1625,9 @@ function spillChest(g: Game, tier: number) {
     return;
   }
   if (roll < 0.48) {
-    pocketOrGold(g, { id: "", kind: "weapon", weapon: rollWeapon(tier) });
+    const weapon=rollWeapon(tier);
+    if(tier%5===0){weapon.name="relic-"+regionIndex(tier);weapon.bonus+=1;}
+    pocketOrGold(g, { id:"",kind:"weapon",weapon });
     return;
   }
   if (roll < 0.7) {
@@ -2154,7 +2185,32 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
     L(next, next.fatfishMode === "ranged" ? "Big Fat Fish switches to Basin Toss!" : "Big Fat Fish returns to Basin Brawl!", next.fatfishMode === "ranged" ? "大肥鱼切换为铁盆投掷形态！" : "大肥鱼切换回铁盆近战形态！");
   }
-  next.clock += stepDt;
+  next.clock += stepDt; 
+  if(next.zone==="town" && next.room){
+    const room=next.room={...next.room};
+    room.walking=false;
+    if(next.focus||next.shopOpen){
+      if(stick.interact){next.focus=null; next.shopOpen=false;}
+      return next;
+    }
+    const length=Math.hypot(stick.x,stick.y);
+    if(length>.12){
+      const speed=stepDt*.52/length;
+      room.x=Math.max(.21,Math.min(.79,room.x+stick.x*speed));
+      room.y=Math.max(.47,Math.min(.88,room.y+stick.y*speed));
+      room.walking=true;
+      if(stick.x)room.facing=stick.x<0;
+    }
+    if(stick.interact){
+      if(room.y>=.78){next.room=undefined;next.place=null;next.shopNear=false;}
+      else if(room.y<=.62){
+        if(room.id==="gate")return startDungeon(next);
+        if(room.id==="shop")next.shopOpen=true;
+        else next.focus=room.id;
+      }
+    }
+    return next;
+  }
   if (next.pet === "moth" && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + (1.2 + loadHome().petBond * 0.08) * stepDt);
   next.iframe = Math.max(0, next.iframe - stepDt);
   const reflexRank = loadMeta().ranks.reflex ?? 0;
@@ -2191,12 +2247,18 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const hearth = next.actors.find((a) => a.alive && a.name === "hearth");
     const homeLevel = loadHome().homeLevel;
     if (hearth && Math.hypot(hearth.x - p.x, hearth.y - p.y) < 1.2) p.hp = Math.min(p.maxHp, p.hp + (10 + homeLevel * 2) * stepDt);
-    syncShop(next, stick.interact);
-    const spot = placeAt(p.x, p.y);
+    if(next.focus && stick.interact){next.focus=null;return next;}
+    syncShop(next,false);
+    const spot = placeAt(p.x, p.y); 
+    if(stick.interact && (next.shopNear || (spot && spot!=="farm" && spot!=="dock"))){
+      next.room={id:next.shopNear?"shop":spot!,x:.5,y:.72,facing:false,walking:false};
+      next.dash=0;next.focus=null;next.place=null;next.shopNear=false;
+      return next;
+    }
     next.place = spot;
     if (spot === "gate") {
       next.focus = null;
-      if (stick.interact) return startDungeon(next);
+
       const hint = next.lang === "zh" ? "按 E 进入地牢。" : "Press E to enter the dungeon.";
       if (next.messages[0] !== hint) L(next, "Press E to enter the dungeon.", "按 E 进入地牢。");
       return next;
@@ -2207,7 +2269,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const tx = Math.floor(p.x);
     const ty = Math.floor(p.y);
     const onGate = tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H && next.tiles[idx(tx, ty)] === 2;
-    if (onGate && stick.interact) return startDungeon(next);
+    if(onGate && stick.interact)next.room={id:"gate",x:.5,y:.72,facing:false,walking:false};
     return next;
   }
 
@@ -2419,7 +2481,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         continue;
       }
       if (dist < h.r) {
-        p.stamina = Math.max(0, p.stamina - 4 * stepDt);
+        p.stamina = Math.max(0, p.stamina - (regionIndex(next.wave)===4?6:4) * stepDt);
         h.tick -= stepDt;
         if (h.tick <= 0) {
           h.tick = 0.65;

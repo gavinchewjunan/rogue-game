@@ -42,6 +42,7 @@ import {
   loadMeta,
   metaCost,
   liveTick,
+  regions, regionIndex,
   newGame,
   offerLabel,
   power,
@@ -1013,6 +1014,105 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
 }
 
 const harbor = loadCanvasImage("/spring-harbor.webp");
+const roomAtlas=loadCanvasImage("/harbor-rooms.webp");
+const arenaAtlas=loadCanvasImage("/regional-arenas.webp");
+const roomInfo=[
+  ["hearth","炉火小屋","Hearth","使用炉火","Use hearth"],
+  ["shop","海湾商店","Market","交易","Trade"],
+  ["tailor","换角大厅","Guild","切换职业","Change class"],
+  ["casino","紫藤厅","Casino","入座","Play"],
+  ["kennel","伙伴之家","Pet lodge","照顾伙伴","Meet pets"],
+  ["gate","遗迹前厅","Sanctum","穿越传送门","Enter portal"]
+];
+function panelArt(c:CanvasRenderingContext2D,img:HTMLImageElement|null,i:number,x:number,y:number,w:number,h:number){
+  if(!img?.complete||!img.naturalWidth)return false;
+  c.drawImage(img,(i%3)*512+3,Math.floor(i/3)*512+3,506,506,x,y,w,h);
+  return true;
+}
+function roomAction(g:Game){
+  const room=g.room!;
+  const zh=g.lang==="zh",info=roomInfo.find(r=>r[0]===room.id)!;
+  if(room.y>=.78)return zh?"返回小镇":"Return outside";
+  if(room.y<=.62)return info[zh?3:4];
+  return zh?"向上互动 · 向下离开":"Walk up to interact · Down to exit";
+}
+function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
+  const room=g.room!,i=roomInfo.findIndex(r=>r[0]===room.id),t=g.clock;
+  const span=Math.floor(Math.min(w,h)),x=Math.floor((w-span)/2),y=Math.floor((h-span)/2);
+  c.save();
+  c.fillStyle="#180f1c";c.fillRect(0,0,w,h);
+  if(w>span||h>span){
+    c.globalAlpha=.28;
+    panelArt(c,roomAtlas,i,0,0,w,h);
+    c.globalAlpha=1;
+  }
+  c.translate(x,y);
+  c.fillStyle="#684735";c.fillRect(0,0,span,span);
+  panelArt(c,roomAtlas,i,0,0,span,span);
+  const size=span*.105;
+  for(const side of [-1,1]){
+    const a=span*(.5+side*.18),b=span*.33;
+    const glow=c.createRadialGradient(a,b,0,a,b,span*.22);
+    glow.addColorStop(0,i===5?"#42fff87a":"#ffb7336a");glow.addColorStop(1,"#ffdf6800");
+    c.globalAlpha=.7+.25*Math.sin(t*5+side);c.fillStyle=glow;c.fillRect(a-span*.22,b-span*.22,span*.44,span*.44);
+  }
+  c.globalAlpha=1;
+  if(i===5){
+    for(let j=0;j<24;j++){
+      const angle=t*1.7+j*2.4,r=span*(.05+.05*Math.sin(j+t));
+      c.fillStyle="#c9fffa";c.fillRect(span*.5+r*Math.cos(angle),span*.225+r*Math.sin(angle),3,3);
+    }
+  }
+  if(i===1||i===3){
+    c.save();c.translate(span*.5,span*.31);paintHero(c,i===1?"cleric":"assassin",size*.85,t,0,"idle");c.restore();
+  }
+  if(i===4){
+    for(let k=0;k<3;k++){
+      c.save();c.translate(span*(.34+.16*k+.06*Math.sin(t+k)),span*(.46+.065*Math.cos(t*2+k)));
+      c.scale(size/26,size/26);
+      c.fillStyle="#513041";c.fillRect(-7,-4,14,10);c.fillRect(-6,-8,3,5);c.fillRect(3,-8,3,5);
+      c.fillStyle=["#fff3ce","#b1a6a3","#e2944b"][k];c.fillRect(-6,-3,12,8);
+      c.fillStyle="#321c28";c.fillRect(-4,-1,2,2);c.fillRect(2,-1,2,2);c.fillStyle="#ed8b8b";c.fillRect(-1,1,2,1);
+      c.restore();
+    }
+  }
+  const player=g.actors.find(a=>a.id===g.playerId)!;
+  const px=span*room.x,py=span*room.y;
+  c.fillStyle="#1c0e295e";c.beginPath();c.ellipse(px,py,size*.37,size*.09,0,0,Math.PI*2);c.fill();
+  drawGlyph(c,"player",player.classId,px,py-size*.39,size,player.rank,t,0,g.fatfishMode??"melee",room.walking?"run":"idle",room.facing);
+  c.textAlign="center";c.font="bold "+Math.max(13,Math.floor(span*.029))+"px system-ui";
+  const name=roomInfo[i][g.lang==="zh"?1:2];
+  c.strokeStyle="#241326";c.lineWidth=5;c.strokeText(name,span/2,span*.08);
+  c.fillStyle="#fff1be";c.fillText(name,span/2,span*.08);
+  c.restore();
+}
+function drawRegion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number,w:number,h:number){
+  const idx=regionIndex(g.wave),area=regions[idx],t=g.clock;
+  if(!arenaAtlas?.complete||!arenaAtlas.naturalWidth)return false;
+  c.save();
+  c.fillStyle=["#101d1a","#1f1617","#181125","#240f17","#12233c","#120d29","#072932"][idx];c.fillRect(0,0,w,h);
+  const width=tile*35,height=tile*23;
+  panelArt(c,arenaAtlas,idx===6?1:idx,ox-tile*.5,oy-tile*.5,width,height);
+  if(idx===6){
+    c.fillStyle="#00678270";c.fillRect(0,0,w,h);
+    c.strokeStyle="#97ffff48";c.lineWidth=2;
+    for(let j=0;j<12;j++){
+      c.beginPath();
+      for(let n=0;n<=40;n++)c.lineTo(n*w/40,j*h/11+Math.sin(t+n*.43+j)*8);
+      c.stroke();
+    }
+  }
+  c.fillStyle=area[4];
+  for(let j=0;j<48;j++){
+    const u=shade(13+j*53)%1000/1000,v=shade(127+j*41)%1000/1000;
+    const px=ox+u*tile*34+Math.sin(t+j)*tile*.33;
+    const py=oy+((v*22+(idx===4?1:-1)*t*(.27+j%4*.1))%22+22)%22*tile;
+    c.globalAlpha=.38+.24*Math.sin(t*2+j);
+    c.fillRect(px,py,idx===0?5:2,idx===4?4:2);
+  }
+  c.restore();return true;
+}
+
 function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number){
   const t=g.clock;
   ctx.save();
@@ -1028,6 +1128,47 @@ function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile
   }
   ctx.save();
   ctx.scale(tile,tile);
+  const hero=g.actors.find(a=>a.id===g.playerId)!;
+  // The same camera transform drives the harbour art and the moving details.
+  if(harbor?.complete&&harbor.naturalWidth){
+    const patch=(x:number,y:number,w:number,h:number,dx:number,dy:number)=>{
+      ctx.drawImage(harbor,x*harbor.naturalWidth/34,y*harbor.naturalHeight/22,w*harbor.naturalWidth/34,h*harbor.naturalHeight/22,x+dx,y+dy,w,h);
+    };
+    patch(30.07,16.04,2.66,1.24,Math.sin(t*.82)*.038,Math.sin(t*1.95)*.065);
+    for(const [x,y] of [[8.94,4.5],[12.55,4],[21.54,2.7],[2.68,7.22],[11.12,11.35],[20.05,18.64],[28.23,1.64]]){
+      ctx.save();
+      ctx.beginPath();ctx.ellipse(x+.63,y+.84,.68,.91,0,0,Math.PI*2);ctx.clip();
+      patch(x-.12,y-.12,1.56,2,.047*Math.sin(t*1.8+x),0);ctx.restore();
+    }
+    for(const [x,y,w,h] of [[6.71,7.11,.68,1.1],[17,6.79,1.22,1.3],[27.81,7.14,.62,1.13],[23.82,16.87,.68,1.13],[10.98,7.32,.57,.55]]){
+      const open=Math.max(0,Math.min(1,(2-Math.hypot(hero.x-x,hero.y-y))*1.25));
+      if(!open)continue;
+      ctx.fillStyle="#281726";ctx.fillRect(x-w*open/2,y-h*.8,w*open,h*.8);
+      ctx.fillStyle="#ffc660";ctx.fillRect(x-w*open/2,y-.05,w*open,.07);
+    }
+  }
+  for(let j=0;j<13;j++){
+    const a=28.55+(j%5)*.48,b=12.52+Math.floor(j/5)*.53;
+    ctx.fillStyle="#ecffff99";ctx.fillRect(a+.12*Math.sin(t*1.3+j),b+.04*Math.sin(t*2+j),.26,.035);
+  }
+  for(const [x,y] of [[5,8.7],[9.6,8.75],[13,9],[18.8,8.8],[22.9,8.85],[12,11.55],[20,11.55]]){
+    const fade=Math.min(1,Math.hypot(hero.x-x,hero.y-y)/1.2);
+    ctx.save();ctx.globalAlpha=fade;
+    for(let j=0;j<18;j++){
+      const a=x+j*.053-.45,b=y+.07*Math.sin(j*7);
+      ctx.fillStyle=j%3?"#609032":"#96c442";ctx.fillRect(a,b,.055,.14);
+      ctx.fillStyle=j%2?"#c7dd59":"#fff2a0";ctx.fillRect(a+.05*Math.sin(t*2+j*.2+x),b-.055,.055,.07);
+    }
+    ctx.restore();
+  }
+  for(const [j,id] of ["cleric","archer","wizard"].entries()){
+    const phase=t*.34+j*2.1,x=8+j*8+3*Math.sin(phase),y=9.61+j*.36;
+    ctx.save();ctx.translate(x,y);ctx.scale(Math.cos(phase)<0?-1:1,1);
+    ctx.globalAlpha=Math.min(1,.25+Math.hypot(hero.x-x,hero.y-y));
+    ctx.fillStyle="#38243b66";ctx.beginPath();ctx.ellipse(0,0,.26,.065,0,0,Math.PI*2);ctx.fill();
+    ctx.translate(0,-.3);ctx.scale(.01,.01);paintHero(ctx,id, .78*100,t,0,Math.abs(Math.cos(phase))<.15?"idle":"run");
+    ctx.restore();
+  }
   // Reflections stay in open water beyond the planks and boat.
   for(let i=0;i<45;i++){
     const phase=t*2.6+i*17;
@@ -1109,11 +1250,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
   previousPlayerSample = { x: p.x, y: p.y };
   const town=g.zone==="town";
+  if(g.room){renderRoom(ctx,g,w,h);return;}
   const tile = town ? Math.max(18,Math.ceil(w/MAP_W),Math.ceil(h/MAP_H),Math.floor(Math.min(w/19,h/14))) : Math.max(18, Math.min(48, Math.floor(Math.min(w / 14, h / 10))));
   const ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
   const oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
   if(town) drawHarbor(ctx,g,ox,oy,tile);
-  else {
+  else if(!drawRegion(ctx,g,ox,oy,tile,w,h)) {
 
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
@@ -1283,6 +1425,10 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.globalAlpha = 0.95; ctx.fillStyle = "rgba(12,8,7,0.92)"; ctx.fillRect(bx - bw / 2 - 2, hpY - 2, bw + 4, bh + 4);
       ctx.fillStyle = "#4b1b1b"; ctx.fillRect(bx - bw / 2, hpY, bw, bh);
       ctx.fillStyle = finalPhase ? "#ff6554" : "#e7a94e"; ctx.fillRect(bx - bw / 2, hpY, bw * Math.max(0, a.hp / Math.max(1, a.maxHp)), bh);
+      ctx.shadowBlur=0;ctx.globalAlpha=1;
+      ctx.font="bold 13px system-ui";ctx.textAlign="center";ctx.lineWidth=3;ctx.strokeStyle="#160e24";
+      ctx.strokeText(actorLabel(a,g.lang),bx,hpY-6);
+      ctx.fillStyle=regions[regionIndex(g.wave)][4];ctx.fillText(actorLabel(a,g.lang),bx,hpY-6);
       ctx.restore();
     }
     const actorX = ox + a.x * tile + (town?0:tile/2);
@@ -1512,7 +1658,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.fillStyle = PARCHMENT;
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
-  if (g.zone === "dungeon") ctx.fillText(`${Math.floor(g.clock)}s`, 12, 62);
+  if (g.zone === "dungeon") ctx.fillText(`${Math.floor(g.clock)}s`, 12, 76);
 
   canvas.dataset.tile = String(tile);
   canvas.dataset.ox = String(ox);
@@ -1682,7 +1828,7 @@ export function RogueGame() {
       if (key.startsWith("arrow") || key === " ") e.preventDefault();
       down.add(key);
       if (key === " " || key === "shift") stickRef.current.dodge = true;
-      if (key === "e") stickRef.current.interact = true;
+      if (key === "e" && !e.repeat) stickRef.current.interact = true;
       if (key === "v") stickRef.current.toggleMode = true;
       const g = gameRef.current;
       if ((key === "q" || key === "r") && g) {
@@ -1729,7 +1875,7 @@ export function RogueGame() {
         const canvas = canvasRef.current;
         if (canvas) paint(canvas, next, next.shake);
         acc += dt;
-        if (next.over || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
+        if (next.over || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
           acc = 0;
           setGame(next);
         }
@@ -1801,7 +1947,22 @@ export function RogueGame() {
       </header>
 
       <div className="stage relative min-h-[42vh] flex-1 lg:min-h-dvh">
-        <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" />
+        <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" /> 
+        {game?.room && !game.focus && !game.shopOpen && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2">
+            <button className="pointer-events-auto rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg"
+              disabled={game.room.y>.62&&game.room.y<.78}
+              onClick={()=>{stickRef.current.interact=true}}>
+              {roomAction(game)}{game.room.y<=.62||game.room.y>=.78?" · E":""}
+            </button>
+            <button className="pointer-events-auto rounded-card border border-line bg-surface px-3 text-sm" onClick={()=>apply(g=>({...g,room:undefined,place:null,shopNear:false}))}>{lang==="zh"?"出门":"Exit"}</button>
+          </div>
+        )}
+        {game?.zone==="dungeon" && (
+          <div className="pointer-events-none absolute left-3 top-3 rounded-card border border-line bg-[#120e20e8] px-3 py-2 text-sm font-bold" style={{color:regions[regionIndex(game.wave)][4]}}>
+            {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave}
+          </div>
+        )}
         {!started && (
           <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-[#080604]/78 p-3 backdrop-blur-sm sm:p-6">
             <div className="rogue-title-screen pixel-panel panel grid w-full max-w-6xl gap-0 overflow-hidden border border-line bg-surface lg:grid-cols-[0.88fr_1.12fr]">
@@ -1918,7 +2079,7 @@ export function RogueGame() {
                 {lang === "zh" ? "宝箱先收着，回家在炉火边再开。可以继续，也可以带着整备离开。" : "Chests stay sealed until the hearth. Continue, or leave with your gear."}
               </p>
               <button type="button" className="btn-ember mt-4 h-12 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(nextWave)}>
-                {lang === "zh" ? "继续下一波" : "Continue"}
+                {lang==="zh"?"前往":"Continue · "}{regions[regionIndex(game.wave+1)][lang==="zh"?0:1]}
               </button>
               <button type="button" className="mt-2 h-12 w-full rounded-card border border-line" onClick={() => apply(extract)}>
                 {lang === "zh" ? "带着整备回家" : "Leave with gear"}
@@ -1935,12 +2096,12 @@ export function RogueGame() {
         )}
         {game?.focus && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3">
-            <div className="pointer-events-auto w-full max-w-md overflow-hidden rounded-card border border-line bg-surface">
-              <img
+            <div className="pointer-events-auto w-full max-w-md max-h-[70vh] overflow-y-auto rounded-card border border-line bg-surface">
+              {!game.room && <img
                 src={game.focus === "dock" ? "/home/dock.jpg" : game.focus === "casino" ? "/home/casino.jpg" : game.focus === "farm" ? "/home/garden.jpg" : game.focus === "tailor" ? "/home/tailor.svg" : "/home/pets.jpg"}
                 alt=""
                 className="h-28 w-full object-cover"
-              />
+              />}
               <div className="p-4">
                 <div className="flex items-center justify-between">
                   <p className="font-display text-2xl leading-none">
@@ -2103,13 +2264,13 @@ export function RogueGame() {
               className="pointer-events-auto h-12 rounded-card bg-ember px-5 font-medium text-bg"
               onClick={() => (stickRef.current.interact = true)}
             >
-              {lang === "zh" ? "交易（E）" : "Trade (E)"}
+              {game.zone==="town"?(lang==="zh"?"进入商店（E）":"Enter shop (E)"):(lang==="zh"?"交易（E）":"Trade (E)")}
             </button>
           </div>
         )}
         {game?.shopOpen && p && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-            <div className="pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface p-5">
+            <div className="pointer-events-auto w-full max-w-md max-h-[70vh] overflow-y-auto rounded-card border border-line bg-surface p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-display text-2xl leading-none">{copy.store}</p>

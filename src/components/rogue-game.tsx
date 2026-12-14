@@ -1248,6 +1248,54 @@ function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile
   ctx.restore();
 }
 
+function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:number,oy:number,tile:number){
+  c.save();
+  const time=g.clock;
+  const arrow=(x:number,y:number,color:string)=>{
+    if(x>=12&&y>=12&&x<w-12&&y<h-12)return;
+    const dx=x-w/2,dy=y-h/2;
+    const k=Math.min((w/2-18)/Math.max(1,Math.abs(dx)),(h/2-18)/Math.max(1,Math.abs(dy)));
+    let px=w/2+k*dx,py=h/2+k*dy;
+    if(py<108&&px>w-156)py=111;
+    if(py<54&&px<195)py=56;
+    c.save();c.translate(px,py);c.rotate(Math.atan2(dy,dx));c.fillStyle=color;c.strokeStyle="#271120";c.lineWidth=2.5;
+    c.beginPath();c.moveTo(9,0);c.lineTo(-7,7);c.lineTo(-4,0);c.lineTo(-7,-7);c.closePath();c.stroke();c.fill();c.restore();
+  };
+  for(const e of g.actors){
+    if(!e.alive||e.kind==="player"||e.kind==="merchant"||e.kind==="chest"||e.kind==="potion")continue;
+    arrow(ox+(e.x+.5)*tile,oy+(e.y+.5)*tile,e.rank.includes("boss")?"#f197ff":"#ff6b59");
+  }
+  for(const r of g.arrivals??[]){
+    if(!r.marked)continue;
+    const x=ox+(r.x+.5)*tile,y=oy+(r.y+.5)*tile;
+    arrow(x,y,"#ffd659");c.strokeStyle="#ffda68";c.lineWidth=3;
+    c.beginPath();c.arc(x,y,tile*(.32+.5*Math.max(0,r.due-time)),0,Math.PI*2);c.stroke();
+    c.fillStyle="#ffdb6e";c.textAlign="center";c.font="bold 20px system-ui";c.fillText("!",x,y+6);
+  }
+  for(const f of g.impacts??[]){
+    const u=Math.min(1,Math.max(0,1-(f.until-time)/.52)),big=f.style==="crit"||f.style==="dodge";
+    const x=ox+(f.x+.5)*tile,y=oy+(f.y+.5)*tile;
+    c.globalAlpha=Math.min(1,(1-u)*2.8);
+    c.fillStyle=f.style==="crit"?"#ffd555":f.style==="hurt"?"#ff7361":f.style==="dodge"?"#8afcff":"#fff6db";
+    if(u<.48)for(let j=0;j<9;j++){
+      const a=j*2.4,r=(.14+u*1.65)*tile;
+      c.fillRect(x+Math.cos(a)*r,y+Math.sin(a)*r,4,3);
+    }
+    const label=f.style==="dodge"?(g.lang==="zh"?"完美闪避":"PERFECT"):f.style==="crit"?f.value+"!":"−"+f.value;
+    c.textAlign="center";c.font="900 "+Math.round((big?24:16)*(1+.2*Math.sin(u*Math.PI)))+"px system-ui";
+    c.strokeStyle="#20132a";c.lineWidth=4;
+    const ty=Math.max(28,y-tile*(.64+.95*u+.28*Math.sin(Math.PI*u)));
+    c.strokeText(label,x,ty);c.fillText(label,x,ty);
+  }
+  c.globalAlpha=1;
+  if(g.slowTime){c.strokeStyle="rgba(108,238,255,"+g.slowTime*1.8+")";c.lineWidth=12;c.strokeRect(0,0,w,h);}
+  const boss=g.actors.find(e=>e.alive&&e.plan);
+  if(boss?.plan){
+    const zh=g.lang==="zh",label=boss.plan.kind==="heal"?(zh?"首领恢复":"Mending"):boss.plan.kind==="ring"?(zh?"冲击波 · 拉开距离":"Shockwave · Retreat"):(zh?"弹幕 · 避开射线":"Barrage · Avoid lines");
+    c.font="bold 14px system-ui";c.textAlign="center";c.fillStyle="#230e1bea";c.fillRect(w/2-99,56,198,28);c.fillStyle="#ffd198";c.fillText(label,w/2,75);
+  }
+  c.restore();
+}
 function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const parent = canvas.parentElement;
   if (!parent) return;
@@ -1273,9 +1321,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   previousPlayerSample = { x: p.x, y: p.y };
   const town=g.zone==="town";
   if(g.room){renderRoom(ctx,g,w,h);return;}
-  const tile = town ? Math.max(18,Math.ceil(w/MAP_W),Math.ceil(h/MAP_H),Math.floor(Math.min(w/19,h/14))) : Math.max(18, Math.min(48, Math.floor(Math.min(w / 14, h / 10))));
-  const ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
-  const oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
+  const tile = town ? Math.max(18,Math.ceil(w/MAP_W),Math.ceil(h/MAP_H),Math.floor(Math.min(w/19,h/14))) : Math.max(18,Math.min(92,Math.floor(Math.min(w/10.8,h/8.1))));
+  const ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
+  const oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
   if(town) drawHarbor(ctx,g,ox,oy,tile);
   else if(!drawRegion(ctx,g,ox,oy,tile,w,h)) {
 
@@ -1365,10 +1413,37 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
   }
   }
-  if (g.zone === "dungeon") {
+  if (g.zone === "dungeon") { 
+    ctx.save();
+    for(const boss of g.actors){
+      if(!boss.alive||!boss.plan)continue;
+      const x=ox+(boss.x+.5)*tile,y=oy+(boss.y+.5)*tile;
+      const plan=boss.plan;
+      ctx.save();ctx.translate(x,y);
+      ctx.globalAlpha=.44+.36*(1-boss.mana/.82);
+      ctx.strokeStyle="#ff8c58";ctx.lineWidth=Math.max(1,tile*.038);
+      if(plan.kind==="burst"){
+        ctx.setLineDash([tile*.13,tile*.12]);
+        for(const angle of plan.angles){
+          ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(angle)*tile*6,Math.sin(angle)*tile*6);ctx.stroke();
+        }
+      }else{
+        ctx.strokeStyle=plan.kind==="heal"?"#74ffad":"#ff7945";
+        ctx.beginPath();ctx.arc(0,0,tile*(plan.kind==="heal"?1:2.6),0,Math.PI*2);ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if(g.dash>0){
+      ctx.strokeStyle="#92ebffc9";ctx.lineWidth=tile*.045;
+      for(let j=-1;j<=1;j++){
+        const x=ox+(p.x+.5-j*g.dashY*.16)*tile,y=oy+(p.y+.5+j*g.dashX*.16)*tile;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-g.dashX*tile*1.12,y-g.dashY*tile*1.12);ctx.stroke();
+      }
+    }
+    ctx.restore();
     for (const h of g.hazards) {
-      const hx = ox + h.x * tile;
-      const hy = oy + h.y * tile;
+      const hx = ox + h.x * tile + tile/2;
+      const hy = oy + h.y * tile + tile/2;
       const hr = h.r * tile;
       ctx.beginPath();
       ctx.arc(hx, hy, hr, 0, Math.PI * 2);
@@ -1507,6 +1582,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.save();
       ctx.translate(actorX,actorY);
       if(a.classId!=="knight" || !paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
+      if(["knight","assassin","berserker"].includes(a.classId)){
+        ctx.rotate(Math.atan2(g.aimY,g.aimX));ctx.globalCompositeOperation="lighter";
+        for(let i=0;i<3;i++){
+          const end=attackProgress*3-1-i*.17;
+          ctx.beginPath();ctx.arc(0,0,tile*(.85+i*.065),end-.95,end);
+          ctx.globalAlpha=(.54-i*.14)*Math.sin(attackProgress*Math.PI);ctx.strokeStyle=CLASS_ACCENT[a.classId]||"#cbebff";ctx.lineWidth=tile*.04;ctx.stroke();
+        }
+      }
       ctx.restore();
     }
   }
@@ -1588,9 +1671,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
-  if (g.iframe > 0) {
+  if (g.iframe > 0 && !town) {
     ctx.strokeStyle = PARCHMENT;
-    ctx.strokeRect(ox + p.x * tile + 2, oy + p.y * tile + 2, tile - 4, tile - 4);
+    ctx.strokeStyle="#96eeff";ctx.beginPath();ctx.arc(ox+(p.x+.5)*tile,oy+(p.y+.5)*tile,tile*.64,0,Math.PI*2);ctx.stroke();
   }
 
   const cell = 4;
@@ -1687,7 +1770,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.fillStyle = PARCHMENT;
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
-  if (g.zone === "dungeon") ctx.fillText(`${Math.floor(g.clock)}s`, 12, 76);
+  if(!town) combatOverlay(ctx,g,w,h,ox,oy,tile);
 
   canvas.dataset.tile = String(tile);
   canvas.dataset.ox = String(ox);
@@ -2021,7 +2104,7 @@ export function RogueGame() {
         )}
         {game?.zone==="dungeon" && (
           <div className="pointer-events-none absolute left-3 top-3 rounded-card border border-line bg-[#120e20e8] px-3 py-2 text-sm font-bold" style={{color:regions[regionIndex(game.wave)][4]}}>
-            {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave}
+            {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave} · {Math.floor(game.clock)}s
           </div>
         )}
         {!started && (
@@ -2612,8 +2695,8 @@ export function RogueGame() {
               ? "房屋床边可以回血。商人在东屋。南边楼梯进入地牢。"
               : "The west hearth heals. The merchant is in the east house. South stairs enter the dungeon."
             : lang === "zh"
-              ? `已坚持 ${Math.floor(game?.clock ?? 0)} 秒。走位绕圈，击败首领后站上楼梯。`
-              : `Endured ${Math.floor(game?.clock ?? 0)}s. Circle the foes, then stand on the stairs after the boss falls.`}
+              ? `已坚持 ${Math.floor(game?.clock ?? 0)} 秒。红色箭头提示敌人，金色标记预告增援。每五波可撤离。`
+              : `Endured ${Math.floor(game?.clock ?? 0)}s. Red arrows track foes. Gold marks reinforcements. Extract every five waves.`}
         </p>
       </aside>
     </div>

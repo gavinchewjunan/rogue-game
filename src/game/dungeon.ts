@@ -19,6 +19,7 @@ export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
 export type Actor = {
+  plan?:{kind:"heal"|"burst"|"ring";angles:number[]};
   attackUntil?:number; striding?:boolean;
   id: number;
   kind: Kind;
@@ -79,7 +80,11 @@ export type Game = {
   messages: string[];
   turn: number;
   over: boolean;
-  shake: number;
+  shake: number; 
+  arrivals?:{kind:FoeKind;angle:number;due:number;x:number;y:number;marked:boolean}[];
+  impacts?:{x:number;y:number;until:number;value:number;style:"crit"|"hit"|"hurt"|"dodge"}[];
+  slowTime?:number; stopTime?:number; hurtUntil?:number;
+  pursuit?:number; motionX?:number; motionY?:number;
   score: number;
   best: number;
   nextId: number;
@@ -741,12 +746,59 @@ function ovalRim(angle: number) {
   };
 }
 
-function approachSpot(dir: number, slot: number, count: number) {
-  const base = APPROACH[((dir % 8) + 8) % 8]!.angle;
-  const spread = 0.48;
-  const offset = count <= 1 ? 0 : (slot - (count - 1) / 2) * (spread / Math.max(1, count - 1));
-  return ovalRim(base + offset);
+// Score reachable positions around the current player, including near the rim.
+function surround(g:Game,angle:number,radius:number,occupied:{x:number;y:number}[]){
+  const p=player(g);
+  let best={x:16.5,y:10.5},score=-Infinity;
+  for(let k=0;k<32;k++){
+    const offset=(k%2?1:-1)*Math.ceil(k/2)*Math.PI/16;
+    const a=angle+offset;
+    for(const r of [radius,radius-1,radius+1]){
+      const x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;
+      if([-.32,.32].some(dx=>[-.32,.32].some(dy=>solid(g,x+dx,y+dy))))continue;
+      let gap=5;
+      for(const q of occupied)gap=Math.min(gap,Math.hypot(q.x-x,q.y-y));
+      const weight=gap-Math.abs(offset)*1.12-Math.abs(r-radius)*.45;
+      if(weight>score){score=weight;best={x,y};}
+      if(weight>=5)return best;
+    }
+  }
+  return best;
 }
+function reinforcements(g:Game){
+  if(!g.arrivals?.length)return;
+  const p=player(g),occupied=foes(g).map(e=>({x:e.x,y:e.y}));
+  for(const r of g.arrivals)if(r.marked)occupied.push(r);
+  const pending:NonNullable<Game["arrivals"]>=[];
+  for(const old of g.arrivals){
+    const r={...old};
+    if(!r.marked&&g.clock>=r.due-.85){
+      const moving=Math.hypot(g.motionX??0,g.motionY??0)>.45;
+      const heading=moving?Math.atan2(g.motionY!,g.motionX!):r.angle;
+      const angle=moving?heading+.2*Math.sin(r.due*4):heading;
+      Object.assign(r,surround(g,angle,5.9,occupied));r.marked=true;occupied.push(r);
+    }
+    if(g.clock<r.due){pending.push(r);continue;}
+    if(Math.hypot(r.x-p.x,r.y-p.y)<2.1){
+      Object.assign(r,surround(g,r.angle,5,occupied));r.due=g.clock+.65;pending.push(r);continue;
+    }
+    const e=makeFoe(g.nextId++,r.kind,"normal",g.wave,r.x,r.y);
+    e.xp=.38;g.actors.push(e);
+  }
+  g.arrivals=pending;
+}
+function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge"){
+  if(g.zone!=="dungeon")return;
+  g.impacts=[...(g.impacts??[]).slice(-17),{x:a.x,y:a.y,until:g.clock+.52,value,style}];
+  if(style==="dodge")g.slowTime=.34;
+  else g.stopTime=Math.max(g.stopTime??0,style==="crit"? .061:.022);
+}
+
+
+
+
+
+
 
 export const regions = [
   ["遗忘森林","Lost Grove","腐化树王","Briar King","#b6e67e","spider","brute","翠枝","Briar"],
@@ -760,10 +812,11 @@ export const regions = [
 export function regionIndex(w:number){return Math.floor((Math.max(w,1)-1)/5)%regions.length;}
 function spawnWave(g: Game) {
   const w = Math.max(1, g.wave);
-  const dir = (w - 1) % 8;
+  const angle=APPROACH[Math.floor(Math.random()*8)]!.angle+Math.random()*.6;
+  g.arrivals=[];g.pursuit=0;
   const index=regionIndex(w), area=regions[index];
   if(w%5===0){
-    const spot=approachSpot(dir,0,1);
+    const spot=surround(g,angle,6.1,[]);
     const b=makeFoe(g.nextId++,area[6],w%15===0?"elite-boss":"boss",w,spot.x,spot.y);
     if(w%15===0)addEliteAffix(b,w);
     b.name="guardian-"+index;
@@ -772,39 +825,54 @@ function spawnWave(g: Game) {
     L(g,"Guardian · "+area[3],"区域首领 · "+area[2]);
     return;
   }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  const count = 3 + Math.floor(w / 2);
-  for (let i = 0; i < count; i++) {
-    const spot = approachSpot(dir, i, count);
-    g.actors.push(makeFoe(g.nextId++, i%4===0?area[5]:rollFoe(w), "normal", w, spot.x, spot.y));
+  const count=Math.min(24,4+Math.floor(w/2));
+  const first=Math.min(count-1,w<4?3:4);
+  const occupied:{x:number;y:number}[]=[];
+  for(let i=0;i<count;i++){
+    const kind=i===1?(index%2?"wraith":"cultist"):i%4===0?area[5]:rollFoe(w);
+    if(i<first){
+      const spot=surround(g,angle+i*Math.PI*2/first+(Math.random()-.5)*.32,5.3+Math.random()*1.1,occupied);
+      occupied.push(spot);
+      const e=makeFoe(g.nextId++,kind,"normal",w,spot.x,spot.y);
+      e.xp=.68;g.actors.push(e);
+    }else{
+      const j=i-first;
+      g.arrivals.push({kind,angle:angle+2.4*(j+1),due:g.clock+1.85+j*Math.max(.38,1.12-w*.035),x:0,y:0,marked:false});
+    }
   }
-  const side = APPROACH[dir]!;
-  L(g, `Wave ${w} from the ${side.en}.`, `第 ${w} 波，从${side.zh}边来。`);
+  L(g,"Wave "+w+" · Encirclement. Watch the amber markers.","第 "+w+" 波 · 多路包夹，留意金色增援标记。");
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 }
 
 function spawnHazard(g: Game) {
@@ -837,8 +905,10 @@ function spawnHazard(g: Game) {
 }
 
 function hurtByHazard(g: Game, p: Actor, dmg: number) {
-  if (!p.alive || g.iframe > 0) return;
+  if (!p.alive || g.iframe > 0 || (g.hurtUntil??0)>g.clock) return;
+  g.hurtUntil=g.clock+.32;
   p.hp -= dmg;
+  impact(g,p,dmg,"hurt");
   g.shake = 1;
   if (p.hp <= 0) {
     p.hp = 0;
@@ -1207,8 +1277,19 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     tickStatus(target, "ward");
     L(g, "Ward softens the hit.", "守护减弱了这一击。");
   }
-  target.hp -= dmg;
-  if (attacker.kind === "player" || target.kind === "player") g.shake = 1;
+  const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<.14;
+  if(crit)dmg=Math.ceil(dmg*1.6);
+  target.hp-=dmg;
+  if(dmg>0){
+    impact(g,target,dmg,target.kind==="player"?"hurt":crit?"crit":"hit");
+    if(target.kind==="player")g.hurtUntil=g.clock+.32;
+    else if(attacker.kind==="player"&&g.zone==="dungeon"&&target.hp>0){
+      const dx=target.x-attacker.x,dy=target.y-attacker.y;
+      const push=(crit? .38:.13)*(target.rank.includes("boss")? .22:1)/(Math.hypot(dx,dy)||1);
+      slide(g,target,dx*push,dy*push);
+    }
+  }
+  g.shake=Math.max(g.shake,target.kind==="player"? .85:crit? .64:.12);
   if (target.hp <= 0) {
     target.hp = 0;
     target.alive = false;
@@ -2024,7 +2105,8 @@ function foeSpeed(e: Actor, g: Game) {
   const slow = hasStatus(e, "slow") ? 0.55 : 1;
   const affixSpeed = e.affix === "swift" ? 1.28 : 1;
   const calm = g.favor === "calm" && g.clock < 12 ? 0.62 : 1;
-  return base * slow * calm * affixSpeed;
+  const hunter=e.id%3===1&&e.rank==="normal"?1.19:1;
+  return base*slow*calm*affixSpeed*hunter*(1.07+Math.min(.16,g.wave*.009));
 }
 
 function decayStatuses(g: Game, dt: number) {
@@ -2216,9 +2298,14 @@ export function villageDeal(g:Game):Game{
 export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (g.over && g.zone === "dungeon") return failHome(g);
   if (g.over) return g;
-  const stepDt = Math.min(0.05, Math.max(0, dt));
+  const realDt=Math.min(.05,Math.max(0,dt));
+  const stepDt=realDt*((g.stopTime??0)>0? .08:(g.slowTime??0)>0? .42:1);
   if (stepDt === 0) return g;
-  const next = clone(g);
+  const next = clone(g); 
+  next.stopTime=Math.max(0,(g.stopTime??0)-realDt);
+  next.slowTime=Math.max(0,(g.slowTime??0)-realDt);
+  next.shake=Math.max(0,g.shake-realDt*6);
+  next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
   next.fatfishMode ??= "melee";
   if (stick.toggleMode && p.classId === "fatfish") {
@@ -2275,8 +2362,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.dash = 0.18;
     next.iframe = 0.26;
     next.dodgeCd = 0.72;
-    next.dashX = next.aimX || 1;
-    next.dashY = next.aimY || 0;
+    const mag=Math.hypot(next.aimX,next.aimY);
+    next.dashX=mag?next.aimX/mag:1;
+    next.dashY=mag?next.aimY/mag:0;
   }
   const moving = next.dash > 0 || len > 0.12;
   if (moving) {
@@ -2332,7 +2420,24 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     return next;
   }
 
-  const bodies = foes(next);
+  const blend=1-Math.exp(-stepDt*7);
+  next.motionX=(g.motionX??0)*(1-blend)+blend*(p.x-player(g).x)/stepDt;
+  next.motionY=(g.motionY??0)*(1-blend)+blend*(p.y-player(g).y)/stepDt;
+  // Telegraph a cut-off on a sustained run. A turn or a dash escapes it.
+  if(!next.rest && !next.shopOpen && next.wave%5!==0){
+    const speed=Math.hypot(next.motionX,next.motionY);
+    next.pursuit=Math.max(0,(next.pursuit??0)+stepDt*(speed>2.35?1:-2));
+    if(next.pursuit>Math.max(2.75,3.85-next.wave*.06) && next.hazards.length<3){
+      const lead=2.55/speed;
+      const x=p.x+next.motionX*lead,y=p.y+next.motionY*lead;
+      if(!solid(next,x,y)){
+        next.hazards.push({x,y,r:1.25,kind:"vent",arm:.78,life:1.25,tick:0});
+        next.pursuit=0;
+      }
+    }
+  }
+  reinforcements(next);
+  const bodies=foes(next);
   syncShop(next, stick.interact);
   if (next.shopOpen) return next;
   for (const e of bodies) {
@@ -2340,11 +2445,13 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const dx = p.x - e.x;
     const dy = p.y - e.y;
     const dist = Math.hypot(dx, dy) || 0.001;
-    const ranged = e.kind === "cultist" || e.kind === "wraith";
+    if(e.plan){e.striding=false;continue;}
+    const ranged = (e.kind==="cultist"||e.kind==="wraith")&&!e.rank.includes("boss");
     e.xp = Math.max(0, e.xp - stepDt);
     e.striding=(!ranged&&dist>.58)||(ranged&&(dist<2.2||dist>7));
     if (ranged && dist > 2.2 && dist < 7 && e.xp <= 0) {
-      const aim = Math.atan2(dy, dx);
+      const lead=Math.min(.78,dist*.16);
+      const aim=Math.atan2(dy+(next.motionY??0)*lead,dx+(next.motionX??0)*lead);
       const speed = e.kind === "wraith" ? 5.1 : 4.3;
       next.shots.push({ x: e.x, y: e.y, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, life: 2.2, dmg: e.kind === "wraith" ? 5 : 4 });
       e.xp = e.kind === "wraith" ? 1.45 : 1.9;
@@ -2355,15 +2462,26 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     if (ranged && dist < 2.2) {
       slide(next, e, (-dx / dist) * foeSpeed(e, next) * stepDt * 0.75, (-dy / dist) * foeSpeed(e, next) * stepDt * 0.75);
     } else if ((!ranged && dist > 0.58) || (ranged && dist > 7)) {
-      slide(next, e, (dx / dist) * foeSpeed(e, next) * stepDt, (dy / dist) * foeSpeed(e, next) * stepDt);
+      const lead=Math.min(1,Math.max(0,(dist-1.2)/3));
+      const side=(e.id%3)-1;
+      const predict=side===0?0:lead*.82;
+      const tx=dx+next.motionX*predict-side*dy/dist*lead*1.12;
+      const ty=dy+next.motionY*predict+side*dx/dist*lead*1.12;
+      const norm=Math.hypot(tx,ty)||1;
+      const speed=foeSpeed(e,next)*stepDt;
+      const beforeX=e.x,beforeY=e.y;
+      slide(next,e,tx/norm*speed,ty/norm*speed);
+      if(Math.hypot(e.x-beforeX,e.y-beforeY)<speed*.22)slide(next,e,dx/dist*speed,dy/dist*speed);
     }
     if (Math.hypot(p.x - e.x, p.y - e.y) < 0.72 && e.xp <= 0 && p.alive) {
+      if(next.iframe<=0 && (next.hurtUntil??0)>next.clock)continue;
       if (next.iframe > 0) {
         // A dodge that passes through an enemy's attack window earns a brief counter opportunity.
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
         e.attackUntil=next.clock+.24;
         applyStatus(e, "stun", 0.45);
         strike(next, p, e, 2);
+        impact(next,p,0,"dodge");
         L(next, "Perfect dodge! Counterattack.", "完美闪避！反击成功。");
       } else {
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
@@ -2423,42 +2541,30 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (!next.rest) {
     for (const b of bodies) {
       if (!b.alive || (b.rank !== "boss" && b.rank !== "elite-boss")) continue;
-      b.mana -= stepDt;
-      if (b.mana > 0) continue;
-      const elite = b.rank === "elite-boss";
-      b.mana = elite ? 3.2 : 4.5;
-      b.attackUntil=next.clock+.4;
-      const dist = Math.hypot(p.x - b.x, p.y - b.y);
-      if (b.hp <= b.maxHp * 0.45 && !b.name.includes("[final]")) {
-        b.name += " [final]";
-        next.shake = Math.max(next.shake, 0.9);
-        L(next, "The guardian sheds its shell. Final phase!", "守护者破壳而出，最终阶段开始！");
+      const elite=b.rank==="elite-boss",final=b.hp<=b.maxHp*.45;
+      if(final&&!b.name.includes("[final]")){
+        b.name+=" [final]";next.shake=.8;
+        L(next,"The guardian breaks its seal!","守护者破封，进入第二阶段！");
       }
-      if (b.hp < b.maxHp * 0.5 && Math.random() < (elite ? 0.52 : 0.42)) {
-        const heal = Math.round(b.maxHp * (elite ? 0.18 : 0.12));
-        b.hp = Math.min(b.maxHp, b.hp + heal);
-        L(next, "The curtain mends itself.", "首领回了一大截血。");
-      } else if (dist < 2.6) {
-        // Telegraph the boss's close-range shock ring before it detonates.
-        next.hazards.push({ x: b.x, y: b.y, r: 2.6, kind: "vent", life: 1.05, arm: 0.78, tick: 0.65 });
-        L(next, "The guardian gathers power — escape the warning ring!", "守护者正在蓄力——离开预警范围！");
-      } else {
-        const n = elite ? 12 : 8;
-        L(next, "A barrage fills the oval.", "弹幕铺满了场地。");
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * Math.PI * 2 + (elite ? next.clock : 0);
-          const speed = elite ? 5.4 : 4.3;
-          next.shots.push({ x: b.x, y: b.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, life: 2.6, dmg: elite ? 6 : 4 });
-        }
-        if (elite || b.hp <= b.maxHp * 0.45) {
-          const aim = Math.atan2(p.y - b.y, p.x - b.x);
-          const spread = b.hp <= b.maxHp * 0.45 ? 0.14 : 0.18;
-          for (let i = -3; i <= 3; i++) {
-            const a = aim + i * spread;
-            next.shots.push({ x: b.x, y: b.y, vx: Math.cos(a) * (elite ? 6.4 : 5.6), vy: Math.sin(a) * (elite ? 6.4 : 5.6), life: 2.2, dmg: elite ? 5 : 4 });
-          }
-          if (b.hp <= b.maxHp * 0.45) L(next, "The guardian enters its final phase!", "守护者进入最终阶段！");
-        }
+      b.mana-=stepDt;
+      if(!b.plan&&b.mana<=.82){
+        const dist=Math.hypot(p.x-b.x,p.y-b.y);
+        const kind=b.hp<b.maxHp*.5&&Math.random()<.16?"heal":dist<2.6?"ring":"burst";
+        const n=elite?12:8,turn=Math.atan2(p.y-b.y,p.x-b.x);
+        const angles=Array.from({length:n},(_,i)=>turn+i*2*Math.PI/n);
+        if(elite||final)for(const j of [-3,-2,-1,1,2,3])angles.push(turn+j*(final? .14:.18));
+        b.plan={kind,angles};
+      }
+      if(!b.plan||b.mana>0)continue;
+      const plan=b.plan;b.plan=undefined;
+      b.mana=(elite?3.2:4.1)*(final? .79:1);
+      b.attackUntil=next.clock+.4;
+      if(plan.kind==="heal")b.hp=Math.min(b.maxHp,b.hp+Math.round(b.maxHp*.1));
+      else if(plan.kind==="ring"){
+        next.hazards.push({x:b.x,y:b.y,r:2.6,kind:"vent",life:.59,arm:.26,tick:.2});
+      }else{
+        const speed=(elite?5.4:4.3)*(final?1.15:1);
+        for(const a of plan.angles)next.shots.push({x:b.x,y:b.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,life:2.6,dmg:elite?6:4});
       }
     }
     const kept: Shot[] = [];
@@ -2471,7 +2577,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       const ty = Math.floor(s.y);
       if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || next.tiles[idx(tx, ty)] === 0) continue;
       if (p.alive && Math.hypot(s.x - p.x, s.y - p.y) < 0.38) {
-        if (next.iframe <= 0) {
+        if(next.iframe>0){if(!next.slowTime)impact(next,p,0,"dodge");}
+        else if((next.hurtUntil??0)<=next.clock){
+          impact(next,p,s.dmg,"hurt");next.hurtUntil=next.clock+.32;
           p.hp -= s.dmg;
           next.shake = 1;
           if (p.hp <= 0) {
@@ -2540,7 +2648,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
           still.push(h);
           continue;
         }
-        if (dist < h.r) hurtByHazard(next, p, 6);
+        if(dist<h.r&&next.iframe>0&&!next.slowTime)impact(next,p,0,"dodge");
+        if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:6);
         L(next, "The crack bursts.", "裂隙爆开。");
         continue;
       }
@@ -2569,7 +2678,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   const chest = next.actors.find((a) => a.alive && a.kind === "chest" && Math.hypot(a.x - p.x, a.y - p.y) < 0.55);
   if (chest) stashChest(next, chest);
 
-  if (!next.rest && p.alive && foes(next).length === 0 && next.wave > 0) {
+  if (!next.rest && !next.arrivals?.length && p.alive && foes(next).length === 0 && next.wave > 0) {
     if (next.wave % 5 === 0) {
       next.rest = true;
       next.shots = [];

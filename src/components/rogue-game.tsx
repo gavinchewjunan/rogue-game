@@ -20,7 +20,7 @@ import {
   changeClass,
   closeShop,
   loadChest,
-  itemLabel,
+  itemLabel, forge, forgeCost, compareGear, weaponTraits, originOf, exchangeCache,
   loadLang,
   dropPocket,
   setQuick,
@@ -1678,6 +1678,40 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const actorX = ox + a.x * tile + (town?0:tile/2);
     const actorY = oy + a.y * tile + tile*(town?-.4:.5) + bob;
+    if(a.kind==="chest"&&a.name==="guardian chest"){
+      ctx.save();ctx.translate(actorX,actorY);
+      const color=regions[regionIndex(a.xp)][4];
+      const beam=ctx.createLinearGradient(0,0,0,-tile*2.4);
+      beam.addColorStop(0,color);beam.addColorStop(1,color+"00");
+      ctx.fillStyle=beam;ctx.globalAlpha=.36;ctx.fillRect(-tile*.25,-tile*2.4,tile*.5,tile*2.4);
+      ctx.globalAlpha=.94;ctx.fillRect(-tile*.038,-tile*2.4,tile*.076,tile*2.4);
+      ctx.strokeStyle=color;ctx.shadowColor=color;ctx.shadowBlur=tile*.15;ctx.lineWidth=2;
+      ctx.beginPath();ctx.ellipse(0,tile*.17,tile*.54,tile*.2,0,0,Math.PI*2);ctx.stroke();
+      for(let j=0;j<6;j++){
+        const t=(g.clock*.65+j/6)%1;
+        ctx.fillStyle="#fff7cf";ctx.globalAlpha=1-t;
+        ctx.fillRect(Math.sin(j*13+t*4)*tile*.32,-tile*(.3+t*1.65),tile*.045,tile*.045);
+      }
+      ctx.restore();
+    }
+    if(a.kind==="player"&&((a.weapon.level??0)>0||originOf(a.weapon)>=0||a.weapon.rarity==="legend")){
+      const idx=originOf(a.weapon),color=idx>=0?regions[idx]![4]:a.weapon.rarity==="legend"?"#ffbe51":"#87dfff";
+      ctx.save();ctx.translate(actorX,actorY+tile*.25);
+      ctx.strokeStyle=color;ctx.shadowColor=color;ctx.shadowBlur=tile*.14;
+      ctx.lineWidth=Math.max(1,tile*.026);ctx.scale(1,.36);
+      for(let j=0;j<3;j++){
+        const theta=g.clock*1.8+j*Math.PI*2/3;
+        ctx.beginPath();ctx.arc(0,0,tile*.56,theta,theta+1.3);ctx.stroke();
+      }
+      ctx.restore();
+      ctx.save();ctx.translate(actorX,actorY);
+      for(let j=0;j<(a.weapon.level??0)+1;j++){
+        const t=(g.clock*.72+j*.37)%1;
+        ctx.globalAlpha=1-t;ctx.fillStyle=color;
+        ctx.fillRect(Math.cos(j*4+g.clock)*tile*.6,-t*tile,tile*.045,tile*.07);
+      }
+      ctx.restore();
+    }
     if(town){
       ctx.fillStyle="#39233755";ctx.beginPath();
       ctx.ellipse(actorX,oy+a.y*tile,tile*.35,tile*.095,0,0,Math.PI*2);ctx.fill();
@@ -2041,6 +2075,25 @@ function VillagePanel({g,deal,close}:{g:Game;deal:()=>void;close:()=>void}){
     <button className="rounded-card border border-line px-4 py-2" onClick={close}>{zh?"告别":"Leave"} (E)</button></div>
   </div>
 }
+function WeaponBadge({weapon:w}:{weapon:Game["actors"][number]["weapon"]}){
+  const color={common:"#cec7b5",uncommon:"#8bdfa3",rare:"#72c7ff",epic:"#c797ff",legend:"#ffcb66"}[w.rarity];
+  const origin=originOf(w);
+  const jewel=origin<0?color:regions[origin]![4];
+  const shapes={
+    knight:"M7 25 23 9 27 5 26 12 11 27 M6 18 15 27",
+    archer:"M5 6 Q29 3 26 27 Z M5 26 25 6 M19 6H25V12",
+    wizard:"M6 27 19 14 M16 6 23 3 28 9 23 15 17 12 Z M12 8 Q12 21 25 19",
+    assassin:"M5 5 12 8 24 25 M27 5 20 8 8 25 M6 18 13 25 M19 25 26 18",
+    cleric:"M16 3V29 M8 11H24 M16 4 23 11 16 18 9 11 Z",
+    berserker:"M8 28 22 5 M10 6 Q20 13 28 12 L26 21 Q20 14 8 15 Z",
+    fatfish:"M3 12 Q16 6 29 12 Q16 19 3 12 L7 23 Q16 27 25 23 L29 12 M11 18 13 21"
+  };
+  return <svg width="36" height="36" viewBox="0 0 32 32" className="shrink-0" aria-hidden="true">
+    <rect x="1" y="1" width="30" height="30" rx="6" fill="#171322" stroke={color}/>
+    <path d={shapes[w.classId]} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+    <path d="M16 12 19 16 16 20 13 16Z" fill={jewel} stroke="#fff" strokeWidth=".6"/>
+  </svg>;
+}
 export function RogueGame() {
   const [game, setGame] = useState<Game | null>(null);
   const [started, setStarted] = useState(false);
@@ -2261,6 +2314,8 @@ export function RogueGame() {
   };
 
   const p = game?.actors.find((a) => a.id === game.playerId);
+  const selected=bag==null?null:game?.pocket[bag];
+  const waiting=game?.actors.filter(a=>a.alive&&a.kind==="chest"&&a.name==="guardian chest").length??0;
   const foe = game?.battleId != null ? game.actors.find((a) => a.id === game.battleId && a.alive) : undefined;
   const onStairs = game && p ? game.tiles[tileIndex(p.x, p.y)] === 2 : false;
 
@@ -2437,6 +2492,10 @@ export function RogueGame() {
               <p className="mt-2 text-sm text-muted">
                 {lang === "zh" ? "宝箱先收着，回家在炉火边再开。可以继续，也可以带着整备离开。" : "Chests stay sealed until the hearth. Continue, or leave with your gear."}
               </p>
+              {waiting>0&&<div className="mt-2 text-sm text-amber-200">
+                {game.pocket.filter(i=>!i).length>=waiting?(lang==="zh"?"离开时自动收取首领秘匣":"Boss caches will be collected on departure"):(lang==="zh"?"空间不足，回城会留下未收取的秘匣":"Free space before leaving or uncollected caches stay behind.")}
+                {!game.pocket.includes(null)&&game.pocket.some(i=>i?.kind==="sealed"&&!i.relic)&&<button type="button" className="mt-1 w-full rounded border border-amber-400/50 p-2" onClick={()=>apply(exchangeCache)}>{lang==="zh"?"取秘匣 · 将首个普通宝箱放回地面":"Swap first regular chest for cache"}</button>}
+              </div>}
               <button type="button" className="btn-ember mt-4 h-12 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(nextWave)}>
                 {lang==="zh"?"前往":"Continue · "}{regions[regionIndex(game.wave+1)][lang==="zh"?0:1]}
               </button>
@@ -2574,6 +2633,15 @@ export function RogueGame() {
                   <div className="mt-3 space-y-2">
                     <p className="text-xs text-muted">{lang === "zh" ? `站在炉边会回血。家园等级 ${home.homeLevel}/3 · 宠物羁绊 ${home.petBond}/10。` : `The hearth restores health. Home level ${home.homeLevel}/3 · pet bond ${home.petBond}/10.`}</p>
                     <p className="text-[11px] text-muted">{lang === "zh" ? `冒险记录：击败 ${home.totalKills} · 首领 ${home.bossKills} · 最深波次 ${home.bestWave}` : `Records: ${home.totalKills} foes · ${home.bossKills} bosses · best wave ${home.bestWave}`}</p>
+                    {p&&<div className="rounded-xl border border-amber-400/30 bg-[#201925] p-3 text-sm">
+                      <div className="flex justify-between text-amber-200"><strong>{lang==="zh"?"炉火锻造":"Hearth forge"}</strong><span>{game.gold} G</span></div>
+                      <div className="mt-2 flex items-center gap-2"><WeaponBadge weapon={p.weapon}/>{weaponLabel(p.weapon,lang)}</div>
+                      <p className="my-2 text-xs text-teal-200">{weaponTraits(p.weapon,lang)|| (lang==="zh"?"首次强化随机获得一个词条":"First upgrade adds a random trait")}</p>
+                      <button type="button" className="w-full rounded-lg bg-amber-300 p-2 font-bold text-stone-950 disabled:opacity-50" disabled={!forgeCost(p.weapon)||game.gold<forgeCost(p.weapon)} onClick={()=>apply(forge)}>
+                        {forgeCost(p.weapon)?(lang==="zh"?"强化 · 攻击 +1":"Forge · ATK +1")+" · "+forgeCost(p.weapon)+" G":(lang==="zh"?"已满级 +5":"Max level +5")}
+                      </button>
+                      {game.pocket.map((it,i)=>it?.kind==="sealed"&&it.relic?<button className="mt-2 w-full rounded border border-amber-400/40 p-2 text-amber-200" type="button" key={i} onClick={()=>{setBag(i);apply(g=>usePocket(g,i))}}>{lang==="zh"?"开启 ":"Open "}{itemLabel(it,lang)}</button>:null)}
+                    </div>}
                     <button type="button" disabled={home.homeLevel >= 3 || game.gold < homeUpgradeCost(home.homeLevel)} className="h-11 w-full rounded-card bg-ember text-sm font-medium text-bg disabled:opacity-40" onClick={() => apply((g) => upgradeHearth(g))}>
                       {home.homeLevel >= 3 ? (lang === "zh" ? "炉火已满级" : "Hearth fully restored") : `${lang === "zh" ? "升级家园" : "Restore hearth"} · ${homeUpgradeCost(home.homeLevel)}g`}
                     </button>
@@ -2748,7 +2816,8 @@ export function RogueGame() {
               </div>
               {gearOpen && (
                 <div className="mt-1 grid gap-1">
-                  <p className="text-[10px] text-muted">{lang === "zh" ? `武器 ${weaponLabel(p.weapon, lang)}` : `Weapon ${weaponLabel(p.weapon, lang)}`}</p>
+                  <div className="flex items-center gap-2"><WeaponBadge weapon={p.weapon}/><p className="text-xs text-muted">{lang === "zh" ? `武器 ${weaponLabel(p.weapon, lang)}` : `Weapon ${weaponLabel(p.weapon, lang)}`}</p></div>
+                  <p className="text-xs text-teal-200">{weaponTraits(p.weapon,lang)}</p>
                   <button type="button" className="h-10 rounded-card bg-surface-2 px-2 text-left text-xs" onClick={() => apply((g) => unequip(g, "armor"))}>
                     {lang === "zh" ? "护具" : "Armor"} {p.armor ? (lang === "zh" ? p.armor.nameZh : p.armor.nameEn) : lang === "zh" ? "空" : "empty"}
                   </button>
@@ -2766,12 +2835,18 @@ export function RogueGame() {
                     key={it?.id ?? `empty-${index}`}
                     type="button"
                     onClick={() => setBag(bag === index ? null : index)}
-                    className={`slot h-12 rounded-card px-1 text-left text-[10px] leading-tight ${bag === index ? "is-on bg-ember text-bg" : "bg-surface-2 text-fg"}`}
+                    className={`slot min-h-12 break-words rounded-card px-1 py-1 text-left text-[10px] leading-tight ${bag === index ? "is-on bg-ember text-bg" : "bg-surface-2 text-fg"}`}
                   >
+                    {it?.kind==="weapon"&&<span className="mb-1 flex justify-center"><WeaponBadge weapon={it.weapon}/></span>}
                     {it ? itemLabel(it, lang) : ""}
                   </button>
                 ))}
               </div>
+              {selected&&compareGear(p,selected,lang)&&<div className="mt-2 rounded-lg border border-teal-300/30 p-2 text-xs">
+                <div className="flex items-center gap-2">{selected.kind==="weapon"&&<WeaponBadge weapon={selected.weapon}/>}<span>{lang==="zh"?"换装后变化":"On equip"} · {itemLabel(selected,lang)}</span></div>
+                <p className="mt-1 text-teal-200">{compareGear(p,selected,lang)}</p>
+                {selected.kind==="weapon"&&<p className="mt-1 text-muted">{lang==="zh"?"当前 ":"Now "}{weaponLabel(p.weapon,lang)} · {weaponTraits(p.weapon,lang)}</p>}
+              </div>}
               {bag != null && game?.pocket[bag] && (
                 <div className="mt-2 grid grid-cols-2 gap-1">
                   <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => usePocket(g, bag))}>

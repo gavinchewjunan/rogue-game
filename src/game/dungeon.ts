@@ -58,10 +58,10 @@ export type Item =
   | { id: string; kind: "fish"; nameZh: string; nameEn: string; heal: number; price: number }
   | { id: string; kind: "sealed"; tier: number };
 
-export type Shot = { x: number; y: number; vx: number; vy: number; life: number; dmg: number };
+export type Shot = { sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
 export type BasinShot = { x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
 export type BasinImpact = { x: number; y: number; life: number; maxLife: number };
-export type Hazard = { x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
+export type Hazard = { sigil?:number; delay?:number; x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
 
 export const POCKET_MAX = 8;
 export const CHEST_MAX = 16;
@@ -86,6 +86,9 @@ export function chooseBlessing(g:Game,id:number){
 }
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
+  castFx?:{time:number;x:number;y:number;heal:boolean};
+  swing?:{time:number;duration:number;dx:number;dy:number;throwing:boolean};
+  eruptions?:{x:number;y:number;r:number;sigil:number;until:number}[];
   arena?:number; draft?:number[]; runes?:number[];
   chain?:number; chainUntil?:number;
   floor: number;
@@ -1936,11 +1939,13 @@ function useSkillOn(g: Game, skill: SkillId, only: Actor | null) {
     const angle = Math.atan2(target.y - p.y, target.x - p.x);
     g.basinShots ??= [];
     g.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 10.5, vy: Math.sin(angle) * 10.5, age: 0, phase: "outbound", bonus: 4, splash: 1.25, stun: 0.85 });
+    g.castFx={time:g.clock,x:target.x,y:target.y,heal:false};
     g.aimX = target.x - p.x; g.aimY = target.y - p.y;
     L(g, "Basin Meteor! The iron basin is launched with a shockwave.", "铁盆流星！大铁盆高速飞出，命中后引发震荡冲击波。");
     return;
   }
   if (skill === "mend") {
+    g.castFx={time:g.clock,x:p.x,y:p.y,heal:true};
     p.hp = Math.min(p.maxHp, p.hp + 10);
     applyStatus(p, "ward", 1);
     L(g, "Mend restores 10 and raises a ward.", "治愈回复 10 点生命，并升起守护。");
@@ -1953,6 +1958,7 @@ function useSkillOn(g: Game, skill: SkillId, only: Actor | null) {
     L(g, "No one to mark.", "没有目标。");
     return;
   }
+  g.castFx={time:g.clock,x:targets[0]!.x,y:targets[0]!.y,heal:false};
   for (const e of targets) {
     const bonus = skill === "rage" || skill === "shadowstep" ? 4 : skill === "bolt" || skill === "smite" ? 2 : skill === "volley" ? 2 : 1;
     const ignore = skill === "bolt" ? 2 : 0;
@@ -2184,6 +2190,7 @@ function castNow(g: Game, skill: SkillId) {
   const p = player(g);
   if (!p.alive || !p.skills.includes(skill) || !spendPool(g, skill)) return;
   if (skill === "mend") {
+    g.castFx={time:g.clock,x:p.x,y:p.y,heal:true};
     p.hp = Math.min(p.maxHp, p.hp + 10);
     applyStatus(p, "ward", 4);
     L(g, "Mend restores 10 and raises a ward.", "治愈回复 10 点生命，并升起守护。");
@@ -2193,6 +2200,7 @@ function castNow(g: Game, skill: SkillId) {
     const target = foes(g).map((e) => ({ e, d: Math.hypot(e.x-p.x,e.y-p.y) }))
       .filter((o) => o.d <= 6.2).sort((a,b) => a.d-b.d)[0]?.e;
     if (!target) { L(g, "No target for the Basin Toss.", "铁盆投掷范围内没有目标。"); return; }
+    g.castFx={time:g.clock,x:target.x,y:target.y,heal:false};
     strike(g,p,target,3,0);
     if (target.alive) { inflict(target,"slow"); applyStatus(target,"stun",0.45); }
     L(g, "Basin Toss! The iron basin crashes down from afar.", "铁盆飞掷！大铁盆从远处轰然砸落。");
@@ -2208,6 +2216,7 @@ function castNow(g: Game, skill: SkillId) {
     L(g, "No one in reach.", "范围内没有敌人。");
     return;
   }
+  g.castFx={time:g.clock,x:near[0]!.e.x,y:near[0]!.e.y,heal:false};
   const targets = skill === "cleave" || skill === "rage" ? near.map((o) => o.e) : [near[0]!.e];
   for (const e of targets) {
     if (skill === "shadowstep") {
@@ -2355,6 +2364,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.stopTime=Math.max(0,(g.stopTime??0)-realDt);
   next.slowTime=Math.max(0,(g.slowTime??0)-realDt);
   next.shake=Math.max(0,g.shake-realDt*6);
+  next.eruptions=g.eruptions?.filter(f=>f.until>g.clock);
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
   next.fatfishMode ??= "melee";
@@ -2613,6 +2623,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     if (best) {
       next.attackCd = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 0.82 : p.classId === "archer" ? 0.38 : 0.48;
       next.attackCd*=Math.max(.52,.88**stacks(next,1));
+      next.swing={time:next.clock,duration:next.attackCd,dx:best.x-p.x,dy:best.y-p.y,throwing:p.classId==="fatfish"&&next.fatfishMode==="ranged"};
       next.aimX = best.x - p.x;
       next.aimY = best.y - p.y;
       if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
@@ -2646,21 +2657,64 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       const turn=Math.atan2(p.y-b.y,p.x-b.x);
       if(!b.plan&&b.mana<=.82){
         const cycle=b.cycle??0;
-        const close=Math.hypot(p.x-b.x,p.y-b.y)<2.75;
-        const kind=close&&cycle%2===1?"ring":"burst";
-        const n=8+2*(region%3)+(elite?2:0);
-        const angles=Array.from({length:n},(_,i)=>turn+i*2*Math.PI/n);
-        if(phase>=2||elite)for(const j of [-1,1])angles.push(turn+j*.19);
-        b.plan={kind,angles};
-        // Lock a delayed line of fissures across the escape route.
-        if(phase===3||cycle%2===1){
-          const angle=turn+(region%2?Math.PI/2:0);
-          const offsets=phase===3?[-2,-1,0,1,2]:[-1,0,1];
-          for(const j of offsets){
-            const x=p.x+j*1.95*Math.cos(angle),y=p.y+j*1.95*Math.sin(angle);
-            if(!solid(next,x,y))next.hazards.push({x,y,r:1.06,kind:"vent",life:2,arm:1.1+Math.abs(j)*.18,tick:.3});
-          }
+        const angles:number[]=[];
+        const mark=(x:number,y:number,r:number,arm:number)=>{
+          if(!solid(next,x,y))next.hazards.push({x,y,r,arm,delay:arm,sigil:region,kind:"vent",life:arm+.5,tick:.3});
+        };
+        const radial=(n:number,offset:number)=>{
+          for(let j=0;j<n;j++)angles.push(offset+j*2*Math.PI/n);
+        };
+        const fan=(count:number,spread:number)=>{
+          for(let j=-count;j<=count;j++)angles.push(turn+j*spread);
+        };
+        const along=(f:number,side:number,r:number,delay:number)=>{
+          mark(p.x+Math.cos(turn)*f-Math.sin(turn)*side,p.y+Math.sin(turn)*f+Math.cos(turn)*side,r,delay);
+        };
+        switch(region){
+          case 0: // Roots close around the last known position.
+            fan(phase,.37);
+            for(const side of [-1,1])for(let j=2;j>=1;j--)along(0,side*j*1.42,.81,.8+(2-j)*.23);
+            mark(p.x,p.y,1.08,1.34);
+            break;
+          case 1:
+            radial(8,cycle*Math.PI/8);
+            for(const axis of [0,Math.PI/2])for(const j of [-2,-1,1,2]){
+              const dir=axis+cycle*Math.PI/4;
+              mark(p.x+j*1.35*Math.cos(dir),p.y+j*1.35*Math.sin(dir),.73,.84+.17*Math.abs(j));
+            }
+            mark(p.x,p.y,.84,.84);
+            break;
+          case 2:
+            for(let j=-3;j<=3;j++)along(j*1.14,0,.71,.85+.04*j);
+            if(phase>1)for(const j of [-2,-1,1,2])along(0,j*1.14,.71,1.36);
+            fan(1,.16);
+            break;
+          case 3:
+            for(let j=0;j<phase+2;j++){
+              const dir=cycle+j*2.4;
+              mark(p.x+Math.cos(dir)*j*.79,p.y+Math.sin(dir)*j*.79,1.27,.86+j*.23);
+            }
+            fan(2,.64);
+            break;
+          case 4:
+            radial(10+phase*2,turn+Math.PI/(10+phase*2));
+            for(let j=0;j<8;j++)if(j!==(cycle%8)&&j!==(cycle+1)%8)
+              mark(p.x+2.15*Math.cos(j*Math.PI/4),p.y+2.15*Math.sin(j*Math.PI/4),.87,1.22);
+            break;
+          case 5:
+            radial(6+phase*2,cycle*.48);
+            for(let j=0;j<6;j++){
+              const dir=cycle+j*Math.PI/3;
+              mark(p.x+1.8*Math.cos(dir),p.y+1.8*Math.sin(dir),.98,.78+j*.14);
+            }
+            mark(p.x,p.y,1.32,1.81);
+            break;
+          default:
+            for(let i=0;i<3;i++)for(let j=-3;j<=3;j++)
+              if(j!==((cycle+i)%3)-1)along((i-1)*1.5,j*1.46,.74,.87+i*.37);
+            fan(1,.45);
         }
+        b.plan={kind:"burst",angles};
       }
       if(!b.plan||b.mana>0)continue;
       const plan=b.plan;b.plan=undefined;b.cycle=(b.cycle??0)+1;
@@ -2670,8 +2724,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if(plan.kind==="ring"){
         next.hazards.push({x:b.x,y:b.y,r:2.6,kind:"vent",life:.59,arm:.26,tick:.2});
       }else{
-        const speed=4.65+phase*.38+(elite ? .45 : 0);
-        for(const angle of plan.angles)next.shots.push({x:b.x,y:b.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:3.6,dmg:5+phase+(elite?1:0)});
+        const speed=[4.3,4.9,7,4.1,3.6,4.6,4][region]!+phase*.33+(elite ? .45 : 0);
+        for(const angle of plan.angles)next.shots.push({sigil:region,x:b.x,y:b.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:3.6,dmg:5+phase+(elite?1:0)});
       }
     }
     const kept: Shot[] = [];
@@ -2758,7 +2812,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         }
         if(dist<h.r&&next.iframe>0&&!next.slowTime)impact(next,p,0,"dodge");
         if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:h.tick===.2?8:6);
-        L(next, "The crack bursts.", "裂隙爆开。");
+        if(h.sigil!=null)(next.eruptions??=[]).push({x:h.x,y:h.y,r:h.r,sigil:h.sigil,until:next.clock+.32});
+        else L(next, "The crack bursts.", "裂隙爆开。");
         continue;
       }
       if (dist < h.r) {

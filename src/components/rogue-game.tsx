@@ -240,7 +240,7 @@ function HeroPortrait({id}:{id:string}){
     const render=()=>{
       c.clearRect(0,0,200,200);
       c.save();c.translate(100,126);
-      paintHero(c,id,132,performance.now()/1000,0,"idle");c.restore();
+      if(id==="fatfish")maidFrame(c,128,performance.now()/1000,"idle",0,false,false);else paintHero(c,id,132,performance.now()/1000,0,"idle");c.restore();
     };
     render();
     const timer=window.setInterval(render,125);
@@ -901,9 +901,103 @@ function drawFrameAtlas(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement |
   return true;
 }
 
+const maidSheet=loadCanvasImage("/maid16.webp");
+function maidFrame(c:CanvasRenderingContext2D,size:number,t:number,pose:string,u:number,left:boolean,toss:boolean,empty=false){
+  if(!maidSheet?.complete||!maidSheet.naturalWidth)return false;
+  let frame=[0,0,0,0,1,2,3,3,3,3,3,0][Math.floor(t*9)%12]??0;
+  if(pose==="run")frame=4+Math.floor(t*11)%4;
+  if(pose==="hurt")frame=8;
+  if(pose==="attack")frame=toss?(u<.09?12:u<.29?13:u<.65?14:15):8+Math.min(3,Math.floor(u*4));
+  if(empty&&frame<13)frame=14;
+  const span=size*1.42;
+  c.save();c.scale(left?-1:1,1);c.imageSmoothingEnabled=true;
+  c.drawImage(maidSheet,frame%4*128,Math.floor(frame/4)*128,128,128,-span*.5,-span*.69,span,span);
+  c.restore();return true;
+}
+const bossInk=["#9eff80","#4df6ff","#edafff","#ff7136","#a4deff","#cd82ff","#38eddb"];
+function spell(c:CanvasRenderingContext2D,id:string,x:number,y:number,dx:number,dy:number,tile:number,u:number,skill=false){
+  if(u<0||u>=1)return;
+  const angle=Math.atan2(dy,dx),d=Math.hypot(dx,dy),pi=Math.PI;
+  const ink:Record<string,string>={archer:"#79ffbf",wizard:"#78bcff",assassin:"#ea83ff",cleric:"#ffd065",berserker:"#ff592f",fatfish:"#62eaff"};
+  const tint=ink[id];if(!tint)return;
+  c.save();c.translate(x,y);c.scale(tile,tile);c.rotate(angle);
+  c.globalAlpha=Math.min(1,(1-u)*2.5);c.lineCap="round";c.lineJoin="round";
+  c.shadowColor=tint;c.shadowBlur=tile*.14;c.strokeStyle=tint;c.fillStyle=tint;
+  const line=(pts:number[],w=.04,color=tint)=>{
+    c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(pts[0]!,pts[1]!);
+    for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i]!,pts[i+1]!);c.stroke();
+  };
+  const ring=(r:number,start=0,end=2*pi)=>{c.beginPath();c.arc(0,0,r,start,end);c.stroke();};
+  const travel=Math.min(1,u*3.5);
+  if(id==="archer"){
+    for(const j of (skill?[-1,0,1]:[0])){
+      const h=j*.42*Math.sin(travel*pi),tip=d*travel;
+      line([Math.max(0,tip-1.3),h,tip,h],.087);
+      line([tip-.26,h-.12,tip,h,tip-.26,h+.12],.047,"#efffff");
+      line([Math.max(0,tip-.78),h,tip,h],.025,"#ffffff");
+    }
+  }else if(id==="wizard"){
+    const pts=[0,0];
+    for(let i=1;i<12;i++)pts.push(d*i/12,.14*Math.sin(i*17+Math.floor(u*9)));
+    pts.push(d,0);line(pts,.092);line(pts,.029,"#fff");
+  }else if(id==="berserker"){
+    c.lineWidth=.15;ring(1.1,-1.75+u,1.5+u);c.strokeStyle="#ffdc7e";c.lineWidth=.044;ring(1.25,-1.5+u,1.3+u);
+    for(let j=-2;j<=2;j++)line([.66,j*.18,1.1,j*.27+.13,1.55+u*.6,j*.44],.033);
+  }
+  c.translate(d,0);c.rotate(-angle);
+  if(id==="assassin"){
+    for(const sign of [-1,1]){
+      const end=Math.min(1,u*5-(sign>0?.8:0));if(end<0)continue;
+      line([-.74,sign*.65,(end-.5)*1.48,sign*(.5-end)*1.3],.13);
+      line([-.74,sign*.65,(end-.5)*1.48,sign*(.5-end)*1.3],.035,"#fff3ff");
+    }
+  }else if(id==="cleric"){
+    line([0,-3,0,.38],.18);line([0,-2.7,0,.38],.065,"#fffce5");line([-.39,-.46,.39,-.46],.085,"#fffce5");
+    c.scale(1,.43);c.lineWidth=.055;ring(.35+u*.62);
+  }else if(id==="fatfish"){
+    c.save();c.scale(1,.46);c.lineWidth=.06;ring(.2+u*1.18);c.strokeStyle="#dbfcff";ring(.1+u*.85);c.restore();
+    for(let i=-3;i<=3;i++){c.beginPath();c.ellipse(i*u*.47,-Math.sin(u*pi)*(.55+.42*Math.cos(i*3)),.048,.12,i*.33,0,pi*2);c.fill();}
+  }else if(id==="wizard"){
+    c.rotate(u*3);c.lineWidth=.04;ring(.52);for(let j=0;j<2;j++){line([0,-.56,.49,.28,-.49,.28,0,-.56]);c.rotate(pi);}
+  }
+  if(id!=="archer"||travel===1)for(let j=0;j<9;j++){
+    c.rotate(2*pi/9);const r=(.12+u*(j%3+1)*.28)*(skill?1.45:1);
+    line([r,0,r+.12,0],.037,j%2?tint:"#fff");
+  }
+  c.restore();
+}
+function sigilFx(c:CanvasRenderingContext2D,k:number,x:number,y:number,r:number,u:number,blast:boolean){
+  c.save();c.translate(x,y);c.scale(r,r);const tau=Math.PI*2;
+  const ink=bossInk[k]??"#fff";c.strokeStyle=ink;c.fillStyle=ink;
+  c.shadowColor=ink;c.shadowBlur=r*.13;c.lineWidth=.046;
+  c.globalAlpha=blast?1-u:.85;
+  if(!blast){
+    c.beginPath();c.arc(0,0,1,0,tau);c.stroke();
+    c.lineWidth=.09;c.beginPath();c.arc(0,0,.88,-tau/4,tau*(u-.25));c.stroke();
+    c.globalAlpha=.13+u*.22;c.fillRect(-.09,-.32,.18,.64);
+    c.globalAlpha=.75;c.scale(.43,.43);
+  }else c.scale(.65+u*.62,.65+u*.62);
+  const n=[5,4,2,8,6,3,3][k]??4;
+  c.rotate(k===5?u*4:0);
+  for(let i=0;i<n;i++){
+    c.beginPath();
+    if(k===0){c.moveTo(0,0);c.quadraticCurveTo(.67,-.25,.32,-1);c.lineTo(.16,-.48);c.lineTo(-.16,-.64);}
+    if(k===1){c.moveTo(0,0);c.lineTo(.2,-.54);c.lineTo(0,-1.14);c.lineTo(-.2,-.54);c.closePath();}
+    if(k===2){c.moveTo(-.16,0);c.lineTo(0,-1.24);c.lineTo(.16,0);c.moveTo(-.4,-.2);c.lineTo(.4,-.2);}
+    if(k===3){c.moveTo(0,0);c.lineTo(.15,-.38);c.lineTo(-.06,-.51);c.lineTo(.11,-(i%2?.77:1.1));}
+    if(k===4){c.moveTo(0,0);c.lineTo(0,-1);c.moveTo(-.22,-.78);c.lineTo(0,-.55);c.lineTo(.22,-.78);}
+    if(k===5)c.arc(0,-.31,.52,0,4.1);
+    if(k===6){const h=(i-1)*.48;c.moveTo(-.91,h);c.bezierCurveTo(-.35,h-.7,.17,h+.66,.91,h-.16);}
+    c.stroke();if(k<3){c.globalAlpha*=.55;c.fill();c.globalAlpha/=.55;}
+    if(k!==6)c.rotate(tau/n);
+  }
+  c.restore();
+}
+
 function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle", facingLeft=false, hurtProgress=0) {
   ctx.save();
   ctx.translate(cx, cy);
+  if(kind==="player"&&classId==="fatfish"&&maidFrame(ctx,s,clock,gKnightPose,attack,facingLeft,fatfishMode==="ranged")){ctx.restore();return;}
   const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
   const breathing = Math.sin(phase);
   const bob = kind === "player" ? breathing * s * 0.045 : breathing * s * 0.026;
@@ -1306,7 +1400,7 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.strokeText(label,w/2,76);c.fillText(label,w/2,76);
   }
   if(boss?.plan){
-    const zh=g.lang==="zh",label=boss.plan.kind==="heal"?(zh?"首领恢复":"Mending"):boss.plan.kind==="ring"?(zh?"冲击波 · 拉开距离":"Shockwave · Retreat"):(zh?"弹幕 · 避开射线":"Barrage · Avoid lines");
+    const label=(g.lang==="zh"?["荆棘合围 · 离开中心","晶脉十字 · 斜向躲避","断空剑阵 · 侧闪","熔星坠落 · 避开落点","霜环封锁 · 找缺口","虚空螺旋 · 撤出中心","三重海啸 · 穿过缺口"]:["Briar cage · Move out","Crystal cross · Diagonal","Blade line · Sidestep","Meteor rain · Keep moving","Frost cage · Find a gap","Void spiral · Move out","Tidal wall · Find a gap"])[regionIndex(g.wave)]!;
     c.font="bold 14px system-ui";c.textAlign="center";c.fillStyle="#230e1bea";c.fillRect(w/2-99,86,198,25);c.fillStyle="#ffd198";c.fillText(label,w/2,104);
   }
   c.restore();
@@ -1472,7 +1566,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const plan=boss.plan;
       ctx.save();ctx.translate(x,y);
       ctx.globalAlpha=.44+.36*(1-boss.mana/.82);
-      ctx.strokeStyle="#ff8c58";ctx.lineWidth=Math.max(1,tile*.038);
+      ctx.strokeStyle=bossInk[regionIndex(g.wave)]!;ctx.lineWidth=Math.max(1,tile*.038);
       if(plan.kind==="burst"){
         ctx.setLineDash([tile*.13,tile*.12]);
         for(const angle of plan.angles){
@@ -1492,10 +1586,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       }
     }
     ctx.restore();
+    for(const f of g.eruptions??[])sigilFx(ctx,f.sigil,ox+(f.x+.5)*tile,oy+(f.y+.5)*tile,f.r*tile,1-(f.until-g.clock)/.32,true);
     for (const h of g.hazards) {
       const hx = ox + h.x * tile + tile/2;
       const hy = oy + h.y * tile + tile/2;
       const hr = h.r * tile;
+      if(h.sigil!=null){sigilFx(ctx,h.sigil,hx,hy,hr,1-h.arm/(h.delay??1),false);continue;}
       ctx.beginPath();
       ctx.arc(hx, hy, hr, 0, Math.PI * 2);
       if (h.kind === "seep") {
@@ -1549,9 +1645,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
       const bx = ox + a.x * tile + tile / 2, by = oy + a.y * tile + tile / 2;
-      const finalPhase = a.name.includes("[final]");
+      const finalPhase = a.phase===3;
       const pulse = 0.5 + (Math.sin(g.clock * (finalPhase ? 8 : 5)) + 1) * 0.2;
-      const bossColor = finalPhase ? "#ff604e" : "#ffd56a";
+      const bossColor = finalPhase ? "#ff604e" : bossInk[regionIndex(g.wave)]!;
       ctx.save();
       const halo = ctx.createRadialGradient(bx, by, tile * 0.12, bx, by, tile * 1.28);
       halo.addColorStop(0, finalPhase ? "rgba(255,65,50,0.3)" : "rgba(255,194,87,0.2)");
@@ -1608,7 +1704,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.stroke();
       ctx.restore();
     }
-    const attackMax = a.classId === "archer" ? 0.38 : 0.48;
+    const attackMax = g.swing?.duration??(a.classId === "archer" ? 0.38 : 0.48);
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
     const playerPose = a.kind === "player"
       ? g.iframe > 0 ? "hurt" : g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
@@ -1618,7 +1714,16 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
       (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
     const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
-    if(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x)){
+    let drawn=false;
+    if(a.kind==="player"&&a.classId==="fatfish"){
+      const toss=g.swing?.throwing??false;
+      const empty=!!g.basinShots?.length;
+      const casting=g.castFx&&!g.castFx.heal?(g.clock-g.castFx.time)/.42:2;
+      ctx.save();ctx.translate(actorX,actorY);
+      drawn=maidFrame(ctx,tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
+      ctx.restore();
+    }
+    if(!drawn&&(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x))){
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, 1-g.iframe/.26);
     }
     if (a.affix) {
@@ -1629,10 +1734,19 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillText(a.affix === "swift" ? "S" : a.affix === "bulwark" ? "B" : a.affix === "siphon" ? "V" : a.affix==="split"?"×2":a.affix==="rage"?"R":"!", ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.18);
       ctx.restore();
     }
-    if (a.kind === "player" && g.attackCd > 0.08) {
+    if(a.kind==="player"&&a.classId!=="knight"){
+      const hit=g.swing;
+      if(hit&&!hit.throwing&&g.attackCd>0){
+        const fish=a.classId==="fatfish";
+        spell(ctx,a.classId,actorX,actorY,hit.dx,hit.dy,tile,fish?(attackProgress-.46)*1.86:attackProgress);
+      }
+      const fx=g.castFx;
+      if(fx)spell(ctx,fx.heal?"cleric":a.classId,actorX,actorY,fx.x-a.x,fx.y-a.y,tile,(g.clock-fx.time)/.48,true);
+    }
+    if (a.kind === "player" && a.classId==="knight" && g.attackCd > 0.08) {
       ctx.save();
       ctx.translate(actorX,actorY);
-      if(a.classId!=="knight" || !paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
+      if(!paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
       if(["knight","assassin","berserker"].includes(a.classId)){
         ctx.rotate(Math.atan2(g.aimY,g.aimX));ctx.globalCompositeOperation="lighter";
         for(let i=0;i<3;i++){
@@ -1650,6 +1764,13 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const sx = ox + s.x * tile + tile / 2, sy = oy + s.y * tile + tile / 2;
       const angle = Math.atan2(s.vy, s.vx);
       ctx.save(); ctx.translate(sx, sy); ctx.rotate(angle); ctx.globalCompositeOperation = "lighter";
+      if(s.sigil!=null){
+        const ink=bossInk[s.sigil]!;
+        ctx.shadowColor=ink;ctx.shadowBlur=tile*.14;ctx.strokeStyle=ink;ctx.lineWidth=tile*.065;
+        ctx.beginPath();ctx.moveTo(-tile*.46,0);ctx.lineTo(0,0);ctx.stroke();
+        sigilFx(ctx,s.sigil,0,0,tile*.19,.18,true);
+        ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(0,0,tile*.067,0,Math.PI*2);ctx.fill();ctx.restore();continue;
+      }
       const shotGlow = ctx.createRadialGradient(0, 0, 1, 0, 0, tile * 0.34);
       shotGlow.addColorStop(0, "rgba(255,244,215,0.95)");
       shotGlow.addColorStop(0.35, "rgba(255,176,100,0.62)");
@@ -2172,7 +2293,7 @@ export function RogueGame() {
                 </div>
                 <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
                   <div className="title-character-glow" />
-                  {klass==="fatfish" ? <img src="/fatfish.png" alt="" className="title-character-art" /> : <HeroPortrait id={klass}/>}
+                  <HeroPortrait id={klass}/>
                 </div>
                 <div className="relative z-10 flex items-end justify-between gap-3">
                   <div>

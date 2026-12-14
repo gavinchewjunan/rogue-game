@@ -80,6 +80,19 @@ export const blessings=[
  ["星火","Spark","暴击率 +12%","12% more critical chance"],
  ["坚守","Resolve","受到的攻击伤害降低 2，最低 1","Take 2 less attack damage, minimum 1"]
 ] as const;
+export const pairs=[
+  [0,4,"破锋","Shatter","暴击伤害从 1.6 倍提高到 2 倍","Critical hits deal 2× damage instead of 1.6×"],
+  [1,3,"追猎","Pursuit","首领波闪避冷却缩短 25%","25% shorter dodge cooldown on boss waves"],
+  [2,5,"回春","Renewal","完美闪避额外回复 3 生命","Perfect dodges restore 3 HP"]
+] as const;
+export function linked(g:Game,id:number){
+  return pairs.find(([a,b])=>(id===a||id===b)&&g.runes?.includes(a)&&g.runes.includes(b));
+}
+export function redrawBlessings(g:Game):Game{
+  if(g.draft?.length!==3||g.redrawn)return g;
+  const draft=blessings.map((_,i)=>i).filter(i=>!g.draft!.includes(i));
+  return {...g,draft,redrawn:true};
+}
 export function chooseBlessing(g:Game,id:number){
   if(!g.draft?.includes(id))return g;
   return {...g,draft:undefined,runes:[...(g.runes??[]),id]};
@@ -89,6 +102,7 @@ export type Game = {
   castFx?:{time:number;x:number;y:number;heal:boolean};
   swing?:{time:number;duration:number;dx:number;dy:number;throwing:boolean};
   eruptions?:{x:number;y:number;r:number;sigil:number;until:number}[];
+  redrawn?:boolean; fullChest?:number;
   arena?:number; draft?:number[]; runes?:number[];
   chain?:number; chainUntil?:number;
   floor: number;
@@ -812,7 +826,10 @@ function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge"){
   if(g.zone!=="dungeon")return;
   g.impacts=[...(g.impacts??[]).slice(-17),{x:a.x,y:a.y,until:g.clock+.52,value,style}];
   if(style==="dodge"){
-    if(!g.slowTime)a.stamina=Math.min(a.maxStamina,a.stamina+1);
+    if(!g.slowTime){
+      a.stamina=Math.min(a.maxStamina,a.stamina+1);
+      if(linked(g,2)&&a.alive)a.hp=Math.min(a.maxHp,a.hp+3);
+    }
     g.slowTime=.34;
   }
   else g.stopTime=Math.max(g.stopTime??0,style==="crit"? .061:.022);
@@ -1323,7 +1340,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   if(attacker.affix==="rage"&&attacker.hp<attacker.maxHp*.5)dmg=Math.ceil(dmg*1.35);
   if(target.kind==="player"&&dmg>0)dmg=Math.max(1,dmg-2*stacks(g,5));
   const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<Math.min(.8,.14+.12*stacks(g,4));
-  if(crit)dmg=Math.ceil(dmg*1.6);
+  if(crit)dmg=Math.ceil(dmg*(linked(g,0)?2:1.6));
   target.hp-=dmg;
   if(dmg>0){
     impact(g,target,dmg,target.kind==="player"?"hurt":crit?"crit":"hit");
@@ -1870,7 +1887,7 @@ function clone(g: Game): Game {
     tiles: g.tiles,
     visible: g.visible.slice(),
     explored: g.explored.slice(),
-    actors: g.actors.map((a) => ({
+    actors: g.actors.map((a) => a.kind==="chest"?{...a}:({
       ...a,
       weapon: { ...a.weapon },
       armor: a.armor ? { ...a.armor } : null,
@@ -2421,7 +2438,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     p.stamina -= 4;
     next.dash = 0.18;
     next.iframe = 0.26;
-    next.dodgeCd = 0.72;
+    next.dodgeCd = next.zone==="dungeon"&&next.wave%5===0&&linked(next,1) ? .54 : .72;
     const mag=Math.hypot(next.aimX,next.aimY);
     next.dashX=mag?next.aimX/mag:1;
     next.dashY=mag?next.aimY/mag:0;
@@ -2839,7 +2856,15 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
 
   if (!p.alive || next.over) return next.zone === "dungeon" && next.over ? failHome(next) : next;
   const chest = next.actors.find((a) => a.alive && a.kind === "chest" && Math.hypot(a.x - p.x, a.y - p.y) < 0.55);
-  if (chest) stashChest(next, chest);
+  if(chest&&next.pocket.every(Boolean)){
+    if(next.fullChest!==chest.id)L(next,"Pocket full. Free a slot to collect.","背包已满，腾出空位即可拾取。");
+    next.fullChest=chest.id;
+  }else{
+    next.fullChest=undefined;
+    if(chest)stashChest(next,chest);
+  }
+  // Reap only after kill rewards, splash damage and pickups have finished.
+  next.actors=next.actors.filter(a=>a.alive||a.id===next.playerId);
 
   if (!next.rest && !next.arrivals?.length && p.alive && foes(next).length === 0 && next.wave > 0) {
     if (next.wave % 5 === 0) {
@@ -2851,7 +2876,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       dropSealed(next, p.x + 0.9, p.y);
       L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");
     } else {
-      if(next.wave%5===2){
+      if(next.wave%5===2||next.wave===4){
+        next.redrawn=false;
         const pool=blessings.map((_,i)=>i);
         next.draft=Array.from({length:3},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0]!);
         next.shots=[];next.iframe=Math.max(next.iframe,.45);

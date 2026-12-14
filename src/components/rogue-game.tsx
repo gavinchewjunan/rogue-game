@@ -27,7 +27,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave, blessings, chooseBlessing,
+  nextWave, blessings, chooseBlessing, pairs, linked, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -1411,12 +1411,13 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = parent.clientWidth;
   const h = parent.clientHeight;
-  canvas.width = Math.floor(w * dpr);
-  canvas.height = Math.floor(h * dpr);
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
+  if(canvas.width!==Math.floor(w*dpr))canvas.width=Math.floor(w*dpr);
+  if(canvas.height!==Math.floor(h*dpr))canvas.height=Math.floor(h*dpr);
+  if(canvas.style.width!==`${w}px`)canvas.style.width=`${w}px`;
+  if(canvas.style.height!==`${h}px`)canvas.style.height=`${h}px`;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  ctx.save();try{
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = INK;
@@ -1947,6 +1948,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   canvas.dataset.tile = String(tile);
   canvas.dataset.ox = String(ox);
   canvas.dataset.oy = String(oy);
+  }finally{ctx.restore();}
 }
 
 let audio: AudioContext | null = null;
@@ -2135,6 +2137,17 @@ export function RogueGame() {
     if (!started) return;
     const down = keysRef.current;
     const onDown = (e: KeyboardEvent) => {
+      const draft=gameRef.current?.draft;
+      if(draft){
+        if(e.key==="Tab"||e.key==="Enter"||e.key===" ")return;
+        e.preventDefault();
+        if(!e.repeat){
+          const id=draft[Number(e.key)-1];
+          if(id!=null)apply(g=>chooseBlessing(g,id));
+          if(e.key.toLowerCase()==="r")apply(redrawBlessings);
+        }
+        return;
+      }
       if (e.key === "Tab") {
         e.preventDefault();
         setGearOpen((open) => !open);
@@ -2170,7 +2183,7 @@ export function RogueGame() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const g = gameRef.current;
-      if (g && !g.over) {
+      if (g && !g.over && !g.draft) {
         if (!stickRef.current.pointer) {
           let x = 0;
           let y = 0;
@@ -2187,6 +2200,7 @@ export function RogueGame() {
         stickRef.current.interact = false;
         stickRef.current.toggleMode = false;
         const next = liveTick(g, stick, dt);
+        if(next.draft){down.clear();setGearOpen(false);}
         gameRef.current = next;
         const canvas = canvasRef.current;
         if (canvas) paint(canvas, next, next.shake);
@@ -2277,6 +2291,11 @@ export function RogueGame() {
         {game?.zone==="dungeon" && (
           <div className="pointer-events-none absolute left-3 top-3 rounded-card border border-line bg-[#120e20e8] px-3 py-2 text-sm font-bold" style={{color:regions[regionIndex(game.wave)][4]}}>
             {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave} · {(lang==="zh"?["狭廊","遗迹","熔洞"]:["Hall","Ruins","Lava"])[game.arena??0]}
+            <div className="mt-1 text-[10px] text-amber-100">
+              {game.wave%5===0?(lang==="zh"?"首领战":"Boss"):(lang==="zh"?"距首领 "+(5-game.wave%5)+" 波":"Boss in "+(5-game.wave%5))}
+              {" · "}{lang==="zh"?"闪避 ":"Dash "}{game.dodgeCd>0?game.dodgeCd.toFixed(1)+"s":(p?.stamina??0)<4?(lang==="zh"?"体力不足":"Low stamina"):lang==="zh"?"就绪":"Ready"}
+            </div>
+            {pairs.filter(pair=>linked(game,pair[0])).map(pair=><div key={pair[0]} className="text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]}</div>)}
           </div>
         )}
         {!started && (
@@ -2388,14 +2407,24 @@ export function RogueGame() {
           </div>
         )}
         {game?.draft && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center overflow-auto bg-black/75 p-3">
-            <div className="panel w-full max-w-md rounded-card border border-line bg-surface p-4">
-              <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福 · 本次冒险生效":"Choose a blessing for this run"}</h2>
-              {game.draft.map(id=>{
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
+            <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-amber-300/40 bg-[#161322] p-4 shadow-2xl">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福":"Choose a blessing"}</h2>
+                <button type="button" disabled={game.redrawn} className="rounded border border-amber-300/40 px-2 py-1 text-xs text-amber-100 disabled:opacity-40" onClick={()=>apply(redrawBlessings)}>{game.redrawn?(lang==="zh"?"已替换":"Used"):(lang==="zh"?"换一组 [R]":"Redraw [R]")}</button>
+              </div>
+              <p className="my-2 text-xs text-[#c2b7cf]">{lang==="zh"?"战斗已暂停 · 按 1–3 选择 · 每次可换一组":"Paused · Pick 1–3 · One redraw per choice"}</p>
+              {!!game.runes?.length&&<p className="text-xs text-teal-200">{[...new Set(game.runes)].map(n=>blessings[n]![lang==="zh"?0:1]+" ×"+game.runes!.filter(i=>i===n).length).join(" · ")}</p>}
+              {game.draft.map((id,index)=>{
                 const boon=blessings[id]!;
-                return <button type="button" key={id} className="mt-2 flex w-full items-center justify-between gap-3 rounded-card border border-line bg-surface-2 p-3 text-left hover:border-amber-300" onClick={()=>apply(g=>chooseBlessing(g,id))}>
-                  <strong className="shrink-0 text-amber-200">{boon[lang==="zh"?0:1]}</strong>
-                  <span className="text-sm">{boon[lang==="zh"?2:3]}</span>
+                const pair=pairs.find(([a,b])=>id===a||id===b)!;
+                const mate=pair[0]===id?pair[1]:pair[0];
+                const ready=game.runes?.includes(mate);
+                const level=(game.runes??[]).filter(i=>i===id).length+1;
+                return <button type="button" key={id} className="mt-2 block w-full rounded-lg border border-white/15 bg-white/5 p-3 text-left hover:border-amber-300" onClick={()=>apply(g=>chooseBlessing(g,id))}>
+                  <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span>Lv. {level}</span></span>
+                  <span className="block text-sm text-white">{boon[lang==="zh"?2:3]}</span>
+                  <span className={ready?"block text-xs text-teal-200":"block text-xs text-[#bcafce]"}>{linked(game,id)?(lang==="zh"?"已激活 ":"Active "):ready?(lang==="zh"?"激活 ":"Unlock "):"+ "+blessings[mate]![lang==="zh"?0:1]+" → "}{pair[lang==="zh"?2:3]} · {pair[lang==="zh"?4:5]}</span>
                 </button>;
               })}
             </div>

@@ -9,7 +9,7 @@ export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legend";
 export type SkillId = "cleave" | "volley" | "bolt" | "shadowstep" | "mend" | "smite" | "rage";
 export type StatusId = "bleed" | "slow" | "shock" | "exposed" | "ward" | "marked" | "stun";
 export type Rank = "normal" | "elite" | "boss" | "elite-boss";
-export type FoeAffix = "swift" | "bulwark" | "siphon" | "volatile";
+export type FoeAffix = "swift" | "bulwark" | "siphon" | "volatile" | "split" | "rage";
 export type FoeKind = "rat" | "spider" | "skeleton" | "goblin" | "cultist" | "orc" | "wraith" | "brute" | "champion";
 export type Kind = "player" | FoeKind | "potion" | "chest" | "merchant";
 export type Lang = "en" | "zh";
@@ -20,6 +20,7 @@ export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 
 export type Actor = {
   intent?:{mode:"rush"|"shot";angle:number;delay:number;remaining:number;length:number};
+  cycle?:number; phase?:number;
   plan?:{kind:"heal"|"burst"|"ring";angles:number[]};
   attackUntil?:number; striding?:boolean;
   id: number;
@@ -71,7 +72,22 @@ export type Offer =
   | { id: string; kind: "weapon"; price: number; name: string; weapon: Weapon }
   | { id: string; kind: "book"; price: number; name: string; skill: SkillId };
 
+export const blessings=[
+ ["锋刃","Edge","攻击伤害 +2","Deal 2 more damage"],
+ ["疾风","Gale","普攻间隔缩短 12%","12% shorter attack interval"],
+ ["血契","Pact","每击杀回复 2 生命","Heal 2 HP per kill"],
+ ["狩猎","Hunt","对首领伤害 +35%","35% more boss damage"],
+ ["星火","Spark","暴击率 +12%","12% more critical chance"],
+ ["坚守","Resolve","受到的攻击伤害降低 2，最低 1","Take 2 less attack damage, minimum 1"]
+] as const;
+export function chooseBlessing(g:Game,id:number){
+  if(!g.draft?.includes(id))return g;
+  return {...g,draft:undefined,runes:[...(g.runes??[]),id]};
+}
+function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
+  arena?:number; draft?:number[]; runes?:number[];
+  chain?:number; chainUntil?:number;
   floor: number;
   tiles: Tile[];
   visible: boolean[];
@@ -289,7 +305,7 @@ export function actorLabel(a: Actor, lang: Lang) {
   if (a.kind === "potion") return lang === "zh" ? "药水" : "potion";
   if(a.name.startsWith("guardian-"))return regions[Number(a.name.charAt(9))]?.[lang==="zh"?2:3] ?? a.name;
   if (a.name.includes("curtain") && a.rank === "elite-boss") return lang === "zh" ? "醒幕" : "Awake curtain";
-  const affix = a.affix ? ({ swift: lang === "zh" ? "迅捷" : "Swift ", bulwark: lang === "zh" ? "铁壁" : "Ironbound ", siphon: lang === "zh" ? "嗜血" : "Bloodbound ", volatile: lang === "zh" ? "爆裂" : "Volatile " } as const)[a.affix] : "";
+  const affix = a.affix ? ({ swift: lang === "zh" ? "迅捷" : "Swift ", bulwark: lang === "zh" ? "铁壁" : "Ironbound ", siphon: lang === "zh" ? "嗜血" : "Bloodbound ", split:lang==="zh"?"分裂":"Splitting ",rage:lang==="zh"?"狂怒":"Raging ",volatile: lang === "zh" ? "爆裂" : "Volatile " } as const)[a.affix] : "";
   return `${affix}${RANK_TEXT[lang][a.rank]}${FOE_TEXT[lang][a.kind]}`;
 }
 export function offerLabel(o: Offer, lang: Lang) {
@@ -638,6 +654,7 @@ function makeFoe(id: number, kind: FoeKind, rank: Rank, floor: number, x: number
 }
 function addEliteAffix(foe: Actor, floor: number) {
   const pool: FoeAffix[] = ["swift", "bulwark", "siphon", "volatile"];
+  if(foe.rank==="elite")pool.push("split","rage");
   const affix = pool[Math.floor(Math.random() * pool.length)]!;
   foe.affix = affix;
   if (affix === "swift") {
@@ -824,7 +841,8 @@ function spawnWave(g: Game) {
     const b=makeFoe(g.nextId++,area[6],w%15===0?"elite-boss":"boss",w,spot.x,spot.y);
     if(w%15===0)addEliteAffix(b,w);
     b.name="guardian-"+index;
-    b.mana=2;
+    b.maxHp=b.hp=Math.max(Math.round(b.hp*1.85),160+w*5);
+    b.mana=1.35;b.phase=1;b.cycle=0;
     g.actors.push(b);
     L(g,"Guardian · "+area[3],"区域首领 · "+area[2]);
     return;
@@ -837,7 +855,8 @@ function spawnWave(g: Game) {
     if(i<first){
       const spot=surround(g,angle+i*Math.PI*2/first+(Math.random()-.5)*.32,5.3+Math.random()*1.1,occupied);
       occupied.push(spot);
-      const e=makeFoe(g.nextId++,kind,"normal",w,spot.x,spot.y);
+      const e=makeFoe(g.nextId++,kind,i===2&&w>=3&&w%2===1?"elite":"normal",w,spot.x,spot.y);
+      if(e.rank==="elite")addEliteAffix(e,w);
       e.xp=.68;g.actors.push(e);
     }else{
       const j=i-first;
@@ -883,7 +902,7 @@ function spawnHazard(g: Game) {
   if (g.hazards.length >= 3) return;
   const p = player(g);
   const region=regionIndex(g.wave);
-  const kind: Hazard["kind"] = region===0||region===4||region===6 ? "seep" : region===1||region===3 ? "vent" : g.wave%2?"vent":"seep";
+  const kind: Hazard["kind"] = g.arena===2?"vent":region===0||region===4||region===6 ? "seep" : region===1||region===3 ? "vent" : g.wave%2?"vent":"seep";
   const cx = (MAP_W - 1) / 2;
   const cy = (MAP_H - 1) / 2;
   let x = cx;
@@ -893,8 +912,9 @@ function spawnHazard(g: Game) {
     const pull = kind === "vent" ? 0.42 : 0.72;
     x = cx + (spot.x - cx) * pull;
     y = cy + (spot.y - cy) * pull;
-    if (Math.hypot(x - p.x, y - p.y) > 2.4) break;
+    if (!solid(g,x,y)&&Math.hypot(x - p.x, y - p.y) > 2.4) break;
   }
+  if(solid(g,x,y))return;
   g.hazards.push({
     x,
     y,
@@ -911,6 +931,7 @@ function spawnHazard(g: Game) {
 function hurtByHazard(g: Game, p: Actor, dmg: number) {
   if (!p.alive || g.iframe > 0 || (g.hurtUntil??0)>g.clock) return;
   g.hurtUntil=g.clock+.32;
+  dmg=Math.max(1,dmg-2*stacks(g,5));
   p.hp -= dmg;
   impact(g,p,dmg,"hurt");
   g.shake = 1;
@@ -945,20 +966,20 @@ function stashChest(g: Game, chest: Actor) {
   L(g, "Sealed chest packed. Open it at the hearth.", "未开的宝箱收好了。回家在炉火边打开。");
 }
 
-function spawnFloor(prev: Actor | null, floor: number, nextId: number, classId: ClassId, gold = 0, lang: Lang = "en"): Game {
-  const tiles = new Array<Tile>(MAP_W * MAP_H).fill(0);
-  const cx = (MAP_W - 1) / 2;
-  const cy = (MAP_H - 1) / 2;
-  const rx = MAP_W / 2 - 1.6;
-  const ry = MAP_H / 2 - 1.6;
-  for (let y = 0; y < MAP_H; y++) {
-    for (let x = 0; x < MAP_W; x++) {
-      const nx = (x + 0.5 - cx) / rx;
-      const ny = (y + 0.5 - cy) / ry;
-      if (nx * nx + ny * ny <= 1) tiles[idx(x, y)] = 1;
-    }
+function arenaTiles(arena:number){
+  const tiles=new Array<Tile>(MAP_W*MAP_H).fill(0);
+  for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+    const u=Math.abs(x-16),v=Math.abs(y-10);
+    const inside=arena===0?u<=14&&v<=4:arena===1?u<=11&&v<=8&&u+v<=15:(u/12)**2+(v/8)**2<=1;
+    if(inside)tiles[idx(x,y)]=1;
   }
-  const rim = ovalRim;
+  tiles[idx(16,11)]=2;
+  return tiles;
+}
+function spawnFloor(prev: Actor | null, floor: number, nextId: number, classId: ClassId, gold = 0, lang: Lang = "en"): Game {
+  const arena=Math.floor(Math.random()*3);
+  const tiles=arenaTiles(arena);
+  const cx=(MAP_W-1)/2,cy=(MAP_H-1)/2;
   const stairX = Math.floor(cx);
   const stairY = Math.floor(cy) + 1;
   tiles[idx(stairX, stairY)] = 2;
@@ -970,7 +991,7 @@ function spawnFloor(prev: Actor | null, floor: number, nextId: number, classId: 
   const actors: Actor[] = [hero];
   actors.push({ ...makeHero("knight", id++, cx + 1.6, cy), kind: "merchant", name: "vault merchant", hp: 1, maxHp: 1, atk: 0, def: 0 });
   const g: Game = {
-    floor, tiles, visible: [], explored: new Array(MAP_W * MAP_H).fill(false), actors, playerId: hero.id,
+    arena,floor, tiles, visible: [], explored: new Array(MAP_W * MAP_H).fill(false), actors, playerId: hero.id,
     messages:[lang==="zh"?"每五波挑战区域首领，击败后可撤离。":"A guardian every five waves. Win to extract."],
     turn: 0, over: false, shake: 0, score: (floor - 1) * 100 + hero.xp, best: loadBest(), nextId: id,
     gold: startGold, battleId: null, shopOpen: false, shopNear: false, offers: rollOffers(floor), lang, embersGained: 0,
@@ -1220,7 +1241,18 @@ function xpFor(rank: Rank, kind: Kind) {
   return rank === "elite" ? base * 2 : rank === "boss" ? base * 4 : rank === "elite-boss" ? base * 6 : base;
 }
 function killReward(g: Game, target: Actor) {
-  const coins = goldFor(target.rank, g.floor);
+  g.chain=(g.chainUntil??0)>g.clock?(g.chain??0)+1:1;
+  g.chainUntil=g.clock+3;
+  const coins = goldFor(target.rank, g.floor)+Math.min(8,g.chain-1);
+  const hero=player(g);
+  if(hero.alive)hero.hp=Math.min(hero.maxHp,hero.hp+2*stacks(g,2));
+  if(target.affix==="split"){
+    for(const angle of [0,Math.PI]){
+      const spot=surround(g,angle,4,[]);
+      const child=makeFoe(g.nextId++,"rat","normal",g.wave,spot.x,spot.y);
+      child.hp=child.maxHp=Math.ceil(child.hp*.55);child.xp=.7;g.actors.push(child);
+    }
+  }
   const who = actorLabel(target, g.lang);
   recordKill(target.rank === "boss" || target.rank === "elite-boss", g.wave);
   L(g, `${who} falls. +${coins} gold.`, `${who}倒下了。+${coins} 金币。`);
@@ -1281,7 +1313,13 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     tickStatus(target, "ward");
     L(g, "Ward softens the hit.", "守护减弱了这一击。");
   }
-  const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<.14;
+  if(g.zone==="dungeon" && attacker.kind==="player"){
+    dmg+=2*stacks(g,0);
+    if(target.rank.includes("boss"))dmg=Math.round(dmg*(1+.35*stacks(g,3)));
+  }
+  if(attacker.affix==="rage"&&attacker.hp<attacker.maxHp*.5)dmg=Math.ceil(dmg*1.35);
+  if(target.kind==="player"&&dmg>0)dmg=Math.max(1,dmg-2*stacks(g,5));
+  const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<Math.min(.8,.14+.12*stacks(g,4));
   if(crit)dmg=Math.ceil(dmg*1.6);
   target.hp-=dmg;
   if(dmg>0){
@@ -2109,6 +2147,8 @@ function foeSpeed(e: Actor, g: Game) {
   const slow = hasStatus(e, "slow") ? 0.55 : 1;
   const affixSpeed = e.affix === "swift" ? 1.28 : 1;
   const calm = g.favor === "calm" && g.clock < 12 ? 0.62 : 1;
+  if(e.affix==="rage"&&e.hp<e.maxHp*.5)return base*slow*1.6;
+  if(e.rank.includes("boss"))return (3.05+.36*(e.phase??0))*Math.max(.76,slow)*affixSpeed;
   const hunter=e.id%3===1&&e.rank==="normal"?1.19:1;
   return base*slow*calm*affixSpeed*hunter*(1.07+Math.min(.16,g.wave*.009));
 }
@@ -2233,6 +2273,11 @@ export function nextWave(g: Game): Game {
   if (!g.rest || g.over) return g;
   const next = clone(g);
   next.rest = false;
+  next.arena=((g.arena??0)+1+Math.floor(Math.random()*2))%3;
+  next.tiles=arenaTiles(next.arena);
+  for(const a of next.actors)if(a.alive&&solid(next,a.x,a.y)){a.x=16.5;a.y=10.5;}
+  next.visible=next.tiles.map(t=>t!==0);next.explored=next.visible.slice();
+  next.chain=0;
   next.wave += 1;
   next.floor = next.wave;
   next.hazards = [];
@@ -2300,6 +2345,7 @@ export function villageDeal(g:Game):Game{
   return next;
 }
 export function liveTick(g: Game, stick: Stick, dt: number): Game {
+  if(g.draft?.length)return g;
   if (g.over && g.zone === "dungeon") return failHome(g);
   if (g.over) return g;
   const realDt=Math.min(.05,Math.max(0,dt));
@@ -2510,6 +2556,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if(Math.hypot(e.x-beforeX,e.y-beforeY)<speed*.22)slide(next,e,dx/dist*speed,dy/dist*speed);
     }
     if (Math.hypot(p.x - e.x, p.y - e.y) < 0.72 && e.xp <= 0 && p.alive) {
+      if(e.rank.includes("boss")){
+        e.mana=Math.min(e.mana,.82);
+        continue;
+      }
       if(next.iframe<=0 && (next.hurtUntil??0)>next.clock)continue;
       if (next.iframe > 0) {
         // A dodge that passes through an enemy's attack window earns a brief counter opportunity.
@@ -2562,6 +2612,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
     if (best) {
       next.attackCd = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 0.82 : p.classId === "archer" ? 0.38 : 0.48;
+      next.attackCd*=Math.max(.52,.88**stacks(next,1));
       next.aimX = best.x - p.x;
       next.aimY = best.y - p.y;
       if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
@@ -2577,30 +2628,50 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (!next.rest) {
     for (const b of bodies) {
       if (!b.alive || (b.rank !== "boss" && b.rank !== "elite-boss")) continue;
-      const elite=b.rank==="elite-boss",final=b.hp<=b.maxHp*.45;
-      if(final&&!b.name.includes("[final]")){
-        b.name+=" [final]";next.shake=.8;
-        L(next,"The guardian breaks its seal!","守护者破封，进入第二阶段！");
+      const elite=b.rank==="elite-boss",region=regionIndex(next.wave);
+      const phase=b.hp<=b.maxHp*.3?3:b.hp<=b.maxHp*.68?2:1;
+      if(phase>(b.phase??1)){
+        b.phase=phase;next.shake=.8;
+        if(!b.plan)b.mana=Math.min(.84,b.mana);
+        if(phase===2){
+          const count=elite?2:1;
+          for(let j=0;j<count;j++)(next.arrivals??=[]).push({
+            kind:regions[region][5],angle:Math.atan2(p.y-b.y,p.x-b.x)+j*Math.PI,
+            due:next.clock+1.25+j*.8,x:0,y:0,marked:false
+          });
+          L(next,"Reinforcements incoming!","首领召集援军！");
+        }else L(next,"Enraged! Watch the ground.","首领狂暴！注意脚下。");
       }
       b.mana-=stepDt;
+      const turn=Math.atan2(p.y-b.y,p.x-b.x);
       if(!b.plan&&b.mana<=.82){
-        const dist=Math.hypot(p.x-b.x,p.y-b.y);
-        const kind=b.hp<b.maxHp*.5&&Math.random()<.16?"heal":dist<2.6?"ring":"burst";
-        const n=elite?12:8,turn=Math.atan2(p.y-b.y,p.x-b.x);
+        const cycle=b.cycle??0;
+        const close=Math.hypot(p.x-b.x,p.y-b.y)<2.75;
+        const kind=close&&cycle%2===1?"ring":"burst";
+        const n=8+2*(region%3)+(elite?2:0);
         const angles=Array.from({length:n},(_,i)=>turn+i*2*Math.PI/n);
-        if(elite||final)for(const j of [-3,-2,-1,1,2,3])angles.push(turn+j*(final? .14:.18));
+        if(phase>=2||elite)for(const j of [-1,1])angles.push(turn+j*.19);
         b.plan={kind,angles};
+        // Lock a delayed line of fissures across the escape route.
+        if(phase===3||cycle%2===1){
+          const angle=turn+(region%2?Math.PI/2:0);
+          const offsets=phase===3?[-2,-1,0,1,2]:[-1,0,1];
+          for(const j of offsets){
+            const x=p.x+j*1.95*Math.cos(angle),y=p.y+j*1.95*Math.sin(angle);
+            if(!solid(next,x,y))next.hazards.push({x,y,r:1.06,kind:"vent",life:2,arm:1.1+Math.abs(j)*.18,tick:.3});
+          }
+        }
       }
       if(!b.plan||b.mana>0)continue;
-      const plan=b.plan;b.plan=undefined;
-      b.mana=(elite?3.2:4.1)*(final? .79:1);
+      const plan=b.plan;b.plan=undefined;b.cycle=(b.cycle??0)+1;
+      b.xp=1.15;
+      b.mana=[0,3.05,2.55,2.12][phase]!-(elite ? .18 : 0);
       b.attackUntil=next.clock+.4;
-      if(plan.kind==="heal")b.hp=Math.min(b.maxHp,b.hp+Math.round(b.maxHp*.1));
-      else if(plan.kind==="ring"){
+      if(plan.kind==="ring"){
         next.hazards.push({x:b.x,y:b.y,r:2.6,kind:"vent",life:.59,arm:.26,tick:.2});
       }else{
-        const speed=(elite?5.4:4.3)*(final?1.15:1);
-        for(const a of plan.angles)next.shots.push({x:b.x,y:b.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,life:2.6,dmg:elite?6:4});
+        const speed=4.65+phase*.38+(elite ? .45 : 0);
+        for(const angle of plan.angles)next.shots.push({x:b.x,y:b.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:3.6,dmg:5+phase+(elite?1:0)});
       }
     }
     const kept: Shot[] = [];
@@ -2615,8 +2686,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if (p.alive && Math.hypot(s.x - p.x, s.y - p.y) < 0.38) {
         if(next.iframe>0){if(!next.slowTime)impact(next,p,0,"dodge");}
         else if((next.hurtUntil??0)<=next.clock){
-          impact(next,p,s.dmg,"hurt");next.hurtUntil=next.clock+.32;
-          p.hp -= s.dmg;
+          const damage=Math.max(1,s.dmg-2*stacks(next,5));
+          impact(next,p,damage,"hurt");next.hurtUntil=next.clock+.32;
+          p.hp -= damage;
           next.shake = 1;
           if (p.hp <= 0) {
             p.hp = 0;
@@ -2668,7 +2740,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
     next.basinShots = basinKept;
     next.basinImpacts = (next.basinImpacts ?? []).map((effect) => ({ ...effect, life: effect.life - stepDt })).filter((effect) => effect.life > 0);
-    const beat = Math.floor(next.clock / 7);
+    const beat = Math.floor(next.clock / (next.arena===2?4:7));
     if (next.wave > 1 && beat > next.turn) {
       next.turn = beat;
       spawnHazard(next);
@@ -2685,7 +2757,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
           continue;
         }
         if(dist<h.r&&next.iframe>0&&!next.slowTime)impact(next,p,0,"dodge");
-        if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:6);
+        if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:h.tick===.2?8:6);
         L(next, "The crack bursts.", "裂隙爆开。");
         continue;
       }
@@ -2724,6 +2796,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       dropSealed(next, p.x + 0.9, p.y);
       L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");
     } else {
+      if(next.wave%5===2){
+        const pool=blessings.map((_,i)=>i);
+        next.draft=Array.from({length:3},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0]!);
+        next.shots=[];next.iframe=Math.max(next.iframe,.45);
+      }
       next.wave += 1;
       next.floor = next.wave;
       next.hazards = [];

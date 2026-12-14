@@ -27,7 +27,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave,
+  nextWave, blessings, chooseBlessing,
   extract,
   adoptPet,
   upgradeHearth,
@@ -1289,10 +1289,25 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
   }
   c.globalAlpha=1;
   if(g.slowTime){c.strokeStyle="rgba(108,238,255,"+g.slowTime*1.8+")";c.lineWidth=12;c.strokeRect(0,0,w,h);}
-  const boss=g.actors.find(e=>e.alive&&e.plan);
+  const boss=g.actors.find(e=>e.alive&&e.rank.includes("boss"));
+  c.textAlign="center";
+  if(boss){
+    const area=regions[regionIndex(g.wave)],phase=boss.phase??1;
+    const width=Math.min(340,w*.62),left=(w-width)/2;
+    c.fillStyle="#160d1df0";c.fillRect(left-5,52,width+10,32);
+    c.fillStyle=phase===3?"#ff724d":"#ffe2ae";c.font="bold 13px system-ui";
+    c.fillText(area[g.lang==="zh"?2:3]+"  ·  "+["","I","II","III"][phase]+"   "+boss.hp+" / "+boss.maxHp,w/2,67);
+    c.fillStyle="#51323b";c.fillRect(left,72,width,7);
+    c.fillStyle=phase===3?"#ff452e":phase===2?"#ff8941":"#e65066";c.fillRect(left,72,width*boss.hp/boss.maxHp,7);
+    c.fillStyle="#fff1ba";for(const point of [.3,.68])c.fillRect(left+width*point,71,2,9);
+  }else if((g.chain??0)>1&&(g.chainUntil??0)>time){
+    c.font="bold 15px system-ui";c.fillStyle="#ffdc80";c.strokeStyle="#241522";c.lineWidth=4;
+    const label=(g.lang==="zh"?"连杀 ":"Chain ")+g.chain+"   +"+Math.min(8,(g.chain??1)-1)+(g.lang==="zh"?" 金币":" gold");
+    c.strokeText(label,w/2,76);c.fillText(label,w/2,76);
+  }
   if(boss?.plan){
     const zh=g.lang==="zh",label=boss.plan.kind==="heal"?(zh?"首领恢复":"Mending"):boss.plan.kind==="ring"?(zh?"冲击波 · 拉开距离":"Shockwave · Retreat"):(zh?"弹幕 · 避开射线":"Barrage · Avoid lines");
-    c.font="bold 14px system-ui";c.textAlign="center";c.fillStyle="#230e1bea";c.fillRect(w/2-99,56,198,28);c.fillStyle="#ffd198";c.fillText(label,w/2,75);
+    c.font="bold 14px system-ui";c.textAlign="center";c.fillStyle="#230e1bea";c.fillRect(w/2-99,86,198,25);c.fillStyle="#ffd198";c.fillText(label,w/2,104);
   }
   c.restore();
 }
@@ -1415,6 +1430,19 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
   if (g.zone === "dungeon") { 
     ctx.save();
+    // The simulation uses floor(x,y); actors are drawn at x+.5,y+.5.
+    for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+      const px=ox+(x+.5)*tile,py=oy+(y+.5)*tile;
+      if(px>w||py>h||px+tile<0||py+tile<0||g.tiles[tileIndex(x,y)])continue;
+      ctx.fillStyle=g.arena===2?"#490f19c9":"#0b0815ce";
+      ctx.fillRect(px,py,tile+1,tile+1);
+      ctx.fillStyle=g.arena===2?"#ff884e":regions[regionIndex(g.wave)][4];
+      const edge=Math.max(2,tile*.045);
+      if(g.tiles[tileIndex(x+1,y)])ctx.fillRect(px+tile-edge,py,edge,tile);
+      if(g.tiles[tileIndex(x-1,y)])ctx.fillRect(px,py,edge,tile);
+      if(g.tiles[tileIndex(x,y+1)])ctx.fillRect(px,py+tile-edge,tile,edge);
+      if(g.tiles[tileIndex(x,y-1)])ctx.fillRect(px,py,tile,edge);
+    }
     for(const foe of g.actors){
       const cue=foe.intent;
       if(!foe.alive || !cue || cue.remaining<=0)continue;
@@ -1589,7 +1617,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const row=guardian?12+regionIndex(g.wave):creatureRows[a.kind];
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
       (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
-    const scale=guardian?1.62:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
+    const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
     if(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x)){
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, 1-g.iframe/.26);
     }
@@ -1598,7 +1626,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
       ctx.font = `bold ${Math.max(8, Math.floor(tile * 0.22))}px ui-monospace`;
       ctx.textAlign = "center";
-      ctx.fillText(a.affix === "swift" ? "S" : a.affix === "bulwark" ? "B" : a.affix === "siphon" ? "V" : "!", ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.18);
+      ctx.fillText(a.affix === "swift" ? "S" : a.affix === "bulwark" ? "B" : a.affix === "siphon" ? "V" : a.affix==="split"?"×2":a.affix==="rage"?"R":"!", ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.18);
       ctx.restore();
     }
     if (a.kind === "player" && g.attackCd > 0.08) {
@@ -2042,7 +2070,7 @@ export function RogueGame() {
         const canvas = canvasRef.current;
         if (canvas) paint(canvas, next, next.shake);
         acc += dt;
-        if (next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
+        if (next.draft!==g.draft || next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
           acc = 0;
           setGame(next);
         }
@@ -2127,7 +2155,7 @@ export function RogueGame() {
         )}
         {game?.zone==="dungeon" && (
           <div className="pointer-events-none absolute left-3 top-3 rounded-card border border-line bg-[#120e20e8] px-3 py-2 text-sm font-bold" style={{color:regions[regionIndex(game.wave)][4]}}>
-            {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave} · {Math.floor(game.clock)}s
+            {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave} · {(lang==="zh"?["狭廊","遗迹","熔洞"]:["Hall","Ruins","Lava"])[game.arena??0]}
           </div>
         )}
         {!started && (
@@ -2235,6 +2263,20 @@ export function RogueGame() {
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+        )}
+        {game?.draft && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center overflow-auto bg-black/75 p-3">
+            <div className="panel w-full max-w-md rounded-card border border-line bg-surface p-4">
+              <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福 · 本次冒险生效":"Choose a blessing for this run"}</h2>
+              {game.draft.map(id=>{
+                const boon=blessings[id]!;
+                return <button type="button" key={id} className="mt-2 flex w-full items-center justify-between gap-3 rounded-card border border-line bg-surface-2 p-3 text-left hover:border-amber-300" onClick={()=>apply(g=>chooseBlessing(g,id))}>
+                  <strong className="shrink-0 text-amber-200">{boon[lang==="zh"?0:1]}</strong>
+                  <span className="text-sm">{boon[lang==="zh"?2:3]}</span>
+                </button>;
+              })}
             </div>
           </div>
         )}

@@ -76,9 +76,26 @@ const EMBER = "#e07a3d";
 const PARCHMENT = "#e7d7b8";
 const BLOOD = "#c4513a";
 
-// Cache one transparent pixel cell per class, action and frame.
+// Four 128px cells per row. All feet share a baseline at y=103.
+const paintedSheets:Record<string,HTMLImageElement|null> = Object.fromEntries(
+  ["archer","wizard","assassin","cleric","berserker"].map(id=>[id,loadCanvasImage("/"+id+"-frames.webp")])
+);
+// Retain the embedded pixel animation for offline or failed loads.
 const heroCells = new Map<string, HTMLCanvasElement>();
 function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:number, progress:number, pose:string) {
+  const sheet=paintedSheets[id];
+  if(sheet?.complete && sheet.naturalWidth===512 && sheet.naturalHeight===512){
+    const row=pose==="attack"?2:pose==="hurt"?3:pose==="run"?1:0;
+    const frame=row>=2 ? Math.min(3,Math.max(0,Math.floor(progress*4))) :
+      Math.floor(clock*(row===1?10:3.5))%4;
+    const span=Math.round(size*1.92);
+    ctx.save();
+    ctx.imageSmoothingEnabled=true;
+    ctx.imageSmoothingQuality="high";
+    ctx.drawImage(sheet,frame*128,row*128,128,128,-Math.round(span/2),-Math.round(span*.59),span,span);
+    ctx.restore();
+    return;
+  }
   const run=pose==="run", hit=pose==="hurt", strike=pose==="attack";
   const f=strike?Math.min(5,Math.floor(progress*7)):Math.floor(clock*(run?12:hit?9:4))%6;
   const key=id+pose+f;
@@ -214,8 +231,8 @@ function HeroPortrait({id}:{id:string}){
     if(!c)return;
     const render=()=>{
       c.clearRect(0,0,200,200);
-      c.save();c.translate(96,144);
-      paintHero(c,id,135,performance.now()/1000,0,"idle");c.restore();
+      c.save();c.translate(100,126);
+      paintHero(c,id,132,performance.now()/1000,0,"idle");c.restore();
     };
     render();
     const timer=window.setInterval(render,125);
@@ -916,7 +933,7 @@ function drawFrameAtlas(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement |
   return true;
 }
 
-function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle", facingLeft=false) {
+function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle", facingLeft=false, hurtProgress=0) {
   ctx.save();
   ctx.translate(cx, cy);
   const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
@@ -993,7 +1010,7 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       ctx.restore();
     } else {
       if(facingLeft)ctx.scale(-1,1);
-      paintHero(ctx,classId,s,clock,attack,gKnightPose);
+      paintHero(ctx,classId,s,clock,gKnightPose==='hurt'?hurtProgress:attack,gKnightPose);
 
 
 
@@ -1446,9 +1463,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const attackMax = a.classId === "archer" ? 0.38 : 0.48;
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
     const playerPose = a.kind === "player"
-      ? g.iframe > 0 ? "hurt" : g.attackCd > 0.06 ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
+      ? g.iframe > 0 ? "hurt" : g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
       : "idle";
-    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0);
+    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, 1-g.iframe/.26);
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";

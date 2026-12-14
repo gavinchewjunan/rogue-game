@@ -80,9 +80,10 @@ const BLOOD = "#c4513a";
 const paintedSheets:Record<string,HTMLImageElement|null> = Object.fromEntries(
   ["archer","wizard","assassin","cleric","berserker"].map(id=>[id,loadCanvasImage("/"+id+"-frames.webp")])
 );
+paintedSheets.knight = loadCanvasImage("/knight-cobalt.webp");
 // Retain the embedded pixel animation for offline or failed loads.
 const heroCells = new Map<string, HTMLCanvasElement>();
-function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:number, progress:number, pose:string) {
+function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:number, progress:number, pose:"idle"|"run"|"attack"|"hurt") {
   const sheet=paintedSheets[id];
   if(sheet?.complete && sheet.naturalWidth===512 && sheet.naturalHeight===512){
     const row=pose==="attack"?2:pose==="hurt"?3:pose==="run"?1:0;
@@ -94,6 +95,11 @@ function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:
     ctx.imageSmoothingQuality="high";
     ctx.drawImage(sheet,frame*128,row*128,128,128,-Math.round(span/2),-Math.round(span*.59),span,span);
     ctx.restore();
+    return;
+  }
+  if(id==="knight"){
+    if(!drawFrameAtlas(ctx,KNIGHT_FRAMES,size,clock,pose,progress))
+      drawClassHero(ctx,id,size,clock,pose==="attack"?progress:0,pose);
     return;
   }
   const run=pose==="run", hit=pose==="hurt", strike=pose==="attack";
@@ -399,7 +405,7 @@ function loadCanvasImage(src: string): HTMLImageElement | null {
   return image;
 }
 
-const HERO = loadCanvasImage("/player.png");
+
 const FATFISH_HERO = loadCanvasImage("/fatfish.png");
 
 const SIGNS: { id: string; x: number; y: number; src: string; zh: string; en: string }[] = [
@@ -997,30 +1003,9 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       } else {
         ctx.beginPath(); ctx.arc(0, -r * 0.2, r * 0.7, 0, Math.PI * 2); ctx.fill();
       }
-    } else if (classId === "knight") {
-      // Prefer the hand-painted frame atlas as the single source of the knight.
-      // Fall back to the procedural renderer only while the atlas is unavailable.
-      ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-      ctx.shadowBlur = 0;
-      ctx.filter = "none";
-      const atlasDrawn = drawFrameAtlas(ctx, KNIGHT_FRAMES, s, clock, gKnightPose, attack);
-      if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack);
-      ctx.restore();
     } else {
       if(facingLeft)ctx.scale(-1,1);
       paintHero(ctx,classId,s,clock,gKnightPose==='hurt'?hurtProgress:attack,gKnightPose);
-
-
-
-
-
-
-
-
-
-
     }
     // Base-class weapons are already part of their character renderer / knight atlas.
     // Drawing the generic overlay again caused two weapons to occupy the same hand.
@@ -1477,7 +1462,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     if (a.kind === "player" && g.attackCd > 0.08) {
       ctx.save();
       ctx.translate(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2);
-      drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
+      if(a.classId!=="knight" || !paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
       ctx.restore();
     }
   }
@@ -1957,7 +1942,7 @@ export function RogueGame() {
                 </div>
                 <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
                   <div className="title-character-glow" />
-                  {klass==="knight"||klass==="fatfish" ? <img src={klass === "fatfish" ? "/fatfish.png" : "/player.png"} alt="" className="title-character-art" /> : <HeroPortrait id={klass}/>}
+                  {klass==="fatfish" ? <img src="/fatfish.png" alt="" className="title-character-art" /> : <HeroPortrait id={klass}/>}
                 </div>
                 <div className="relative z-10 flex items-end justify-between gap-3">
                   <div>

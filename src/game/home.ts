@@ -19,13 +19,13 @@ export type Home = {
 const KEY = "rogue-home";
 
 export const PLACES: { id: PlaceId; x: number; y: number }[] = [
-  { id: "hearth", x: 6.5, y: 5.5 },
-  { id: "kennel", x: 10.5, y: 5.5 },
-  { id: "farm", x: 7.5, y: 15.5 },
-  { id: "casino", x: 24.5, y: 15.5 },
-  { id: "dock", x: 29.5, y: 15.5 },
-  { id: "gate", x: 16.5, y: 16.6 },
-  { id: "tailor", x: 16.5, y: 4.2 },
+  { id: "hearth", x: 6.5, y: 7.65 },
+  { id: "kennel", x: 11, y: 7.65 },
+  { id: "farm", x: 6.5, y: 14.1 },
+  { id: "casino", x: 23.8, y: 17.45 },
+  { id: "dock", x: 30.4, y: 15 },
+  { id: "gate", x: 16.5, y: 13.55 },
+  { id: "tailor", x: 17, y: 7.5 },
 ];
 
 export const PETS: { id: PetId; cost: number; zh: string; en: string; zhEffect: string; enEffect: string }[] = [

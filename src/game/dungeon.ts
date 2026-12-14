@@ -1025,26 +1025,32 @@ function carve(tiles: Tile[], x: number, y: number, w: number, h: number) {
 
 function spawnTown(classId: ClassId, lang: Lang): Game {
   const tiles = new Array<Tile>(MAP_W * MAP_H).fill(0);
-  carve(tiles, 4, 8, 26, 5);
-  carve(tiles, 14, 6, 6, 13);
-  carve(tiles, 14, 2, 6, 5);
-  carve(tiles, 4, 3, 8, 5);
-  carve(tiles, 22, 3, 8, 5);
-  carve(tiles, 4, 13, 8, 5);
-  carve(tiles, 22, 13, 6, 5);
-  carve(tiles, 28, 13, 5, 5);
-  tiles[idx(16, 17)] = 2;
-  const hero = makeHero(classId, 1, 16.5, 10.5);
+  carve(tiles, 4, 9, 26, 2);
+  carve(tiles, 6, 7, 2, 2);
+  carve(tiles, 10, 7, 2, 2);
+  carve(tiles, 16, 7, 2, 2);
+  carve(tiles, 26, 7, 3, 2);
+  carve(tiles, 6, 11, 1, 7);
+  carve(tiles, 5, 13, 3, 2);
+  carve(tiles, 16, 11, 2, 3);
+  carve(tiles, 23, 11, 2, 1);
+  carve(tiles, 26, 11, 2, 2);
+  carve(tiles, 27, 13, 1, 4);
+  carve(tiles, 27, 14, 6, 2);
+  carve(tiles, 23, 17, 4, 1);
+  carve(tiles, 26, 16, 1, 1);
+  tiles[idx(16, 13)] = 2;
+  const hero = makeHero(classId, 1, 17, 10.15);
   const gold = applyMeta(hero);
   const actors: Actor[] = [
     hero,
-    { ...makeHero("knight", 2, 25.5, 5.5), kind: "merchant", name: "vault merchant", hp: 1, maxHp: 1, atk: 0, def: 0 },
-    { ...makeHero("knight", 3, 6.5, 5.5), kind: "potion", name: "hearth", hp: 1, maxHp: 1, atk: 0, def: 0 },
-    { ...makeHero("knight", 4, 10.5, 5.5), kind: "potion", name: "kennel", hp: 1, maxHp: 1, atk: 0, def: 0 },
-    { ...makeHero("knight", 5, 7.5, 15.5), kind: "potion", name: "farm", hp: 1, maxHp: 1, atk: 0, def: 0 },
-    { ...makeHero("knight", 6, 24.5, 15.5), kind: "potion", name: "casino", hp: 1, maxHp: 1, atk: 0, def: 0 },
-    { ...makeHero("knight", 7, 29.5, 15.5), kind: "potion", name: "dock", hp: 1, maxHp: 1, atk: 0, def: 0 },
-    { ...makeHero("knight", 8, 16.5, 4.2), kind: "potion", name: "tailor", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 2, 27.5, 7.7), kind: "merchant", name: "vault merchant", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 3, 6.5, 7.65), kind: "potion", name: "hearth", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 4, 11, 7.65), kind: "potion", name: "kennel", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 5, 6.5, 14.1), kind: "potion", name: "farm", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 6, 23.8, 17.45), kind: "potion", name: "casino", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 7, 30.4, 15), kind: "potion", name: "dock", hp: 1, maxHp: 1, atk: 0, def: 0 },
+    { ...makeHero("knight", 8, 17, 7.5), kind: "potion", name: "tailor", hp: 1, maxHp: 1, atk: 0, def: 0 },
   ];
   const g: Game = {
     floor: 0,

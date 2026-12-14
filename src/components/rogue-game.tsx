@@ -247,9 +247,6 @@ function HeroPortrait({id}:{id:string}){
   return <canvas ref={ref} width={200} height={200} className="title-character-art" style={{imageRendering:"pixelated"}} aria-hidden="true"/>;
 }
 
-
-
-
 const KNIGHT_FRAMES = typeof Image !== "undefined" ? new Image() : null;
 if (KNIGHT_FRAMES) KNIGHT_FRAMES.src = "/knight-frames.webp";
 
@@ -407,43 +404,6 @@ function loadCanvasImage(src: string): HTMLImageElement | null {
 
 
 const FATFISH_HERO = loadCanvasImage("/fatfish.png");
-
-const SIGNS: { id: string; x: number; y: number; src: string; zh: string; en: string }[] = [
-  { id: "home", x: 7.2, y: 4.6, src: "/home/house.svg", zh: "家", en: "Home" },
-  { id: "shop", x: 25.2, y: 4.6, src: "/home/shop.svg", zh: "商店", en: "Shop" },
-  { id: "farm", x: 7.2, y: 14.4, src: "/home/garden.jpg", zh: "回声田", en: "Field" },
-  { id: "casino", x: 24.2, y: 14.4, src: "/home/casino.jpg", zh: "赌场", en: "Table" },
-  { id: "dock", x: 30.2, y: 14.4, src: "/home/dock.jpg", zh: "码头", en: "Dock" },
-  { id: "kennel", x: 10.6, y: 4.6, src: "/home/pets.jpg", zh: "伙伴", en: "Pets" },
-  { id: "gate", x: 16, y: 16.6, src: "/home/gate.svg", zh: "地牢", en: "Vault" },
-  { id: "tailor", x: 16.5, y: 3.4, src: "/home/tailor.svg", zh: "换角", en: "Roles" },
-];
-const SIGN_IMG: Record<string, HTMLImageElement | null> = {};
-for (const sign of SIGNS) {
-  SIGN_IMG[sign.id] = loadCanvasImage(sign.src);
-}
-
-function drawSign(ctx: CanvasRenderingContext2D, sign: (typeof SIGNS)[number], ox: number, oy: number, tile: number) {
-  const w = tile * 1.8;
-  const h = tile * 1.15;
-  const x = ox + sign.x * tile - w / 2;
-  const y = oy + sign.y * tile - h * 0.85;
-  ctx.fillStyle = "#3a2a1c";
-  ctx.fillRect(x - 2, y - 2, w + 4, h + 16);
-  ctx.fillStyle = "#120e0b";
-  ctx.fillRect(x, y, w, h);
-  const img = SIGN_IMG[sign.id];
-  if (img?.complete && img.naturalWidth > 0) ctx.drawImage(img, x, y, w, h);
-  else {
-    ctx.strokeStyle = PARCHMENT;
-    ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
-  }
-  ctx.fillStyle = PARCHMENT;
-  ctx.font = `${Math.max(9, Math.floor(tile * 0.28))}px "IBM Plex Mono", ui-monospace, monospace`;
-  ctx.textAlign = "center";
-  ctx.fillText(sign.zh, x + w / 2, y + h + 11);
-  ctx.textAlign = "left";
-}
 
 function shade(n: number) {
   return ((n * 73856093) ^ 0x9e3779b9) >>> 0;
@@ -1052,152 +1012,79 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
   ctx.restore();
 }
 
-function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number, tile: number, clock: number) {
-  const X=(x:number)=>ox+x*tile, Y=(y:number)=>oy+y*tile;
-  const rect=(x:number,y:number,w:number,h:number,c:string)=>{ctx.fillStyle=c;ctx.fillRect(X(x),Y(y),w*tile,h*tile);};
-  const glow=(x:number,y:number,r:number,c:string)=>{const q=ctx.createRadialGradient(X(x),Y(y),0,X(x),Y(y),r*tile);q.addColorStop(0,c);q.addColorStop(1,"rgba(0,0,0,0)");ctx.fillStyle=q;ctx.fillRect(X(x-r),Y(y-r),r*tile*2,r*tile*2);};
-  const stroke=(x:number,y:number,w:number,c:string)=>{ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,tile*.025);ctx.beginPath();ctx.moveTo(X(x),Y(y));ctx.lineTo(X(x+w),Y(y));ctx.stroke();};
-
-  // Soft cast shadows ground each structure in the town diorama.
-  ctx.save(); ctx.globalAlpha=.38; ctx.fillStyle="#08090d";
-  ctx.beginPath();ctx.ellipse(X(6.55),Y(6.78),tile*2.15,tile*.43,-.04,0,Math.PI*2);ctx.fill();
-  ctx.beginPath();ctx.ellipse(X(16.5),Y(5.02),tile*1.95,tile*.36,-.03,0,Math.PI*2);ctx.fill();
-  ctx.beginPath();ctx.ellipse(X(24.55),Y(16.35),tile*2.55,tile*.48,0,0,Math.PI*2);ctx.fill();
-  ctx.beginPath();ctx.ellipse(X(10.62),Y(6.38),tile*1.42,tile*.28,0,0,Math.PI*2);ctx.fill();ctx.restore();
-  // Layered pixel trees, stone planters and tiny lantern posts establish foreground depth.
-  const tree=(x:number,y:number,scale:number=1)=>{
-    ctx.save();ctx.translate(X(x),Y(y));ctx.scale(scale,scale);
-    ctx.fillStyle="rgba(0,0,0,.28)";ctx.beginPath();ctx.ellipse(0,tile*.18,tile*.42,tile*.15,0,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle="#493326";ctx.fillRect(-tile*.09,-tile*.12,tile*.18,tile*.48);
-    for(const [dx,dy,r,col] of [[-.18,-.35,.34,"#294536"],[.14,-.48,.38,"#36583d"],[0,-.72,.34,"#496b45"],[.27,-.22,.23,"#3d6042"]] as const){
-      ctx.fillStyle=col;ctx.fillRect(dx*tile-r*tile*.72,dy*tile-r*tile*.58,r*tile*1.45,r*tile*1.25);
-      ctx.fillStyle="rgba(174,196,126,.18)";ctx.fillRect(dx*tile-r*tile*.42,dy*tile-r*tile*.48,r*tile*.5,r*tile*.18);
-      ctx.fillStyle="rgba(9,19,16,.22)";ctx.fillRect(dx*tile+r*tile*.35,dy*tile-r*tile*.12,r*tile*.28,r*tile*.6);
+const harbor = loadCanvasImage("/spring-harbor.webp");
+function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number){
+  const t=g.clock;
+  ctx.save();
+  ctx.translate(ox,oy);
+  ctx.imageSmoothingEnabled=false;
+  if(harbor?.complete && harbor.naturalWidth){
+    ctx.drawImage(harbor,0,0,MAP_W*tile,MAP_H*tile);
+  }else{
+    for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+      ctx.fillStyle=g.tiles[tileIndex(x,y)]?"#eebf78":x>=28&&y>11?"#339faa":"#56854c";
+      ctx.fillRect(x*tile,y*tile,tile,tile);
     }
+  }
+  ctx.save();
+  ctx.scale(tile,tile);
+  // Reflections stay in open water beyond the planks and boat.
+  for(let i=0;i<45;i++){
+    const phase=t*2.6+i*17;
+    const x=29.8+shade(47*i+5)%405/100+.06*Math.cos(phase);
+    const y=(i%2?12.5:17.55)+(shade(71*i+3)%145)/100;
+    const pulse=Math.max(0,Math.sin(phase));
+    ctx.globalAlpha=pulse*.85;
+    ctx.fillStyle="#fffed9";
+    ctx.fillRect(x,y,.04+pulse*.16,.034);
+    if(i%4===0)ctx.fillRect(x+.08,y-.055,.034,.14);
+  }
+  for(const [x,y] of [[5.16,2.56],[8.1,2.68],[22.4,12.05],[28.33,2.87]]){
+    for(let i=0;i<5;i++){
+      const age=(t*.34+i*.2+x)%1;
+      const width=.13+age*.28;
+      ctx.globalAlpha=.42*(1-age);
+      ctx.fillStyle="#fff8dd";
+      ctx.fillRect(x+age*.55+.09*Math.sin(age*7+t)-width/2,y-age*1.8,width,width*.68);
+    }
+  }
+  ctx.globalAlpha=1;
+  for(const [x,y] of [[14.28,17.3],[17.67,17.3],[33.08,13.72],[21.53,14.6],[26.08,14.6],[15.81,5.8],[18.22,5.8]]){
+    const r=.55+Math.sin(t*4+x)*.08;
+    const glow=ctx.createRadialGradient(x,y,0,x,y,r);
+    glow.addColorStop(0,"#fff9a7ac");glow.addColorStop(1,"#ffba3700");
+    ctx.fillStyle=glow;ctx.fillRect(x-r,y-r,r*2,r*2);
+  }
+  // Windblown cherry petals.
+  for(let i=0;i<50;i++){
+    const x=(i*13.23+t*.24+Math.sin(t+i)*.12)%34,y=(i*7.73+t*(.3+i%3*.075))%22;
+    ctx.fillStyle=i%2?"#ffd4e5":"#fff4bb";
+    ctx.fillRect(x,y,.05+.05*Math.abs(Math.cos(t*3+i)),.06);
+  }
+  ctx.restore();
+  const signs:[string,number,number,string,string][]=[
+    ["hearth",6.65,4,"家","Home"],["kennel",11,5,"伙伴","Pets"],
+    ["tailor",17,2.85,"换角大厅","Guild"],["shop",27,4.1,"商店","Shop"],
+    ["farm",6.5,12.3,"回声田","Field"],["casino",23.8,13.5,"赌场","Casino"],
+    ["dock",30.4,13.45,"码头","Pier"],["gate",16.5,15.3,"地牢","Vault"]
+  ];
+  const font=Math.max(11,Math.round(tile*.36));
+  ctx.font="bold "+font+"px system-ui,sans-serif";
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  for(const [id,x,y,zh,en] of signs){
+    const near=id==="shop"?g.shopNear:g.place===id;
+    const label=(near?"E  ":"")+(g.lang==="zh"?zh:en);
+    const w=Math.ceil(ctx.measureText(label).width/2)+9,h=font+9;
+    ctx.save();ctx.translate(Math.round(x*tile),Math.round(y*tile));
+    ctx.fillStyle="#452636";ctx.fillRect(-w-2,-h-2,2*w+4,h+6);
+    ctx.fillStyle=near?"#fffcc1":"#efbc73";ctx.fillRect(-w,-h,2*w,h+1);
+    ctx.fillStyle=near?"#265841":"#683b30";ctx.fillRect(1-w,2-h,2*w-2,h-3);
+    ctx.fillStyle="#fff6ce";ctx.fillText(label,0,1-h/2);
     ctx.restore();
-  };
-  tree(2.5,8.2,.9);tree(11.7,8.4,.78);tree(20.2,8.5,1.02);tree(27.1,11.9,.72);
-  for(const [lx,ly] of [[12.8,9.4],[20.1,11.2],[27.2,17.5]] as const){
-    ctx.fillStyle="#44342a";ctx.fillRect(X(lx)-tile*.045,Y(ly)-tile*.05,tile*.09,tile*.48);
-    ctx.fillStyle="#b17a42";ctx.fillRect(X(lx)-tile*.13,Y(ly)-tile*.12,tile*.26,tile*.18);
-    glow(lx,ly-.1,.9,"rgba(255,183,94,.20)");
-    ctx.fillStyle="#ffe0a1";ctx.fillRect(X(lx)-tile*.055,Y(ly)-tile*.09,tile*.11,tile*.11);
   }
-  // Moonlit sea with moving highlights.
-  const tide=ctx.createLinearGradient(X(28),0,X(33),0);
-  tide.addColorStop(0,"#286473");tide.addColorStop(.35,"#16465c");tide.addColorStop(1,"#101f40");
-  ctx.fillStyle=tide;ctx.fillRect(X(28),Y(13),5*tile,5*tile);
-  for(let i=0;i<36;i++){
-    const y=13.08+i*.135, wave=Math.sin(i*7+clock*1.6);
-    rect(31.5+wave*.24,y,.14+.19*(1+Math.sin(i*11+clock)),.04,"#a9efff42");
-    rect(28,y,.07+.04*wave,.09,"#88d5ca66");
-    if(y>16)for(const x of [28.35,32.12])rect(x+wave*.07,y,.13+.07*wave,.054,"#ffb55766");
-  }
-  for(let row=0;row<5;row++)for(let i=0;i<4;i++){
-    const x=28.15+i*1.12+Math.sin(clock*1.25+row*1.7+i)*.12,y=13.25+row*.86+Math.sin(clock*2+row+i)*.05;
-    stroke(x,y,.42,"rgba(118,190,202,.45)");stroke(x+.5,y+.18,.22,"rgba(205,225,216,.22)");
-    const shimmer=(Math.sin(clock*3.4+row*2+i*1.3)+1)*.5;
-    ctx.fillStyle="rgba(218,244,238,"+(0.08+shimmer*.24)+")";
-    ctx.fillRect(X(x+.16),Y(y+.12),tile*(.06+shimmer*.12),Math.max(1,tile*.025));
-  }
-  // Occasional silver pixel ripples and a tiny fish silhouette under the pier.
-  for(let i=0;i<3;i++){
-    const fx=29.1+i*.92+Math.sin(clock*1.4+i)*.18,fy=16.75+Math.sin(clock*2+i)*.08;
-    ctx.fillStyle="rgba(130,190,205,.22)";ctx.fillRect(X(fx),Y(fy),tile*.18,tile*.055);
-    ctx.fillRect(X(fx+tile*.12/tile),Y(fy-tile*.04/tile),tile*.06,tile*.06);
-  }
-  rect(27.78,13,.22,5,"#55432f");glow(29.4,14.2,3.2,"rgba(48,158,193,.20)");
-  // Timber pier, mooring posts, warm lamps and a bobbing fishing boat.
-  rect(28.15,14.45,4.25,1.5,"#493326");rect(28.15,14.45,4.25,.12,"#98704a");
-  rect(28.15,15.92,4.25,.16,"#221a21");
-  for(let i=0;i<10;i++){
-    const x=28.17+i*.42;
-    rect(x,14.55,.395,1.36,["#83543b","#986343","#764833"][i%3]);
-    rect(x,14.55,.04,1.33,"#d29c67");
-    rect(x+.18,14.75+i%3*.17,.032,.55,"#51312d");
-    for(const y of [14.66,15.76])rect(x+.17,y,.06,.06,"#342330");
-  }
-  rect(28.05,14.18,.24,2.05,"#6b5037");rect(32.15,14.18,.24,2.05,"#6b5037");
-  for(const [x,y] of [[28.35,14.28],[32.12,14.28]] as const){glow(x,y,1.1,"rgba(255,188,104,.35)");ctx.fillStyle="#ffd58e";ctx.beginPath();ctx.arc(X(x),Y(y),tile*.07,0,Math.PI*2);ctx.fill();}
-  const by=17.05+Math.sin(clock*1.8)*.055;ctx.fillStyle="#65452f";ctx.beginPath();ctx.moveTo(X(29.2),Y(by));ctx.lineTo(X(31.1),Y(by));ctx.lineTo(X(30.75),Y(by+.34));ctx.lineTo(X(29.55),Y(by+.34));ctx.closePath();ctx.fill();
-  ctx.strokeStyle="#c4b08b";ctx.lineWidth=tile*.035;ctx.beginPath();ctx.moveTo(X(30.12),Y(by-.58));ctx.lineTo(X(30.12),Y(by));ctx.lineTo(X(30.72),Y(by-.16));ctx.stroke();
-
-  // Casino facade with illuminated marquee, stained glass and gold bulbs.
-  glow(24.6,15.2,4.2,"rgba(239,157,58,.30)");
-  rect(22.25,13.15,4.7,3.1,"#211521");rect(22.05,13,4.95,.34,"#7c3c3b");rect(22.28,13.42,4.62,2.55,"#422333");rect(22.02,13.02,5.02,.12,"#e7b66d");
-  for(let i=0;i<13;i++){const flicker=.72+.28*Math.sin(clock*5+i*1.7);ctx.globalAlpha=flicker;ctx.fillStyle=Math.floor(clock*3+i)%3===0?"#fff0b0":"#e8a94e";ctx.shadowColor="#ffc56c";ctx.shadowBlur=tile*.2;ctx.beginPath();ctx.arc(X(22.18+i*.39),Y(13.18),tile*(.04+(i%3)*.008),0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;ctx.shadowBlur=0;
-  // Animated stained-glass reflections and a glowing casino sign.
-  ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=.16+.08*Math.sin(clock*2.6);
-  const signGlow=ctx.createLinearGradient(X(22.4),Y(13.55),X(26.7),Y(13.55));signGlow.addColorStop(0,"#e96c78");signGlow.addColorStop(.5,"#f7d17e");signGlow.addColorStop(1,"#8b7fe1");
-  ctx.fillStyle=signGlow;ctx.fillRect(X(22.48),Y(13.52),tile*4.25,tile*.11);ctx.restore();
-  for(const x of [22.7,24,25.3]){rect(x,14,.82,1.15,"#f1b85c");rect(x+.08,14.08,.66,1,"#7d3a39");} 
-  for(const x of [22.7,24,25.3]){
-    glow(x+.4,14.55,1.1,"#ff853c44");
-    for(let j=0;j<3;j++)for(let k=0;k<2;k++)
-      rect(x+.12+k*.31,14.13+j*.31,.25,.26,["#ffbf63","#ff8761","#ffdba2"][(j+k)%3]);
-  }
-  for(let i=0;i<15;i++)rect(22.55+i*.28,13.54,.09,.09,(i+Math.floor(clock*3))%4?"#ffa35c":"#fffbd0");
-  glow(24.5,16.6,1.6,"#ff804333");
-  rect(24.05,15.3,.9,1.25,"#a96a42");rect(24.14,15.38,.72,1.17,"#25151a");
-  ctx.fillStyle="#ffe5a5";ctx.font=`bold ${Math.max(9,tile*.22)}px Georgia`;ctx.textAlign="center";ctx.fillText("✦",X(24.55),Y(13.86));
-
-  // Gothic tailor hall and warm timber home.
-  glow(16.5,4,2.6,"rgba(151,91,183,.18)");rect(14.8,2.7,3.35,2.15,"#201927");rect(14.65,2.62,3.65,.22,"#57405c");
-  ctx.fillStyle="#392b43";ctx.beginPath();ctx.moveTo(X(14.55),Y(2.78));ctx.lineTo(X(16.48),Y(1.78));ctx.lineTo(X(18.4),Y(2.78));ctx.closePath();ctx.fill();
-  for(const x of [15.25,17]){rect(x,3.15,.36,1.03,"#7b5592");rect(x+.14,3.2,.07,.95,"#d6b2e5");}
-  rect(16.05,3.75,.82,1.1,"#6e4c6c");rect(16.13,3.83,.66,1.02,"#241923");
-  // Roof ridge, deep eaves and timber framing add architectural depth.
-  rect(4.62,4.12,3.86,.13,"#a8794f"); rect(4.78,4.27,.13,2.38,"#38251d"); rect(8.18,4.27,.13,2.38,"#38251d");
-  ctx.strokeStyle="rgba(238,197,139,.55)";ctx.lineWidth=Math.max(1,tile*.035);ctx.beginPath();ctx.moveTo(X(4.58),Y(4.28));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.48),Y(4.28));ctx.stroke();
-  rect(6.08,5.18,.86,1.48,"#211711");rect(6.16,5.26,.7,1.4,"#57382a");rect(6.5,5.28,.055,1.35,"#c08c55");
-  for(const wx of [5.25,7.45]){rect(wx,4.72,.55,.7,"#f4c97a");rect(wx+.06,4.78,.43,.56,"#9b744e");ctx.fillStyle="rgba(255,244,198,.72)";ctx.fillRect(X(wx+.1),Y(4.82),tile*.12,tile*.08);}
-  // Chimney, drifting smoke pixels and roof shingle highlights.
-  rect(7.62,3.22,.42,.78,"#493025");rect(7.7,3.15,.26,.12,"#b27a4e");
-  for(let i=0;i<4;i++){
-    const drift=Math.sin(clock*1.3+i*.8)*.12;
-    const rise=(clock*.22+i*.24)%1;
-    ctx.globalAlpha=(1-rise)*.26;ctx.fillStyle="#c7b7a0";
-    ctx.fillRect(X(7.82+drift+rise*.16),Y(3.02-rise*.55),tile*(.07+rise*.04),tile*(.07+rise*.04));
-  }ctx.globalAlpha=1;
-  for(let row=0;row<3;row++)stroke(4.9,3.55+row*.22,3.25,"rgba(238,190,133,.22)");
-  // Farm beds with raised soil, planted rows and tiny leaves.
-  rect(4.15,13.15,7.1,3.9,"#344026");
-  for(let row=0;row<4;row++){
-    const yy=13.55+row*.82;
-    rect(4.45,yy,6.45,.34,"#60432c");
-    for(let col=0;col<10;col++){
-      const xx=4.68+col*.62;
-      ctx.strokeStyle="#81965a";ctx.lineWidth=Math.max(2,tile*.045);ctx.beginPath();ctx.moveTo(X(xx),Y(yy+.2));ctx.lineTo(X(xx-.08),Y(yy-.06));ctx.moveTo(X(xx),Y(yy+.2));ctx.lineTo(X(xx+.1),Y(yy-.08));ctx.stroke();
-    }
-  }
-  // Kennel eaves and recessed doorway create a miniature 3D facade.
-  rect(9.32,4.12,2.62,.12,"#b38a5a");rect(9.48,4.25,.12,1.9,"#39291f");rect(11.62,4.25,.12,1.9,"#39291f");
-  rect(10.05,5.05,1.15,1.15,"#241914");rect(10.12,5.12,1.01,1.08,"#0c0a09");
-  ctx.strokeStyle="rgba(226,188,135,.6)";ctx.lineWidth=Math.max(1,tile*.03);ctx.beginPath();ctx.moveTo(X(9.25),Y(4.2));ctx.lineTo(X(10.62),Y(3.35));ctx.lineTo(X(12),Y(4.2));ctx.stroke();
-  // Kennel and pet shelter with a little warm lantern.
-  rect(9.35,4.05,2.55,2.15,"#4b3b2d");rect(9.55,4.25,2.15,1.95,"#73533a");
-  ctx.fillStyle="#302019";ctx.beginPath();ctx.moveTo(X(9.25),Y(4.2));ctx.lineTo(X(10.62),Y(3.35));ctx.lineTo(X(12),Y(4.2));ctx.closePath();ctx.fill();
-  rect(10.05,5.05,1.15,1.15,"#241914");rect(10.16,5.16,.93,1.04,"#100d0b");
-  glow(11.5,4.55,.9,"rgba(255,190,111,.22)");
-  // Dungeon gate: heavy stone arch and iron bars.
-  rect(14.25,15.25,3.8,2.2,"#292522");
-  ctx.fillStyle="#65513c";ctx.beginPath();ctx.moveTo(X(14.25),Y(16.9));ctx.lineTo(X(14.25),Y(16.0));ctx.quadraticCurveTo(X(16.15),Y(13.45),X(18.05),Y(16));ctx.lineTo(X(18.05),Y(16.9));ctx.closePath();ctx.fill();
-  ctx.fillStyle="#130f0e";ctx.beginPath();ctx.moveTo(X(14.85),Y(16.9));ctx.lineTo(X(14.85),Y(16.05));ctx.quadraticCurveTo(X(16.15),Y(14.25),X(17.45),Y(16.05));ctx.lineTo(X(17.45),Y(16.9));ctx.closePath();ctx.fill();
-  for(let i=0;i<5;i++){ctx.strokeStyle="#9a805e";ctx.lineWidth=tile*.045;ctx.beginPath();ctx.moveTo(X(15.05+i*.28),Y(15.65));ctx.lineTo(X(15.05+i*.28),Y(16.9));ctx.stroke();}
-  glow(16.15,16.2,1.4,"rgba(185,81,44,.17)");
-  // Ancient runes pulse along the gate stones; the bars catch the ember light.
-  for(let i=0;i<5;i++){
-    const rx=14.55+i*.78,ry=15.48+(i%2)*.12;
-    ctx.globalAlpha=.35+.25*Math.sin(clock*2.2+i);
-    ctx.fillStyle="#d69b62";ctx.fillRect(X(rx),Y(ry),tile*.12,tile*.035);
-    ctx.fillRect(X(rx+.04),Y(ry-.06),tile*.035,tile*.11);
-  }ctx.globalAlpha=1;
-    glow(6.5,5.2,3,"rgba(230,132,61,.16)");rect(4.7,4.15,3.75,2.55,"#493426");rect(4.95,4.32,3.25,2.35,"#725038");
-  ctx.fillStyle="#38251d";ctx.beginPath();ctx.moveTo(X(4.42),Y(4.35));ctx.lineTo(X(6.55),Y(2.95));ctx.lineTo(X(8.55),Y(4.35));ctx.closePath();ctx.fill();
-  ctx.fillStyle="#85543b";ctx.beginPath();ctx.moveTo(X(4.55),Y(4.24));ctx.lineTo(X(6.55),Y(3.18));ctx.lineTo(X(8.42),Y(4.24));ctx.closePath();ctx.fill();
-  rect(6,5.15,1.05,1.52,"#2b1b16");
-  for(const x of [5.25,7.45]){rect(x,4.72,.55,.7,"#e7b86d");glow(x+.27,5,.75,"rgba(255,182,91,.26)");}
+  ctx.restore();
 }
+
 function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const parent = canvas.parentElement;
   if (!parent) return;
@@ -1221,9 +1108,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     playerMotionUntil = sampleNow + 150;
   }
   previousPlayerSample = { x: p.x, y: p.y };
-  const tile = Math.max(18, Math.min(48, Math.floor(Math.min(w / 14, h / 10))));
-  const ox = Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
-  const oy = Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
+  const town=g.zone==="town";
+  const tile = town ? Math.max(18,Math.ceil(w/MAP_W),Math.ceil(h/MAP_H),Math.floor(Math.min(w/19,h/14))) : Math.max(18, Math.min(48, Math.floor(Math.min(w / 14, h / 10))));
+  const ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
+  const oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 6 : 0));
+  if(town) drawHarbor(ctx,g,ox,oy,tile);
+  else {
 
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
@@ -1263,11 +1153,10 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       } else {
         const grit = shade(x * 13 + y) % 18;
         const floorGradient = ctx.createLinearGradient(sx, sy, sx + tile, sy + tile);
-        const townStone=vis&&g.zone==="town";
-        const moss=townStone&&Math.sin(x*.64+y*.43)+Math.cos(y*.74-x*.22)>.94;
-        floorGradient.addColorStop(0,townStone?(moss?"#496561":"#626179"):vis?"#78634c":"#33291f");
-        floorGradient.addColorStop(0.52, townStone?(moss?'#334f4d':'#48495f'):vis ? FLOOR_LIT : FLOOR_DIM);
-        floorGradient.addColorStop(1, townStone?(moss?'#243d41':'#34364b'):vis ? "#514131" : "#211a14");
+        floorGradient.addColorStop(0,vis?"#78634c":"#33291f");
+        floorGradient.addColorStop(.52,vis?FLOOR_LIT:FLOOR_DIM);
+        floorGradient.addColorStop(1,vis?"#514131":"#211a14");
+
         ctx.fillStyle = floorGradient;
         ctx.fillRect(sx, sy, tile, tile);
         if (vis) {
@@ -1292,27 +1181,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
           ctx.lineTo(sx + tile * 0.42, sy + tile * 0.7);
           ctx.stroke();
         }
-        if (vis && g.zone === "town") { 
-          if(moss){
-            for(let j=0;j<5;j++){
-              const px=sx+tile*(.1+((x*7+y*3+j*13)%31)/40),py=sy+tile*(.2+((y*7+j*3)%13)/20);
-              ctx.fillStyle="#749477";ctx.fillRect(px,py,2,3);
-              if((x+y+j)%7===0){ctx.fillStyle="#ffe291";ctx.fillRect(px,py-2,2,2);}
-            }
-          }
-          const detail = shade(x * 211 + y * 97);
-          if (detail % 11 === 0) { ctx.fillStyle = "rgba(191,173,132,.20)"; ctx.fillRect(sx+tile*.22,sy+tile*.62,tile*.08,tile*.035); ctx.fillRect(sx+tile*.32,sy+tile*.58,tile*.06,tile*.035); }
-          if (detail % 17 === 0 && x > 1 && y > 1) { ctx.fillStyle = "rgba(89,123,70,.5)"; ctx.fillRect(sx+tile*.68,sy+tile*.62,tile*.055,tile*.16); ctx.fillRect(sx+tile*.58,sy+tile*.7,tile*.12,tile*.045); }
-          const farm = x >= 4 && x <= 11 && y >= 13 && y <= 17;
-          const water = x >= 28 && x <= 32 && y >= 13 && y <= 17;
-          const house = x >= 4 && x <= 11 && y >= 3 && y <= 7;
-          const table = x >= 22 && x <= 27 && y >= 13 && y <= 17;
-          if (water) ctx.fillStyle = "#1c3a44";
-          else if (farm) ctx.fillStyle = "#3d4a28";
-          else if (house) ctx.fillStyle = "#4a3424";
-          else if (table) ctx.fillStyle = "#4a2430";
-          if (water || farm || house || table) ctx.fillRect(sx, sy, tile, tile);
-        }
+
         if (vis) {
           ctx.fillStyle = grit > 14 ? "rgba(18,14,11,0.25)" : "rgba(231,215,184,0.05)";
           ctx.fillRect(sx + (grit % 5), sy + ((grit * 3) % 5), 3, 2);
@@ -1331,7 +1200,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       }
     }
   }
-
+  }
   if (g.zone === "dungeon") {
     for (const h of g.hazards) {
       const hx = ox + h.x * tile;
@@ -1372,16 +1241,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
   }
 
-  if (g.zone === "town") {
-    drawTownLandmarks(ctx, ox, oy, tile, g.clock);
-    for (const sign of SIGNS) drawSign(ctx, sign, ox, oy, tile);
-  }
-
   const drawables = g.actors.filter((a) => a.alive && (a.kind === "player" || g.visible[tileIndex(a.x, a.y)]));
   // Painter's order: actors farther north render first, actors farther south render over them.
   // This keeps the town/dungeon perspective coherent instead of forcing the player above every foe.
   drawables.sort((a, b) => a.y - b.y || Number(a.kind === "player") - Number(b.kind === "player"));
   for (const a of drawables) {
+    if(town && a.kind!=="player")continue;
     if (a.name === "hearth" || a.name === "farm" || a.name === "dock" || a.name === "casino" || a.name === "kennel" || a.name === "tailor") {
       // Landmark buildings are drawn as complete scene art above; keep their
       // interaction actors invisible so no flat colored placeholder covers them.
@@ -1390,7 +1255,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const bob = a.kind === "player" ? Math.sin(g.clock * 7) * tile * 0.035 : 0;
     if (a.kind === "player" && a.classId === "fatfish") {
       ctx.save(); ctx.globalAlpha = 0.2 + (Math.sin(g.clock * 3.2) + 1) * 0.08; ctx.strokeStyle = "#9ecbff"; ctx.lineWidth = Math.max(1, tile * 0.045);
-      ctx.beginPath(); ctx.ellipse(ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.52, tile * (0.55 + Math.sin(g.clock * 4) * 0.035), tile * 0.18, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.ellipse(ox + a.x * tile + (town?0:tile/2), oy + a.y * tile + tile * (town?-.4:.52), tile * (0.55 + Math.sin(g.clock * 4) * 0.035), tile * 0.18, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     }
     if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
       const bx = ox + a.x * tile + tile / 2, by = oy + a.y * tile + tile / 2;
@@ -1420,8 +1285,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillStyle = finalPhase ? "#ff6554" : "#e7a94e"; ctx.fillRect(bx - bw / 2, hpY, bw * Math.max(0, a.hp / Math.max(1, a.maxHp)), bh);
       ctx.restore();
     }
-    const actorX = ox + a.x * tile + tile / 2;
-    const actorY = oy + a.y * tile + tile / 2 + bob;
+    const actorX = ox + a.x * tile + (town?0:tile/2);
+    const actorY = oy + a.y * tile + tile*(town?-.4:.5) + bob;
+    if(town){
+      ctx.fillStyle="#39233755";ctx.beginPath();
+      ctx.ellipse(actorX,oy+a.y*tile,tile*.35,tile*.095,0,0,Math.PI*2);ctx.fill();
+    }
     // Keep subtle floor contact shadows for non-player actors only.
     // Player shadows were doubled with the sprite renderer and produced the
     // persistent oversized black patch reported during class switching.
@@ -1461,7 +1330,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     if (a.kind === "player" && g.attackCd > 0.08) {
       ctx.save();
-      ctx.translate(ox + a.x * tile + tile / 2, oy + a.y * tile + tile / 2);
+      ctx.translate(actorX,actorY);
       if(a.classId!=="knight" || !paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
       ctx.restore();
     }
@@ -1596,7 +1465,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
   const glow = ctx.createRadialGradient(w / 2, h / 2, tile * 1.5, w / 2, h / 2, Math.max(w, h) * 0.62);
   glow.addColorStop(0, "rgba(0,0,0,0)");
-  glow.addColorStop(1, "rgba(0,0,0,0.55)");
+  glow.addColorStop(1, town?"rgba(31,70,45,.10)":"rgba(0,0,0,0.55)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
@@ -1610,8 +1479,8 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
       const i = tileIndex(x, y);
-      if (!g.explored[i] || g.tiles[i] === 0) continue;
-      ctx.fillStyle = g.tiles[i] === 2 ? EMBER : g.visible[i] ? FLOOR_LIT : "#4a3d32";
+      if ((!town&&!g.explored[i]) || g.tiles[i] === 0) continue;
+      ctx.fillStyle = g.tiles[i] === 2 ? EMBER : town?"#bc9965":g.visible[i] ? FLOOR_LIT : "#4a3d32";
       ctx.fillRect(mx + x * cell, my + y * cell, cell - 1, cell - 1);
     }
   }
@@ -1624,8 +1493,13 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     else continue;
     ctx.fillRect(mx + a.x * cell, my + a.y * cell, cell - 1, cell - 1);
   }
+  if(town){
+    ctx.fillStyle="#8fe1ce";
+    for(const a of g.actors)if(a.kind!=="player")ctx.fillRect(mx+a.x*cell-2,my+a.y*cell-2,4,4);
+    ctx.fillStyle="#c14931";ctx.fillRect(mx+p.x*cell-3,my+p.y*cell-3,7,7);
+  }
   ctx.fillStyle = PARCHMENT;
-  ctx.fillRect(mx + p.x * cell, my + p.y * cell, cell - 1, cell - 1);
+  ctx.fillRect(mx + p.x * cell-(town?1:0), my + p.y * cell-(town?1:0), cell - 1, cell - 1);
 
   // The React HUD already presents HP / stamina consistently for every
   // class. Do not paint a second set into the world canvas: it can appear

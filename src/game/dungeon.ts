@@ -19,6 +19,7 @@ export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
 export type Actor = {
+  intent?:{mode:"rush"|"shot";angle:number;delay:number;remaining:number;length:number};
   plan?:{kind:"heal"|"burst"|"ring";angles:number[]};
   attackUntil?:number; striding?:boolean;
   id: number;
@@ -790,7 +791,10 @@ function reinforcements(g:Game){
 function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge"){
   if(g.zone!=="dungeon")return;
   g.impacts=[...(g.impacts??[]).slice(-17),{x:a.x,y:a.y,until:g.clock+.52,value,style}];
-  if(style==="dodge")g.slowTime=.34;
+  if(style==="dodge"){
+    if(!g.slowTime)a.stamina=Math.min(a.maxStamina,a.stamina+1);
+    g.slowTime=.34;
+  }
   else g.stopTime=Math.max(g.stopTime??0,style==="crit"? .061:.022);
 }
 
@@ -2441,7 +2445,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   syncShop(next, stick.interact);
   if (next.shopOpen) return next;
   for (const e of bodies) {
-    if (!e.alive || hasStatus(e, "stun")) continue;
+    if (!e.alive || hasStatus(e, "stun")) {e.intent=undefined;continue;}
     const dx = p.x - e.x;
     const dy = p.y - e.y;
     const dist = Math.hypot(dx, dy) || 0.001;
@@ -2449,17 +2453,49 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const ranged = (e.kind==="cultist"||e.kind==="wraith")&&!e.rank.includes("boss");
     e.xp = Math.max(0, e.xp - stepDt);
     e.striding=(!ranged&&dist>.58)||(ranged&&(dist<2.2||dist>7));
-    if (ranged && dist > 2.2 && dist < 7 && e.xp <= 0) {
-      const lead=Math.min(.78,dist*.16);
-      const aim=Math.atan2(dy+(next.motionY??0)*lead,dx+(next.motionX??0)*lead);
-      const speed = e.kind === "wraith" ? 5.1 : 4.3;
-      next.shots.push({ x: e.x, y: e.y, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, life: 2.2, dmg: e.kind === "wraith" ? 5 : 4 });
-      e.xp = e.kind === "wraith" ? 1.45 : 1.9;
-        e.attackUntil=next.clock+.24;
-      L(next, e.kind === "wraith" ? "The wraith releases a seeking mote." : "The cultist casts a dark bolt.", e.kind === "wraith" ? "怨灵释放追踪暗弹。" : "邪教徒施放暗弹。");
-      continue;
+    const hunter = (e.kind==="spider" || e.kind==="rat") && !e.rank.includes("boss");
+    if (!e.intent && e.xp<=0 && ((ranged && dist>2.2 && dist<7) ||
+        (hunter && dist>2 && dist<4.6 && !bodies.some(other=>other.intent?.mode==="rush")))) {
+      const lead=ranged ? Math.min(.9,dist*.21) : .72;
+      const angle=Math.atan2(dy+next.motionY*lead,dx+next.motionX*lead);
+      const delay=ranged ? .42 : .58;
+      e.intent={mode:ranged?"shot":"rush",angle,delay,remaining:delay,length:ranged?(e.kind==="wraith"?11.22:9.46):dist+.55};
     }
-    if (ranged && dist < 2.2) {
+    if(e.intent){
+      const action=e.intent;
+      e.striding=false;
+      if(action.remaining>0){
+        e.intent={...action,remaining:Math.max(0,action.remaining-stepDt)};
+        continue;
+      }
+      const ux=Math.cos(action.angle),uy=Math.sin(action.angle);
+      if(action.mode==="shot"){
+        const ghost=e.kind==="wraith", speed=ghost?5.1:4.3;
+        for(const offset of ghost?[-.32,0,.32]:[0]){
+          const direction=action.angle+offset;
+          next.shots.push({x:e.x,y:e.y,vx:Math.cos(direction)*speed,vy:Math.sin(direction)*speed,life:2.2,dmg:ghost?5:4});
+        }
+        e.xp=ghost?1.03:1.48;
+        e.attackUntil=next.clock+.24;
+        e.intent=undefined;
+        continue;
+      }
+      e.striding=true;
+      let travel=Math.min(action.length,stepDt*11),left=action.length;
+      while(travel>0 && Math.hypot(p.x-e.x,p.y-e.y)>=.72){
+        const stride=Math.min(.16,travel);
+        const x=e.x,y=e.y;
+        slide(next,e,ux*stride,uy*stride);
+        if(Math.hypot(e.x-x-ux*stride,e.y-y-uy*stride)>.0001){e.x=x;e.y=y;left=0;break;}
+        travel-=stride;left-=stride;
+      }
+      if(Math.hypot(p.x-e.x,p.y-e.y)>=.72){
+        if(left>.001)e.intent={...action,length:left};
+        else {e.intent=undefined;e.xp=1.2;applyStatus(e,"stun",.5);}
+        continue;
+      }
+      e.intent=undefined;
+    } else if (ranged && dist < 2.2) {
       slide(next, e, (-dx / dist) * foeSpeed(e, next) * stepDt * 0.75, (-dy / dist) * foeSpeed(e, next) * stepDt * 0.75);
     } else if ((!ranged && dist > 0.58) || (ranged && dist > 7)) {
       const lead=Math.min(1,Math.max(0,(dist-1.2)/3));

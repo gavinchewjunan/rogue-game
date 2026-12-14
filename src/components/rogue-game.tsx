@@ -1415,6 +1415,29 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
   if (g.zone === "dungeon") { 
     ctx.save();
+    for(const foe of g.actors){
+      const cue=foe.intent;
+      if(!foe.alive || !cue || cue.remaining<=0)continue;
+      const rush=cue.mode==="rush", progress=1-cue.remaining/cue.delay;
+      const end=cue.length*tile;
+      for(const offset of foe.kind==="wraith"?[-.32,0,.32]:[0]){
+      ctx.save();
+      ctx.translate(ox+(foe.x+.5)*tile,oy+(foe.y+.5)*tile);
+      ctx.rotate(cue.angle+offset);
+      ctx.strokeStyle=ctx.fillStyle=rush?"#ff973d":"#df9cff";
+      ctx.globalAlpha=.09+.12*progress;
+      if(rush)ctx.fillRect(0,-tile*.32,end,tile*.64);
+      ctx.globalAlpha=.52+.46*progress;
+      ctx.lineWidth=Math.max(1.5,tile*.04);
+      if(!rush)ctx.setLineDash([tile*.18,tile*.12]);
+      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(end,0);ctx.stroke();
+      ctx.setLineDash([]);
+      const tip=tile*.45+(end-tile*.45)*progress;
+      ctx.beginPath();ctx.moveTo(tip-tile*.21,-tile*.15);
+      ctx.lineTo(tip,0);ctx.lineTo(tip-tile*.21,tile*.15);ctx.stroke();
+      ctx.restore();
+      }
+    }
     for(const boss of g.actors){
       if(!boss.alive||!boss.plan)continue;
       const x=ox+(boss.x+.5)*tile,y=oy+(boss.y+.5)*tile;

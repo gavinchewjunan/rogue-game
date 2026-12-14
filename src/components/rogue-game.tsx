@@ -76,14 +76,160 @@ const EMBER = "#e07a3d";
 const PARCHMENT = "#e7d7b8";
 const BLOOD = "#c4513a";
 
-// Hand-painted frame atlases use 4 columns × 4 animation rows (idle, run,
-// attack, hurt). Knight uses its public asset; Archer temporarily uses its
-// embedded 4×4 sheet.
-const ARCHER_FRAMES = typeof Image !== "undefined" ? new Image() : null;
-if (ARCHER_FRAMES) ARCHER_FRAMES.src = "data:image/webp;base64,UklGRtwCAABXRUJQVlA4WAoAAAAQAAAAfwAAfwAAQUxQSIUBAAABkHPbtrE9+9x7YxuVnVRqbad665il8QNY2TaqjJS2bdt28l7s4M3zViftFxETgP9M65w1iongbytaOSA3b2quLSAqiaD8epLMz6zjpJBoIig98TiD9yHxFCAFNBWUXkoGkkyes5wRZcRUPkgfWDhyDawyDoPomdFzOJzRRFBzZwhZfn5/WgMweoireoqeWf0ddre9IWpYDGRg5i+70u4tj9oZUULcsGshZgt5kueHaiGo9p6JxabwuhMsdDRo/jkVkxjSXJSGkha5j59YZD5F9hSrhUHTri+ZsjHwSlkRiA6wZccwspj8EFhoaTE5xVQM2RRGkV4pMnuMN8aWFSjSjcUG7oFAU7fxY0wxy8+7E6xVRcoeZ54ZY+wLA9HEoON5HvnAVMhzPkpBV4fcpXYfU0rxQ9577z+1gdEFxpTdxkjGUyz4Y7IYZVDn0bcQ0/v1Uxdt3L7v8NmVEF0AqdSgVau29aGxFPincc5ZI2IAUeOfYowxAsHfAtVFvRL/l/i/xP/6AgBWUDggMAEAABAKAJ0BKoAAgAA+lUqiTSWkoyIhmqhAsBKJaW7hcSDfa7gW+19JBIhRgLZvaJ2jKalrv84uZWV5LaEXZPKLyLcMe5zlNYM0psgnmZi9kE8zMXsgnmZi9hAAAP773S2SvEdrJcsBHaf9RhWR8BIbHhDXiKc6sdEVFurmleF0MCNKqURtuawcBOrgAF9eFcQmdd1Xv/3HWz1fIv10EtLk8kmdRVkxmcdjI31zAGWYCrO6HkWlbOW6r5a8x6KgFIKnYvmZVfbPH0E0ZqhQC8/Gdrra/eyptPlU722j4AWYT6TR2Vx6l+D9ZKi8cjBXV6NfnJHVSn+KkaSRV/BV2OUB8YqxN88fUop6PaScFvjpI+Yc6GxrB4hLB6RmP0d7ZCOZr9iHyBrpX7l9jIfUwAAAAAA=";
+// Cache one transparent pixel cell per class, action and frame.
+const heroCells = new Map<string, HTMLCanvasElement>();
+function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:number, progress:number, pose:string) {
+  const run=pose==="run", hit=pose==="hurt", strike=pose==="attack";
+  const f=strike?Math.min(5,Math.floor(progress*7)):Math.floor(clock*(run?12:hit?9:4))%6;
+  const key=id+pose+f;
+  let cell=heroCells.get(key);
+  if(!cell){
+    cell=document.createElement("canvas");
+    cell.width=cell.height=40;
+    const c=cell.getContext("2d")!;
+    const ink="#10101f", gold="#d9964d", sun="#ffe59b", steel="#d2f6ff";
+    const palettes:Record<string,string[]>={
+      archer:["#123237","#176054","#34a379","#99edaa"],
+      wizard:["#26194b","#503590","#9464de","#64efff"],
+      assassin:["#231936","#49375e","#986795","#ff779b"],
+      cleric:["#344761","#829cba","#fff3d6","#fff9a6"],
+      berserker:["#451d2c","#992d38","#ec5940","#ffbf50"]
+    };
+    const [dark,mid,lit,gem]=palettes[id]??palettes.archer;
+    const bow=id==="archer", mage=id==="wizard", priest=id==="cleric", axe=id==="berserker";
+    const step=run?[0,2,3,0,-2,-3][f]:0;
+    const pull=strike?[1,4,6,6,0,0][f]:0;
+    const swing=strike?[-3,-5,-3,2,6,3][f]:0;
+    const rise=run?(step? -1:0):strike?(f<3?1:0):f>2?1:0;
+    const box=(x:number,y:number,w:number,h:number,color:string)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
+    const line=(x:number,y:number,u:number,v:number,color:string,w=1)=>{
+      const n=Math.max(1,Math.abs(x-u),Math.abs(y-v));
+      for(let i=0;i<=n;i++)box(Math.round(x+(u-x)*i/n),Math.round(y+(v-y)*i/n),w,w,color);
+    };
+    const jewel=(x:number,y:number,color:string)=>{
+      box(x-1,y-2,3,5,ink);box(x-2,y-1,5,3,ink);
+      box(x-1,y,3,1,color);box(x,y-1,1,3,color);box(x,y,1,1,"white");
+    };
+    // Planted boots and trailing split cloak
+    for(const k of [-1,1]){
+      const x=17+k*(3+step), y=32-(k*step<0?2:0);
+      line(17+k*3,26,x,y-2,ink,5);box(x,y,6,3,ink);box(x+1,y,4,1,gold);
+    }
+    c.translate(hit?-2:strike&&f===4?1:0,rise);
+    const tail=run?1:f<3?4:5;
+    for(let i=0;i<13;i++){
+      const x=11-Math.floor((11-tail)*i/12);
+      box(x,17+i,12,1,ink);box(x+1,17+i,10,1,dark);
+      box(x+2,17+i,2,1,i===11?gold:mid);
+    }
+    if(bow){
+      for(let i=0;i<3;i++){
+        line(5+i*2,10-i,12+i,22,gold);
+        line(4+i*2,9-i,5+i*2,11-i,steel);
+      }
+      line(7,16,11,23,ink,4);line(8,16,12,23,"#985139",2);
+    }
+    box(11,16,14,13,ink);box(12,17,12,10,mid);box(13,19,4,8,dark);
+    box(21,19,2,8,lit);line(13,18,22,25,gold,2);
+    box(12,24,12,2,ink);box(18,24,3,2,sun);
+    for(const x of [9,22]){
+      box(x,17,6,6,ink);box(x+1,18,4,3,mid);box(x+1,18,4,1,axe?steel:lit);
+    }
+    // Layered hood, recessed face and lit cowl
+    for(let i=0;i<13;i++){
+      const d=[5,3,2,1,1,0,0,0,0,0,1,2,3][i];
+      box(9+d,5+i,18-2*d,1,ink);
+      if(i)box(10+d,5+i,16-2*d,1,i<3?lit:mid);
+      if(i>3)box(10+d,5+i,3,1,dark);
+    }
+    box(15,10,10,6,ink);box(17,9,6,1,ink);
+    box(16,13,9,3,dark);box(17,12,3,1,gem);box(23,12,2,1,gem);
+    line(13,13,17,8,lit);line(18,8,25,11,lit);
+    box(13,16,12,2,mid);box(16,16,8,1,lit);jewel(16,18,sun);
+    if(mage){
+      for(let i=0;i<9;i++){
+        const x=10+Math.floor(i/2);
+        box(x-i,1+i,5+i*2,1,ink);box(x-i+1,1+i,3+i*2,1,i===7?gold:mid);
+        box(x+2,1+i,2,1,lit);
+      }
+      box(5,9,24,2,ink);box(7,9,20,1,lit);jewel(20,8,gem);
+    }else if(axe||priest){
+      for(const k of [-1,1]){
+        line(17+k*7,9,17+k*10,6,ink,4);line(18+k*10,7,18+k*11,3,ink,3);
+        line(18+k*7,9,18+k*10,6,axe?sun:steel,2);line(19+k*10,7,19+k*11,4,steel);
+      }
+      box(11,8,15,2,gold);jewel(20,8,gem);
+    }else{
+      line(12,8,6,4,ink,3);line(13,8,7,4,gem,2);line(13,9,7,8,lit);
+    }
+    if(bow){
+      const x=29+(pull?1:0), y=20+(run?Math.sign(step):0), grip=24-pull;
+      line(24,19,x,y,ink,3);line(24,20,x,20,mid,2);
+      for(const k of [-1,1]){
+        line(grip,y,x-3,y+k*11,steel);
+        for(let i=0;i<12;i++){
+          const a=x+[1,2,2,2,2,1,1,0,-1,-2,-3,-3][i];
+          box(a-1,y+k*i,4,1,ink);box(a,y+k*i,2,1,i%4?gold:sun);
+        }
+      }
+      line(11,21,grip,19,ink,4);line(12,21,grip,20,lit,2);
+      if(!strike||f<4){
+        const tip=Math.min(39,grip+16);
+        box(grip,y,tip-grip,1,sun);box(tip-2,y-1,2,3,steel);box(tip,y,1,1,steel);
+      }
+      box(grip-1,y,3,2,gold);box(x,y-1,3,3,sun);
+    }else if(mage||priest||axe){
+      const x=28+Math.round(swing/2), y=10+swing;
+      line(26,31,x,y,ink,3);line(27,30,x+1,y,gold);
+      if(axe){
+        box(x-3,y-3,10,7,ink);box(x+3,y-5,5,11,ink);
+        box(x-2,y-2,8,5,"#73839c");box(x+4,y-4,3,9,steel);box(x+4,y-2,1,5,"#99afc5");
+      }else if(priest){
+        box(x-1,y-5,4,12,gold);box(x-4,y-2,10,4,gold);box(x,y-4,1,10,sun);
+      }else{
+        for(const k of [-1,1])line(x,y+3,x+k*4,y-3,gold,2);
+        box(x+3,y-5+f%3,1,1,gem);
+      }
+      jewel(x,y,gem);box(25,20,4,3,gold);box(26,20,3,1,sun);
+    }else{
+      for(const k of [-1,1]){
+        const x=18+k*8,y=22+k*swing;
+        line(x,y,x+k*7,y-7,ink,3);line(x+1,y,x+1+k*7,y-7,steel,2);
+        line(x-1,y-2,x+3,y+2,gold);box(x,y,3,3,mid);
+      }
+    }
+    if(hit&&f%2===0){c.globalCompositeOperation="source-atop";box(0,0,40,40,"#ff947755");}
+    heroCells.set(key,cell);
+  }
+  ctx.save();ctx.imageSmoothingEnabled=false;
+  const span=Math.round(size*1.48);
+  ctx.drawImage(cell,Math.round(-span*.48),Math.round(-span*.72),span,span);
+  ctx.restore();
+}
+
+function HeroPortrait({id}:{id:string}){
+  const ref=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{
+    const c=ref.current?.getContext("2d");
+    if(!c)return;
+    const render=()=>{
+      c.clearRect(0,0,200,200);
+      c.save();c.translate(96,144);
+      paintHero(c,id,135,performance.now()/1000,0,"idle");c.restore();
+    };
+    render();
+    const timer=window.setInterval(render,125);
+    return ()=>window.clearInterval(timer);
+  },[id]);
+  return <canvas ref={ref} width={200} height={200} className="title-character-art" style={{imageRendering:"pixelated"}} aria-hidden="true"/>;
+}
+
+
+
+
 const KNIGHT_FRAMES = typeof Image !== "undefined" ? new Image() : null;
 if (KNIGHT_FRAMES) KNIGHT_FRAMES.src = "/knight-frames.webp";
-// Archer uses the stable procedural renderer until a complete atlas is ready.
+
 let previousPlayerSample: { x: number; y: number } | null = null;
 let playerMotionUntil = 0;
 
@@ -770,7 +916,7 @@ function drawFrameAtlas(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement |
   return true;
 }
 
-function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle") {
+function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle", facingLeft=false) {
   ctx.save();
   ctx.translate(cx, cy);
   const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
@@ -845,17 +991,19 @@ function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, c
       const atlasDrawn = drawFrameAtlas(ctx, KNIGHT_FRAMES, s, clock, gKnightPose, attack);
       if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack);
       ctx.restore();
-    } else if (classId === "archer") {
-      ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-      ctx.shadowBlur = 0;
-      ctx.filter = "none";
-      const atlasDrawn = drawFrameAtlas(ctx, ARCHER_FRAMES, s, clock, gKnightPose, attack);
-      if (!atlasDrawn) drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
-      ctx.restore();
     } else {
-      drawClassHero(ctx, classId, s, clock, attack, gKnightPose);
+      if(facingLeft)ctx.scale(-1,1);
+      paintHero(ctx,classId,s,clock,attack,gKnightPose);
+
+
+
+
+
+
+
+
+
+
     }
     // Base-class weapons are already part of their character renderer / knight atlas.
     // Drawing the generic overlay again caused two weapons to occupy the same hand.
@@ -934,7 +1082,15 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
     ctx.fillStyle="#ffe0a1";ctx.fillRect(X(lx)-tile*.055,Y(ly)-tile*.09,tile*.11,tile*.11);
   }
   // Moonlit sea with moving highlights.
-  rect(28,13,5,5,"#102b37");
+  const tide=ctx.createLinearGradient(X(28),0,X(33),0);
+  tide.addColorStop(0,"#286473");tide.addColorStop(.35,"#16465c");tide.addColorStop(1,"#101f40");
+  ctx.fillStyle=tide;ctx.fillRect(X(28),Y(13),5*tile,5*tile);
+  for(let i=0;i<36;i++){
+    const y=13.08+i*.135, wave=Math.sin(i*7+clock*1.6);
+    rect(31.5+wave*.24,y,.14+.19*(1+Math.sin(i*11+clock)),.04,"#a9efff42");
+    rect(28,y,.07+.04*wave,.09,"#88d5ca66");
+    if(y>16)for(const x of [28.35,32.12])rect(x+wave*.07,y,.13+.07*wave,.054,"#ffb55766");
+  }
   for(let row=0;row<5;row++)for(let i=0;i<4;i++){
     const x=28.15+i*1.12+Math.sin(clock*1.25+row*1.7+i)*.12,y=13.25+row*.86+Math.sin(clock*2+row+i)*.05;
     stroke(x,y,.42,"rgba(118,190,202,.45)");stroke(x+.5,y+.18,.22,"rgba(205,225,216,.22)");
@@ -951,7 +1107,14 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   rect(27.78,13,.22,5,"#55432f");glow(29.4,14.2,3.2,"rgba(48,158,193,.20)");
   // Timber pier, mooring posts, warm lamps and a bobbing fishing boat.
   rect(28.15,14.45,4.25,1.5,"#493326");rect(28.15,14.45,4.25,.12,"#98704a");
-  for(let i=0;i<9;i++)stroke(28.22+i*.46,14.58,0,"rgba(17,11,8,.42)");
+  rect(28.15,15.92,4.25,.16,"#221a21");
+  for(let i=0;i<10;i++){
+    const x=28.17+i*.42;
+    rect(x,14.55,.395,1.36,["#83543b","#986343","#764833"][i%3]);
+    rect(x,14.55,.04,1.33,"#d29c67");
+    rect(x+.18,14.75+i%3*.17,.032,.55,"#51312d");
+    for(const y of [14.66,15.76])rect(x+.17,y,.06,.06,"#342330");
+  }
   rect(28.05,14.18,.24,2.05,"#6b5037");rect(32.15,14.18,.24,2.05,"#6b5037");
   for(const [x,y] of [[28.35,14.28],[32.12,14.28]] as const){glow(x,y,1.1,"rgba(255,188,104,.35)");ctx.fillStyle="#ffd58e";ctx.beginPath();ctx.arc(X(x),Y(y),tile*.07,0,Math.PI*2);ctx.fill();}
   const by=17.05+Math.sin(clock*1.8)*.055;ctx.fillStyle="#65452f";ctx.beginPath();ctx.moveTo(X(29.2),Y(by));ctx.lineTo(X(31.1),Y(by));ctx.lineTo(X(30.75),Y(by+.34));ctx.lineTo(X(29.55),Y(by+.34));ctx.closePath();ctx.fill();
@@ -965,7 +1128,14 @@ function drawTownLandmarks(ctx: CanvasRenderingContext2D, ox: number, oy: number
   ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=.16+.08*Math.sin(clock*2.6);
   const signGlow=ctx.createLinearGradient(X(22.4),Y(13.55),X(26.7),Y(13.55));signGlow.addColorStop(0,"#e96c78");signGlow.addColorStop(.5,"#f7d17e");signGlow.addColorStop(1,"#8b7fe1");
   ctx.fillStyle=signGlow;ctx.fillRect(X(22.48),Y(13.52),tile*4.25,tile*.11);ctx.restore();
-  for(const x of [22.7,24,25.3]){rect(x,14,.82,1.15,"#f1b85c");rect(x+.08,14.08,.66,1,"#7d3a39");}
+  for(const x of [22.7,24,25.3]){rect(x,14,.82,1.15,"#f1b85c");rect(x+.08,14.08,.66,1,"#7d3a39");} 
+  for(const x of [22.7,24,25.3]){
+    glow(x+.4,14.55,1.1,"#ff853c44");
+    for(let j=0;j<3;j++)for(let k=0;k<2;k++)
+      rect(x+.12+k*.31,14.13+j*.31,.25,.26,["#ffbf63","#ff8761","#ffdba2"][(j+k)%3]);
+  }
+  for(let i=0;i<15;i++)rect(22.55+i*.28,13.54,.09,.09,(i+Math.floor(clock*3))%4?"#ffa35c":"#fffbd0");
+  glow(24.5,16.6,1.6,"#ff804333");
   rect(24.05,15.3,.9,1.25,"#a96a42");rect(24.14,15.38,.72,1.17,"#25151a");
   ctx.fillStyle="#ffe5a5";ctx.font=`bold ${Math.max(9,tile*.22)}px Georgia`;ctx.textAlign="center";ctx.fillText("✦",X(24.55),Y(13.86));
 
@@ -1091,9 +1261,11 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       } else {
         const grit = shade(x * 13 + y) % 18;
         const floorGradient = ctx.createLinearGradient(sx, sy, sx + tile, sy + tile);
-        floorGradient.addColorStop(0, vis ? "#78634c" : "#33291f");
-        floorGradient.addColorStop(0.52, vis ? FLOOR_LIT : FLOOR_DIM);
-        floorGradient.addColorStop(1, vis ? "#514131" : "#211a14");
+        const townStone=vis&&g.zone==="town";
+        const moss=townStone&&Math.sin(x*.64+y*.43)+Math.cos(y*.74-x*.22)>.94;
+        floorGradient.addColorStop(0,townStone?(moss?"#496561":"#626179"):vis?"#78634c":"#33291f");
+        floorGradient.addColorStop(0.52, townStone?(moss?'#334f4d':'#48495f'):vis ? FLOOR_LIT : FLOOR_DIM);
+        floorGradient.addColorStop(1, townStone?(moss?'#243d41':'#34364b'):vis ? "#514131" : "#211a14");
         ctx.fillStyle = floorGradient;
         ctx.fillRect(sx, sy, tile, tile);
         if (vis) {
@@ -1118,7 +1290,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
           ctx.lineTo(sx + tile * 0.42, sy + tile * 0.7);
           ctx.stroke();
         }
-        if (vis && g.zone === "town") {
+        if (vis && g.zone === "town") { 
+          if(moss){
+            for(let j=0;j<5;j++){
+              const px=sx+tile*(.1+((x*7+y*3+j*13)%31)/40),py=sy+tile*(.2+((y*7+j*3)%13)/20);
+              ctx.fillStyle="#749477";ctx.fillRect(px,py,2,3);
+              if((x+y+j)%7===0){ctx.fillStyle="#ffe291";ctx.fillRect(px,py-2,2,2);}
+            }
+          }
           const detail = shade(x * 211 + y * 97);
           if (detail % 11 === 0) { ctx.fillStyle = "rgba(191,173,132,.20)"; ctx.fillRect(sx+tile*.22,sy+tile*.62,tile*.08,tile*.035); ctx.fillRect(sx+tile*.32,sy+tile*.58,tile*.06,tile*.035); }
           if (detail % 17 === 0 && x > 1 && y > 1) { ctx.fillStyle = "rgba(89,123,70,.5)"; ctx.fillRect(sx+tile*.68,sy+tile*.62,tile*.055,tile*.16); ctx.fillRect(sx+tile*.58,sy+tile*.7,tile*.12,tile*.045); }
@@ -1269,7 +1448,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const playerPose = a.kind === "player"
       ? g.iframe > 0 ? "hurt" : g.attackCd > 0.06 ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
       : "idle";
-    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose);
+    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0);
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
@@ -1761,7 +1940,7 @@ export function RogueGame() {
                 </div>
                 <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
                   <div className="title-character-glow" />
-                  <img src={klass === "fatfish" ? "/fatfish.png" : "/player.png"} alt="" className="title-character-art" />
+                  {klass==="knight"||klass==="fatfish" ? <img src={klass === "fatfish" ? "/fatfish.png" : "/player.png"} alt="" className="title-character-art" /> : <HeroPortrait id={klass}/>}
                 </div>
                 <div className="relative z-10 flex items-end justify-between gap-3">
                   <div>

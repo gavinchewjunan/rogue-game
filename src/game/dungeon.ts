@@ -2202,7 +2202,7 @@ function castNow(g: Game, skill: SkillId) {
     if (!target) { L(g, "No target for the Basin Toss.", "铁盆投掷范围内没有目标。"); return; }
     g.castFx={time:g.clock,x:target.x,y:target.y,heal:false};
     strike(g,p,target,3,0);
-    if (target.alive) { inflict(target,"slow"); applyStatus(target,"stun",0.45); }
+    if (target.alive) { applyStatus(target,"slow",1); applyStatus(target,"stun",0.45); }
     L(g, "Basin Toss! The iron basin crashes down from afar.", "铁盆飞掷！大铁盆从远处轰然砸落。");
     g.shake = Math.max(g.shake,0.75);
     return;

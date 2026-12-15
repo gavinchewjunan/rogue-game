@@ -29,8 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  awakenings, ultimates, ultimateName, specialize, evolve, nextWave, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
-  extract,
+  awakenings, ultimates, ultimateName, specialize, evolve, leaveCamp, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
   adoptPet,
   upgradeHearth,
   castLine,
@@ -1375,55 +1374,51 @@ function awakenedFrame(c:CanvasRenderingContext2D,g:Game,id:string,x:number,y:nu
   c.restore();return true;
 }
 
+const fallsArt=loadCanvasImage("/cliff.webp");
 function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:number,w:number,h:number){
-  const f=g.fork!;
+  const f=g.fork!,t=f.time,open=Math.min(1,t/.65);
   for(const a of f.gates){
-    const x=ox+(a.x+.5)*s,y=oy+(a.y+.5)*s,t=f.time;
-    const wet=a.kind==="river",hidden=a.kind==="secret"&&f.near!==a;
-    const color=wet?"#85faff":a.kind==="secret"?"#d7acff":"#ffcf78";
-    c.save();c.translate(x,y);c.scale(s,s);
-    c.shadowColor=color;c.shadowBlur=8;
-    if(hidden){
-      c.fillStyle=color;c.globalAlpha=.6+.35*Math.sin(t*5);
-      c.fillRect(-.12,0,.24,.035);c.fillRect(-.018,-.1,.036,.24);c.restore();continue;
-    }
-    const oval=(u:number,v:number,rx:number,ry:number,ink:string)=>{
-      c.fillStyle=ink;c.beginPath();c.ellipse(u,v,rx,ry,0,0,Math.PI*2);c.fill();
-    };
-    oval(0,.32,1.28,.45,"#090d19");
-    c.shadowBlur=0;
+    const x=ox+(a.x+.5)*s,y=oy+(a.y+.5)*s;
+    const wet=a.kind==="river",secret=a.kind==="secret",zh=g.lang==="zh";
+    const color=wet?"#91faff":secret?"#dfafff":"#ffda88";
+    c.save();c.translate(x,y);c.scale(s,s);c.globalAlpha=open;
     if(wet){
-      oval(0,.12,1.42,.72,"#35656b");oval(0,.08,1.34,.66,"#47c3cf");
-      oval(0,.06,1.24,.58,"#156084");oval(0,.09,.86,.41,"#0c2948");
-      for(let j=0;j<8;j++){
-        const r=(j/8+t*.58)%1;
-        c.strokeStyle=color;c.lineWidth=.032;c.beginPath();
-        c.ellipse(0,.08,r*1.26,r*.55,0,t+j,t+j+1.65);c.stroke();
+      // The tip of the painted promontory is at (56%,36%) of the atlas.
+      if(fallsArt?.complete&&fallsArt.naturalWidth)c.drawImage(fallsArt,-3.28,-2.84,6.2,9.3);
+      c.globalCompositeOperation="lighter";
+      for(let i=0;i<60;i++){
+        const u=(i*.618+t*(.45+i%4*.07))%1;
+        c.globalAlpha=open*Math.sin(Math.PI*u)*.46;
+        c.fillStyle=i%2?"#70ddff":"#f0ffff";
+        c.fillRect(.36+(i%13)*.093+Math.sin(i+t*3)*.08,.1+u*u*4,.018,.04+.31*u);
       }
-      for(const side of [-1,1])for(let j=0;j<4;j++){
-        oval(side*(.9+j*.13),.48-j*.13,.16,.1,"#637475");
-        c.fillStyle="#85b771";c.fillRect(side*(1.1+j*.08),-.4-j*.09,.048,.55);
-      }
-    }else{
-      oval(0,-.23,1.16,1.12,"#151324");oval(0,-.25,.8,.91,"#050410");
-      for(let j=0;j<=10;j++){
-        const r=Math.PI*j/10,u=1.04*Math.cos(r),v=.26-1.34*Math.sin(r);
-        oval(u,v,.35,.4,"#282437");oval(u,v-.07,.32,.32,j%2?"#56536a":"#726678");
-        oval(u-.04,v-.23,.27,.12,j%3?"#61825e":"#908679");
-      }
-      for(const sign of [-1,1]){
-        c.shadowBlur=12;oval(sign*.83,-.08,.09,.16+.035*Math.sin(12*t),color);
-        c.fillStyle=color;c.fillRect(sign*.83-.02,.12,.04,.27);
+    }else if(!secret){
+      // Illuminate the actual lintel and steps of the region art.
+      const glow=c.createRadialGradient(0,-.68,0,0,-.68,2.15);
+      glow.addColorStop(0,"#fff1bfbc");glow.addColorStop(.43,"#ffb34b60");glow.addColorStop(1,"#ff9d3200");
+      c.globalCompositeOperation="lighter";c.fillStyle=glow;
+      c.globalAlpha=open*(.78+.12*Math.sin(t*3));c.fillRect(-2.2,-2.9,4.4,4.5);
+      for(let i=0;i<4;i++){
+        const u=(t*.65+i/4)%1;
+        c.globalAlpha=open*Math.sin(Math.PI*u)*.55;c.fillStyle=color;
+        c.fillRect(-1.36+u*.4,1.45-u*1.7,2.72-u*.8,.035);
       }
     }
+    c.shadowColor=color;c.shadowBlur=6;c.fillStyle=color;
+    for(let i=0;i<(secret?5:24);i++){
+      const u=(t*.62+i*.381)%1;
+      c.globalAlpha=open*Math.sin(Math.PI*u);
+      c.fillRect(Math.sin(i*34+u)*(secret?.26:1.18),.42-u*(secret?.8:1.9),.037,.058);
+    }
     c.restore();
-    if(f.travel)continue;
-    const label=passageNames[a.room],zh=g.lang==="zh";
-    const cx=Math.max(53,Math.min(w-53,x)),cy=Math.max(26,Math.min(h-28,y-s*(wet?1:1.8)));
-    c.save();c.textAlign="center";c.font="bold 13px sans-serif";
-    c.fillStyle="#090915e8";c.fillRect(cx-51,cy-15,102,24);
-    c.fillStyle=color;c.fillText((x<0?"‹ ":x>w?"› ":y<0?"↑ ":y>h?"↓ ":"")+label[zh?0:1],cx,cy+2,98);
-    c.restore();
+    if(f.travel||(secret&&f.near!==a))continue;
+    const off=x<54||x>w-54||y<48||y>h-48;
+    const cx=off?(wet?w-65:w/2):x,cy=off?(wet?h*.48:42):Math.min(h-52,y+(wet?-1:1.8)*s);
+    const label=passageNames[a.room][zh?0:1];
+    c.save();c.textAlign="center";c.font="bold 14px sans-serif";
+    c.shadowBlur=5;c.shadowColor="#000";c.strokeStyle="#100e17";c.lineWidth=4;
+    const title=off?(wet?label+"  →":"↑  "+label):label;
+    c.strokeText(title,cx,cy);c.fillStyle=color;c.fillText(title,cx,cy);c.restore();
   }
 }
 
@@ -1685,8 +1680,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const town=g.zone==="town";
   if(g.room){renderRoom(ctx,g,w,h);return;}
   const tile = town ? Math.max(18,Math.ceil(w/MAP_W),Math.ceil(h/MAP_H),Math.floor(Math.min(w/19,h/14))) : Math.max(18,Math.min(92,Math.floor(Math.min(w/10.8,h/8.1))));
-  const ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
-  const oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
+  let ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
+  let oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
+  if(g.fork){
+    const blend=Math.min(1,g.fork.time*2);
+    const follow=(pos:number,span:number,world:number)=>span>=world?(span-world)/2:Math.max(span-world,Math.min(0,pos));
+    ox+=blend*(follow(ox,w,35*tile)-ox);
+    oy+=blend*(follow(oy,h,22*tile)-oy);
+  }
   if(town) drawHarbor(ctx,g,ox,oy,tile);
   else if(!drawRegion(ctx,g,ox,oy,tile,w,h)) {
 
@@ -1778,6 +1779,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   }
   if (g.zone === "dungeon") { 
     ctx.save();
+    if(!g.fork)
     // The simulation uses floor(x,y); actors are drawn at x+.5,y+.5.
     for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
       const px=ox+(x+.5)*tile,py=oy+(y+.5)*tile;
@@ -2007,8 +2009,11 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     if(journey){
       const t=journey.t,jump=journey.gate.kind==="river",u=Math.min(1,t/.72);
       ctx.save();ctx.translate(actorX,actorY);
-      if(jump)ctx.translate(0,tile*(-1.5*Math.sin(Math.PI*u)+.55*u*u));
-      else{ctx.translate(0,-tile*u*.42);ctx.scale(1-.63*u,1-.63*u);}
+      if(jump){
+        ctx.translate(tile*1.18*u,tile*(-1.24*Math.sin(Math.PI*u)+2.6*u*u*u));
+        ctx.scale(1-.35*u,1-.35*u);
+      }
+      else{ctx.translate(0,-tile*u*1.55);ctx.scale(1-.63*u,1-.63*u);}
       ctx.globalAlpha=Math.min(1,Math.max(0,(.82-t)*5));ctx.translate(-actorX,-actorY);
     }
     if(a.kind==="player" && g.awake&&!journey)paintAwakening(ctx,g,a,actorX,actorY,tile);
@@ -2266,7 +2271,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillStyle="#abfaff";
       for(let i=0;i<18;i++){
         const angle=i*2.4;
-        ctx.fillRect(w/2+tile*q*Math.cos(angle)*1.5,h/2+tile*(.28-3*q*(1-q)+Math.sin(angle)*q*.55),3,6);
+        ctx.fillRect(ox+tile*(travel.gate.x+1.68+q*Math.cos(angle)),oy+tile*(travel.gate.y+3-3*q*(1-q)+Math.sin(angle)*q*.55),3,6);
       }
     }
     ctx.globalAlpha=Math.max(0,(travel.t-.78)/.22);ctx.fillStyle="#070817";ctx.fillRect(0,0,w,h);ctx.restore();
@@ -3071,7 +3076,7 @@ export function RogueGame() {
             <span className="mt-1 block h-1 w-28 rounded bg-white/20"><span className="block h-full rounded bg-current" style={{width:(game.awake?game.awake/6*100:game.charge??0)+"%"}}/></span>
           </button>
         )}
-        {game?.rest && game.zone === "dungeon" && (
+        {game?.rest && !game.fork && game.zone === "dungeon" && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
             <div className="panel pointer-events-auto max-h-[70dvh] w-full max-w-md overflow-y-auto rounded-card border border-line bg-surface p-5">
               <p className="font-display text-2xl leading-none">{lang === "zh" ? `第 ${game.wave} 波结束` : `Wave ${game.wave} clear`}</p>
@@ -3096,11 +3101,8 @@ export function RogueGame() {
                 {game.pocket.filter(i=>!i).length>=waiting?(lang==="zh"?"离开时自动收取首领秘匣":"Boss caches will be collected on departure"):(lang==="zh"?"空间不足，回城会留下未收取的秘匣":"Free space before leaving or uncollected caches stay behind.")}
                 {!game.pocket.includes(null)&&game.pocket.some(i=>i?.kind==="sealed"&&!i.relic)&&<button type="button" className="mt-1 w-full rounded border border-amber-400/50 p-2" onClick={()=>apply(exchangeCache)}>{lang==="zh"?"取秘匣 · 将首个普通宝箱放回地面":"Swap first regular chest for cache"}</button>}
               </div>}
-              <button type="button" className="btn-ember mt-4 h-12 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(nextWave)}>
-                {lang==="zh"?"前往":"Continue · "}{regions[regionIndex(game.wave+1)][lang==="zh"?0:1]}
-              </button>
-              <button type="button" className="mt-2 h-12 w-full rounded-card border border-line" onClick={() => apply(extract)}>
-                {lang === "zh" ? "带着整备回家" : "Leave with gear"}
+              <button type="button" className="btn-ember mt-4 h-12 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(leaveCamp)}>
+                {lang==="zh"?"结束整备 · 北门深入，东瀑回港":"Explore · North to descend, east to return"}
               </button>
             </div>
           </div>
@@ -3108,8 +3110,8 @@ export function RogueGame() {
         {game?.fork&&!game.fork.travel&&(
           <div className="pointer-events-none absolute inset-x-0 bottom-20 flex justify-center">
             {game.fork.near ? <button type="button" className="pointer-events-auto rounded-card bg-ember px-4 py-3 font-bold text-bg" onClick={()=>{stickRef.current.interact=true}}>
-              {passageNames[game.fork.near.room][lang==="zh"?2:3]} · {lang==="zh"?(game.fork.near.kind==="river"?"跃入":"进入"):"Enter"} (E)
-            </button>:<span className="rounded-card bg-black/80 px-3 py-2 text-white">{lang==="zh"?"走近入口查看路线 · E 互动":"Approach an exit · E to interact"}</span>}
+              {passageNames[game.fork.near.room][lang==="zh"?2:3]} · {lang==="zh"?(game.fork.near.kind==="river"?"跃下瀑布":"进入"):"Enter"} (E)
+            </button>:<span className="rounded-card bg-black/80 px-3 py-2 text-white">{lang==="zh"?"北门 ↑　东瀑 →　靠近按 E":"North gate ↑  East falls →  · E"}</span>}
           </div>
         )}
         {game?.resident!=null && !game.room && !game.place && !game.shopNear && !game.focus && (

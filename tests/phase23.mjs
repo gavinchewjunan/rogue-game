@@ -23,10 +23,12 @@ function arena(id="knight"){
   return g;
 }
 for(let i=0;i<100;i++){
-  let g=arena();g.wave=2+i%2;g.actors=[g.actors[0]];
+  let g=arena();g.wave=1+Math.floor(i/2)%4;g.actors=[g.actors[0]];
   const wave=g.wave;
   g=tick(g);
   const gates=g.fork.gates;
+  assert.equal(gates[0].x,16.5);assert.ok(gates[0].y<3);
+  assert.ok(gates[1].x>31);assert.equal(gates[1].y,10.5);
   const gate=gates[i%gates.length];
   const hero=()=>g.actors.find(a=>a.id===g.playerId);
   Object.assign(hero(),{x:16,y:10});
@@ -43,8 +45,20 @@ for(let i=0;i<100;i++){
   assert.equal(g.wave,wave);assert.equal(g.fork.travel.gate.kind,gate.kind);
   for(let j=0;j<6;j++)g=tick(g,{interact:true});
   assert.ok(!g.fork);assert.equal(g.wave,wave+1);
-  assert.equal(!!g.draft,wave===2);
+  assert.equal(!!g.draft,wave!==3);
   assert.equal(g.arena,{river:1,cave:0,secret:2}[gate.kind]);
   if(gate.room==="elite")assert.ok(g.elitePrize&&g.actors.some(a=>a.rank==="elite"));
 }
 console.log("100 fork transitions passed");
+
+const {leaveCamp}=await import("../src/game/dungeon.ts");
+for(const i of [0,1]){
+  let g=arena();g.wave=5;g.actors=[g.actors[0]];
+  g=leaveCamp(tick(g));
+  const gate=g.fork.gates[i];
+  Object.assign(g.actors[0],{x:gate.x,y:gate.y});
+  g=tick(g,{interact:true});
+  for(let j=0;j<66;j++)g=tick(g);
+  assert.equal(g.zone,i?"town":"dungeon");
+  if(!i)assert.equal(g.wave,6);
+}

@@ -230,6 +230,7 @@ export type Game = {
   wardUsed?:boolean; assuredUntil?:number; rain?:number;
   mastery?:"burst"|"tempo"; spent?:boolean;
   ultFx?:{id:ClassId;toss:boolean;x:number;y:number;start:number;range:number;points:{x:number;y:number}[]};
+  fork?:Fork; elitePrize?:boolean;
   charge?:number; awake?:number; element?:number; evolution?:"power"|"flow";
   fused?:Record<number,number>;
   fusionFx?:{x:number;y:number;until:number;pair:number}[];
@@ -2833,6 +2834,86 @@ export function villageDeal(g:Game):Game{
   }
   return next;
 }
+type Passage={x:number;y:number;kind:"cave"|"river"|"secret";room:"elite"|"vault"|"altar"|"spring"|"cache"};
+type Fork={gates:Passage[];near?:Passage;time:number;travel?:{gate:Passage;t:number;x:number;y:number}};
+export const passageNames={
+  elite:["精英巢穴","Elite den","额外精英 · 清场得宝箱","Extra elite · Clear for chest"],
+  vault:["沉金宝库","Vault","进入获得 30 金币","Gain 30 gold"],
+  altar:["诅咒祭坛","Blood altar","献祭最多 10 生命 · 获得 75 金币","Pay up to 10 HP for 75 gold"],
+  spring:["命运泉","Fortune","随机恢复生命或获得金币","Random healing or gold"],
+  cache:["隐秘石室","Secret","隐藏宝箱 · 恢复 8 生命","Chest and 8 HP"]
+} as const;
+
+function crossroads(g:Game,p:Actor):Fork{
+  // Keep both exits within the convex walkable arena, including edge kills.
+  let x=16.5,y=10.5;
+  for(let i=0;i<=20;i++){
+    const cx=p.x+(16.5-p.x)*i/20,cy=p.y-1.5+(12-p.y)*i/20;
+    if([-3,3].every(dx=>[-1,3].every(dy=>!solid(g,cx+dx,cy+dy)))){
+      x=cx;y=cy;break;
+    }
+  }
+  const rooms:Passage["room"][]=[Math.random()<.5?"elite":"altar",Math.random()<.5?"vault":"spring"];
+  if(Math.random()<.5)rooms.reverse();
+  const gates:Passage[]=[{kind:"cave",x:x-2.3,y,room:rooms[0]!},{kind:"river",x:x+2.3,y,room:rooms[1]!}];
+  if(Math.random()<.25)gates.push({kind:"secret",x,y:y+2.6,room:"cache"});
+  return {gates,time:0};
+}
+
+function walkFork(g:Game,p:Actor,input:Stick,dt:number){
+  const f=g.fork={...g.fork!,time:g.fork!.time+dt};
+  const trip=f.travel;
+  g.clock+=dt;
+  if(!trip){
+    const len=Math.hypot(input.x,input.y);
+    if(len>.12){
+      g.aimX=input.x/len;g.aimY=input.y/len;
+      slide(g,p,g.aimX*dt*3.55,g.aimY*dt*3.55);
+    }
+    const chest=g.actors.find(a=>a.kind==="chest"&&a.alive&&Math.hypot(a.x-p.x,a.y-p.y)<.55);
+    if(chest&&!g.pocket.every(Boolean))stashChest(g,chest);
+    f.near=f.gates.find(a=>Math.hypot(a.x-p.x,a.y-p.y)<1.22);
+    if(input.interact&&f.near){
+      g.aimX=f.near.x-p.x<0?-1:1;
+      f.travel={gate:f.near,t:0,x:p.x,y:p.y};
+    }
+    return g;
+  }
+  const {gate}=trip,t=Math.min(1,trip.t+dt/1.08);
+  f.travel={...trip,t};
+  const u=Math.min(1,t/.74);
+  p.x=trip.x+(gate.x-trip.x)*u;p.y=trip.y+(gate.y-trip.y)*u;
+  if(t<1)return g;
+  g.fork=undefined;
+  g.arena=gate.kind==="river"?1:gate.kind==="secret"?2:0;
+  g.tiles=arenaTiles(g.arena);
+  g.visible=g.tiles.map(v=>v!==0);g.explored=g.visible.slice();
+  p.x=16.5;p.y=10.5;
+  for(const a of g.actors)if(solid(g,a.x,a.y)){a.x=17;a.y=10.5;}
+  if(g.wave%5===2){g.redrawn=false;g.draft=rollDraft(g);}
+  g.floor=++g.wave;g.chain=0;g.iframe=1;
+  spawnWave(g);
+  let reward="";
+  const zh=g.lang==="zh";
+  switch(gate.room){
+    case "elite":{
+      const pos=surround(g,Math.random()*Math.PI*2,4,foes(g));
+      const foe=makeFoe(g.nextId++,rollFoe(g.wave),"elite",g.wave,pos.x,pos.y);
+      addEliteAffix(foe,g.wave);g.actors.push(foe);g.elitePrize=true;
+      break;
+    }
+    case "altar":p.hp=Math.max(1,p.hp-10);g.gold+=75;break;
+    case "vault":g.gold+=30;break;
+    case "cache":dropSealed(g,p.x+.75,p.y);p.hp=Math.min(p.maxHp,p.hp+8);break;
+    case "spring":
+      if(p.hp<p.maxHp&&Math.random()<.5){p.hp=Math.min(p.maxHp,p.hp+18);reward="+18 HP";}
+      else{g.gold+=40;reward=zh?"+40 金币":"+40 gold";}
+  }
+  const label=passageNames[gate.room];
+  L(g,label[1]+" · "+(reward||label[3]),label[0]+" · "+(reward||label[2]));
+  return g;
+}
+
 export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if(g.draft?.length)return g;
   if (g.over && g.zone === "dungeon") return failHome(g);
@@ -2849,6 +2930,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.arcs=g.arcs?.filter(a=>a.until>g.clock);
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
+  if(next.fork)return walkFork(next,p,stick,realDt);
   next.fatfishMode ??= "melee";
   if (stick.toggleMode && p.classId === "fatfish") {
     next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
@@ -3393,7 +3475,15 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       dropSealed(next, p.x + 0.9, p.y);
       L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");
     } else {
-      if([1,2,4].includes(next.wave%5)){
+      if(next.elitePrize){dropSealed(next,p.x,p.y);next.elitePrize=false;}
+      if([2,3].includes(next.wave%5)){
+        next.shots=[];next.basinShots=[];next.basinImpacts=[];next.hazards=[];
+        next.attackCd=next.dash=next.shake=0;next.swing=undefined;
+        next.fork=crossroads(next,p);
+        L(next,"Walk to an exit and press E.","靠近洞口或河岸，按 E 进入。");
+        return next;
+      }
+      if([1,4].includes(next.wave%5)){
         next.redrawn=false;
         next.draft=rollDraft(next);
         next.shots=[];next.iframe=Math.max(next.iframe,.45);

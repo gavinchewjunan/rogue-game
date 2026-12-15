@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
   CLASSES,
-  route, residents, villageDeal,
+  passageNames, route, residents, villageDeal,
   MAP_H,
   MAP_W,
   SKILL_INFO,
@@ -1352,6 +1352,81 @@ function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile
 }
 
 // Work in tile units. All effect positions are frozen at cast time.
+const awakenedSheets:Record<string,HTMLImageElement|null>=Object.fromEntries(
+  [...Object.keys(paintedSheets),"fatfish"].map(id=>[id,loadCanvasImage("/aw-"+id+".webp")])
+);
+function awakenedFrame(c:CanvasRenderingContext2D,g:Game,id:string,x:number,y:number,s:number,pose:string,progress:number){
+  const sheet=awakenedSheets[id];
+  if(!sheet)return false;
+  const cast=g.castFx?(g.clock-g.castFx.time)/.42:2;
+  const special=g.ultFx?(g.clock-g.ultFx.start)/.72:(6-(g.awake??0))/.48;
+  let row=pose==="run"?1:0,frame=Math.floor(g.clock*(row?10:4))%4;
+  if(special<1){row=3;frame=Math.floor(special*4);}
+  else if(cast<1||pose==="attack"){
+    row=id==="fatfish"&&(cast<1?g.fatfishMode==="ranged":g.swing?.throwing)?3:2;
+    frame=Math.min(3,Math.floor((cast<1?cast:progress)*4));
+  }else if(id==="fatfish"&&g.basinShots?.length){row=3;frame=3;}
+  const k=safeCell(sheet,row*4+frame);
+  if(k<0)return false;
+  c.save();c.translate(x,y+s*.41);if(g.aimX<0)c.scale(-1,1);
+  if(pose==="hurt"){c.rotate(-.15);c.filter="brightness(1.6)";}
+  const size=s*(id==="berserker"||id==="fatfish"?1.65:1.52);
+  c.drawImage(sheet,k%4*128,Math.floor(k/4)*128,128,128,-size/2,-size,size,size);
+  c.restore();return true;
+}
+
+function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:number,w:number,h:number){
+  const f=g.fork!;
+  for(const a of f.gates){
+    const x=ox+(a.x+.5)*s,y=oy+(a.y+.5)*s,t=f.time;
+    const wet=a.kind==="river",hidden=a.kind==="secret"&&f.near!==a;
+    const color=wet?"#85faff":a.kind==="secret"?"#d7acff":"#ffcf78";
+    c.save();c.translate(x,y);c.scale(s,s);
+    c.shadowColor=color;c.shadowBlur=8;
+    if(hidden){
+      c.fillStyle=color;c.globalAlpha=.6+.35*Math.sin(t*5);
+      c.fillRect(-.12,0,.24,.035);c.fillRect(-.018,-.1,.036,.24);c.restore();continue;
+    }
+    const oval=(u:number,v:number,rx:number,ry:number,ink:string)=>{
+      c.fillStyle=ink;c.beginPath();c.ellipse(u,v,rx,ry,0,0,Math.PI*2);c.fill();
+    };
+    oval(0,.32,1.28,.45,"#090d19");
+    c.shadowBlur=0;
+    if(wet){
+      oval(0,.12,1.42,.72,"#35656b");oval(0,.08,1.34,.66,"#47c3cf");
+      oval(0,.06,1.24,.58,"#156084");oval(0,.09,.86,.41,"#0c2948");
+      for(let j=0;j<8;j++){
+        const r=(j/8+t*.58)%1;
+        c.strokeStyle=color;c.lineWidth=.032;c.beginPath();
+        c.ellipse(0,.08,r*1.26,r*.55,0,t+j,t+j+1.65);c.stroke();
+      }
+      for(const side of [-1,1])for(let j=0;j<4;j++){
+        oval(side*(.9+j*.13),.48-j*.13,.16,.1,"#637475");
+        c.fillStyle="#85b771";c.fillRect(side*(1.1+j*.08),-.4-j*.09,.048,.55);
+      }
+    }else{
+      oval(0,-.23,1.16,1.12,"#151324");oval(0,-.25,.8,.91,"#050410");
+      for(let j=0;j<=10;j++){
+        const r=Math.PI*j/10,u=1.04*Math.cos(r),v=.26-1.34*Math.sin(r);
+        oval(u,v,.35,.4,"#282437");oval(u,v-.07,.32,.32,j%2?"#56536a":"#726678");
+        oval(u-.04,v-.23,.27,.12,j%3?"#61825e":"#908679");
+      }
+      for(const sign of [-1,1]){
+        c.shadowBlur=12;oval(sign*.83,-.08,.09,.16+.035*Math.sin(12*t),color);
+        c.fillStyle=color;c.fillRect(sign*.83-.02,.12,.04,.27);
+      }
+    }
+    c.restore();
+    if(f.travel)continue;
+    const label=passageNames[a.room],zh=g.lang==="zh";
+    const cx=Math.max(53,Math.min(w-53,x)),cy=Math.max(26,Math.min(h-28,y-s*(wet?1:1.8)));
+    c.save();c.textAlign="center";c.font="bold 13px sans-serif";
+    c.fillStyle="#090915e8";c.fillRect(cx-51,cy-15,102,24);
+    c.fillStyle=color;c.fillText((x<0?"‹ ":x>w?"› ":y<0?"↑ ":y>h?"↓ ":"")+label[zh?0:1],cx,cy+2,98);
+    c.restore();
+  }
+}
+
 function paintAwakening(c:CanvasRenderingContext2D,g:Game,a:Game["actors"][number],x:number,y:number,tile:number){
   const id=a.classId,t=6-(g.awake??0),birth=Math.min(1,t/.48);
   const tint=awakenings[id][4];
@@ -1806,6 +1881,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
   }
 
+  if(g.fork)paintPassages(ctx,g,ox,oy,tile,w,h);
   const drawables = g.actors.filter((a) => a.alive && (a.kind === "player" || g.visible[tileIndex(a.x, a.y)]));
   // Painter's order: actors farther north render first, actors farther south render over them.
   // This keeps the town/dungeon perspective coherent instead of forcing the player above every foe.
@@ -1927,9 +2003,17 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
       (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
     const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
-    if(a.kind==="player" && g.awake)paintAwakening(ctx,g,a,actorX,actorY,tile);
-    let drawn=false;
-    if(a.kind==="player"&&a.classId==="fatfish"){
+    const journey=a.kind==="player"?g.fork?.travel:undefined;
+    if(journey){
+      const t=journey.t,jump=journey.gate.kind==="river",u=Math.min(1,t/.72);
+      ctx.save();ctx.translate(actorX,actorY);
+      if(jump)ctx.translate(0,tile*(-1.5*Math.sin(Math.PI*u)+.55*u*u));
+      else{ctx.translate(0,-tile*u*.42);ctx.scale(1-.63*u,1-.63*u);}
+      ctx.globalAlpha=Math.min(1,Math.max(0,(.82-t)*5));ctx.translate(-actorX,-actorY);
+    }
+    if(a.kind==="player" && g.awake&&!journey)paintAwakening(ctx,g,a,actorX,actorY,tile);
+    let drawn=a.kind==="player"&&!!(g.awake||g.ultFx)&&awakenedFrame(ctx,g,a.classId,actorX,actorY,tile,playerPose,attackProgress);
+    if(!drawn&&a.kind==="player"&&a.classId==="fatfish"){
       const toss=g.swing?.throwing??false;
       const empty=!!g.basinShots?.length;
       const casting=g.castFx&&!g.castFx.heal?(g.clock-g.castFx.time)/.42:2;
@@ -1942,7 +2026,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     if(!drawn&&(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x))){
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, Math.max(0,1-((g.hurtUntil??0)-g.clock)/.32));
     }
-    if (flash) ctx.restore();
+    if (flash||journey) ctx.restore();
     if (a.burnTicks) {
       ctx.save();
       for(let i=0;i<5;i++){
@@ -2173,7 +2257,20 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
   if(!town)paintUltimate(ctx,g,ox,oy,tile);
-  if(!town) combatOverlay(ctx,g,w,h,ox,oy,tile);
+  if(!town&&!g.fork) combatOverlay(ctx,g,w,h,ox,oy,tile);
+  const travel=g.fork?.travel;
+  if(travel){
+    ctx.save();
+    if(travel.gate.kind==="river"&&travel.t>.62){
+      const q=(travel.t-.62)/.38;
+      ctx.fillStyle="#abfaff";
+      for(let i=0;i<18;i++){
+        const angle=i*2.4;
+        ctx.fillRect(w/2+tile*q*Math.cos(angle)*1.5,h/2+tile*(.28-3*q*(1-q)+Math.sin(angle)*q*.55),3,6);
+      }
+    }
+    ctx.globalAlpha=Math.max(0,(travel.t-.78)/.22);ctx.fillStyle="#070817";ctx.fillRect(0,0,w,h);ctx.restore();
+  }
 
   canvas.dataset.tile = String(tile);
   canvas.dataset.ox = String(ox);
@@ -3006,6 +3103,13 @@ export function RogueGame() {
                 {lang === "zh" ? "带着整备回家" : "Leave with gear"}
               </button>
             </div>
+          </div>
+        )}
+        {game?.fork&&!game.fork.travel&&(
+          <div className="pointer-events-none absolute inset-x-0 bottom-20 flex justify-center">
+            {game.fork.near ? <button type="button" className="pointer-events-auto rounded-card bg-ember px-4 py-3 font-bold text-bg" onClick={()=>{stickRef.current.interact=true}}>
+              {passageNames[game.fork.near.room][lang==="zh"?2:3]} · {lang==="zh"?(game.fork.near.kind==="river"?"跃入":"进入"):"Enter"} (E)
+            </button>:<span className="rounded-card bg-black/80 px-3 py-2 text-white">{lang==="zh"?"走近入口查看路线 · E 互动":"Approach an exit · E to interact"}</span>}
           </div>
         )}
         {game?.resident!=null && !game.room && !game.place && !game.shopNear && !game.focus && (

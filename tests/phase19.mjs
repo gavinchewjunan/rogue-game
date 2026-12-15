@@ -54,6 +54,7 @@ for(const id of ["knight","archer","wizard","assassin","cleric","berserker","fat
     if(g.zone!=="dungeon"||g.over)g=enter();
     if(g.draft?.length)g=chooseBlessing(g,g.draft[0]);
     if(g.rest)g=nextWave(g);
+    if(g.fork){const gate=g.fork.gates[0],h=g.actors.find(a=>a.id===g.playerId);g=tickFork(g,h,gate,liveTick);continue;}
     const p=g.actors.find(a=>a.id===g.playerId);
     assert.ok(Number.isFinite(p.hp+p.x+p.y+g.clock));
     g=liveTick(g,{x:Math.cos(i/80),y:Math.sin(i/80),dodge:i%100===0,skill:i%120===0?p.skills[0]:null,toggleMode:i%90===0},1/60);
@@ -61,4 +62,7 @@ for(const id of ["knight","archer","wizard","assassin","cleric","berserker","fat
   }
   if(id==="fatfish")assert.ok(ranged);
   console.log(id,frames,"ticks passed");
+}
+function tickFork(g,h,gate,liveTick){
+  return liveTick(g,{x:gate.x-h.x,y:gate.y-h.y,interact:true},1/60);
 }

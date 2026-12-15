@@ -125,3 +125,18 @@ assert.equal(canFuse(g,4),false);
 assert.equal(canFuse(g,9),false);
 assert.deepEqual(fuse({...arena(),runes:[0,4,4]},0,0,.9).runes,[4]);
 console.log("All 10 recipes: two odds boundaries, material loss and locks passed");
+const {draftRecipes}=await import("../src/game/dungeon.ts");
+for(const [i,[a,b]] of pairs.entries()){
+  for(const [old,pick] of [[a,b],[b,a]]){
+    const before={...arena(),runes:[old],draft:[pick,45,46]};
+    assert.deepEqual(draftRecipes(before,pick),[i]);
+    const kept=chooseBlessing(before,pick);
+    assert.equal(kept.draft,undefined);
+    assert.deepEqual(kept.runes,[old,pick]);
+    assert.deepEqual(before.runes,[old]);
+    assert.deepEqual(fuse(kept,i,1,.99).runes,[]);
+    assert.equal(fuse(kept,i,0,.1).fused[i],1);
+  }
+}
+assert.deepEqual(draftRecipes({...arena(),runes:[7,8,11],draft:[6,45,46]},6),[3,5,9]);
+console.log("Immediate card choices, keep, success, failure and multiple paths passed");

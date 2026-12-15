@@ -3255,3 +3255,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   return next;
 }
 
+
+export function draftRecipes(g:Game,id:number){
+  const preview=chooseBlessing(g,id);
+  return pairs.flatMap(([a,b],i)=>(a===id||b===id)&&canFuse(preview,i)?[i]:[]);
+}

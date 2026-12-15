@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave, blessings, chooseBlessing, pairs, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
+  nextWave, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -2184,6 +2184,106 @@ function Orb({id,size=34,zh}:{id:number;size?:number;zh:boolean}){
     style={{width:size,height:size,backgroundImage:"url(/blessing-orbs.webp)",backgroundSize:"600% 1000%",
       backgroundPosition:(id%6*20)+"% "+(Math.floor(id/6)*100/9)+"%",boxShadow:"0 1px 4px #0009"}}/>;
 }
+type Reveal = {i:number;r:0|1;won:boolean};
+function Rite({data,zh,done}:{data:Reveal;zh:boolean;done:()=>void}){
+  const {i,r,won}=data;
+  const pair=pairs[i]!;
+  const [shown,show]=useState(false);
+  useEffect(()=>{
+    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){show(true);return;}
+    const timer=window.setTimeout(()=>show(true),2150);
+    return ()=>window.clearTimeout(timer);
+  },[]);
+  return <div className="altar" style={{color:!shown?"#f7dfa2":won?"#89f8d8":"#ff9699"}}>
+    <div className="tracking-widest">{(zh?["稳妥融合","冒险融合"]:["STEADY","RISKY"])[r]} · {odds[r]*100}%</div>
+    <div className="ritual-stage" aria-hidden="true">
+      <div className="seal"/>
+      {!shown&&[0,1].map(k=><div key={k} className="orbit" style={{rotate:k?"180deg":"0deg"}}>
+        <div><Orb id={pair[k] as number} size={70} zh={zh}/></div>
+      </div>)}
+      {!shown&&<div className="nova"/>}
+      {!shown&&Array.from({length:24},(_,n)=><div key={n} className="shard-axis" style={{rotate:n*137.5+"deg"}}>
+        <i style={{width:won?3:8+n%5,height:won?17:13,background:won?"#ffeda4":n%2?"#fe795c":"#af8bff",animationDelay:(1.38+n%4*.035)+"s"}}/>
+      </div>)}
+      {!won&&!shown&&Array.from({length:16},(_,n)=>{
+        const ray=(a:number)=>50+72*Math.cos(a*Math.PI/4);
+        const point=(a:number)=>ray(a)+"% "+ray(a-2)+"%";
+        return <div className="shard-axis" key={"bit"+n} style={{rotate:(n*45+(n>=8?22:0))+"deg"}}>
+          <div className="glass-bit" style={{clipPath:"polygon(50% 50%,"+point(0)+","+point(1)+")",animationDelay:(1.36+(n%3)*.025)+"s"}}>
+            <Orb id={n<8?pair[0]:pair[1]} size={70} zh={zh}/>
+          </div>
+        </div>;
+      })}
+      {won&&<div className={"fused-gem"+(shown?" finished":"")} style={{filter:"drop-shadow(0 0 20px "+(r?"#e99aff":"#60d8ff")+")"}}>
+        {[0,1].map(k=><div key={k} style={{position:"absolute",inset:0,clipPath:k?"polygon(75% 0,100% 0,100% 100%,25% 100%,46% 52%,37% 50%)":"polygon(0 0,76% 0,38% 50%,47% 52%,26% 100%,0 100%)"}}><Orb id={pair[k] as number} size={100} zh={zh}/></div>)}
+        <span>✦</span>
+      </div>}
+    </div>
+    <h2 aria-live="polite" className="text-2xl font-bold">{!shown?(zh?"凝聚中…":"Converging…"):won?(zh?"融合成功":"Fusion complete"):(zh?"宝珠碎裂":"Fusion failed")}</h2>
+    <p className="my-3 text-sm text-white">{!shown?pair[zh?2:3]:won?pair[zh?2:3]+" · "+(r?greater[i]![zh?0:1]:pair[zh?4:5]):[pair[0],pair[1]].map(n=>blessings[n][zh?0:1]+" −1").join("  ·  ")}</p>
+    <button type="button" className="rounded border px-6 py-2" onClick={()=>shown?done():show(true)}>{shown?(zh?"继续":"Continue"):(zh?"跳过动画":"Skip")}</button>
+  </div>;
+}
+function CardPick({game,zh,pick,redraw,book}:{game:Game;zh:boolean;pick:(id:number,i?:number,r?:0|1)=>void;redraw:()=>void;book:()=>void}){
+  const [selection,select]=useState<{id:number;i:number}|null>(null);
+  const [risk,setRisk]=useState<0|1|null>(null);
+  const choose=(id:number)=>{
+    const options=draftRecipes(game,id);
+    if(options.length)select({id,i:options[0]!});
+    else pick(id);
+  };
+  const panel=useRef<HTMLDivElement>(null);
+  useEffect(()=>{panel.current?.focus();},[selection]);
+  const i=selection?.i??0, pair=pairs[i]!;
+  return <div className="blessing-pick" tabIndex={-1} ref={panel} onKeyDown={e=>{
+    if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(selection){if(e.key==="Escape"){e.preventDefault();select(null);setRisk(null);}return;}
+    if(e.key.toLowerCase()==="r")redraw();
+    const id=game.draft?.[Number(e.key)-1];
+    if(id!=null)choose(id);
+  }}>
+    {!selection?<><div className="text-xs tracking-widest text-amber-200">✧　{zh?"第 "+game.wave+" 波":"WAVE "+game.wave}　✧</div>
+      <h2>{zh?"选择你的祝福":"Choose your blessing"}</h2>
+      <div className="fate-deck">
+        {game.draft!.map((id,n)=>{
+          const b=blessings[id]!,options=draftRecipes(game,id);
+          const tint=id<6?"#edc584":schools[id%6]![2];
+          return <button key={id} type="button" className="fate-card" style={{animationDelay:n*125+"ms",color:tint}} onClick={()=>choose(id)}>
+            <span className="fate-back">✧</span>
+            <span className="fate-face" style={{background:"radial-gradient(ellipse at 50% 32%, "+tint+"30, transparent 65%),#10101f"}}>
+              <span className="text-xs tracking-wider" style={{color:tierColor(id)}}>{n+1} · {id>=6?schools[id%6]![zh?0:1]+" · ":""}{rarity(id,zh)}</span>
+              <span className="fate-icon"><Orb id={id} size={80} zh={zh}/></span>
+              <strong>{b[zh?0:1]}{id<6?" Lv."+((game.runes??[]).filter(v=>v===id).length+1):""}</strong>
+              <span className="text-sm text-slate-100">{b[zh?2:3]}</span>
+              <small>{options.length?"✦ "+(zh?"可融合 · ":"Fuse · ")+options.map(k=>pairs[k]![zh?2:3]).join(" / "):"◆"}</small>
+            </span>
+          </button>;
+        })}
+      </div>
+      <div className="flex flex-wrap justify-center gap-3">
+        <button type="button" className="fate-action" onClick={book}>{zh?"祝福图鉴":"Codex"} [B]</button>
+        <button type="button" className="fate-action disabled:opacity-40" disabled={game.redrawn} onClick={redraw}>{game.redrawn?(zh?"已重抽":"Used"):(zh?"重抽一次 [R]":"Redraw [R]")}</button>
+      </div></>:<>
+      <h2>{zh?"保留还是融合？":"Keep or fuse?"}</h2>
+      <div className="flex flex-wrap justify-center gap-2">
+        {draftRecipes(game,selection.id).map(k=><button type="button" key={k} aria-pressed={k===i} className="fate-action" onClick={()=>{select({...selection,i:k});setRisk(null)}}>{pairs[k]![zh?2:3]}</button>)}
+      </div>
+      <div className="my-4 flex items-center justify-center gap-4">
+        {[pair[0],pair[1]].map(n=><div key={n}><Orb id={n} size={64} zh={zh}/><div>{blessings[n][zh?0:1]} {selection.id===n?(zh?"· 新":"· New"):""}</div></div>)}
+      </div>
+      <div className="mx-auto grid max-w-xl gap-2">
+        <button className="fate-action" type="button" onClick={()=>pick(selection.id)}>{zh?"保留两项祝福 · 不融合":"Keep both blessings · No fusion"}</button>
+        {([0,1] as const).map(r=><button className="fate-action" type="button" key={r} aria-pressed={risk===r} onClick={()=>setRisk(r)}>
+          <b style={{color:r?"#ffa394":"#95f1ce"}}>{(zh?["稳妥融合","冒险融合"]:["Steady fusion","Risky fusion"])[r]} · {odds[r]*100}%</b>
+          <div>{r?greater[i]![zh?0:1]:pair[zh?4:5]}</div>
+        </button>)}
+        <p className="text-xs text-rose-200">{zh?"成功保留原有效果并锁定各一层。失败两项祝福各消失一层。":"Success keeps both and locks one stack each. Failure destroys one stack of each."}</p>
+        {risk!==null&&<button className="fate-action" type="button" onClick={()=>pick(selection.id,i,risk)}>{zh?"确认融合":"Confirm fusion"} · {odds[risk]*100}%</button>}
+        <button type="button" className="p-2 text-xs" onClick={()=>{select(null);setRisk(null)}}>{zh?"返回选牌":"Back to cards"}</button>
+      </div></>}
+  </div>;
+}
+
 function OrbStrip({game,zh,open}:{game:Game;zh:boolean;open:()=>void}){
   const ids=[...new Set([...(game.runes??[])].reverse())];
   if(!ids.length)return null;
@@ -2211,6 +2311,10 @@ function Recipes({game,zh,attempt}:{game:Game|null;zh:boolean;attempt:(i:number,
       const active=game?.fused?.[i], name=zh?cn:en;
       const ready=available(i);
       return <article key={en} className="rounded-lg border bg-white/5 p-3" style={{borderColor:ready?"#64ddbb":"#ffffff23"}}>
+        {active&&<span className="relative mr-2 inline-block h-9 w-9 align-middle">
+          <Orb id={a} size={36} zh={zh}/><span className="absolute inset-0" style={{clipPath:"polygon(75% 0,100% 0,100% 100%,25% 100%)"}}><Orb id={b} size={36} zh={zh}/></span>
+          <span className="absolute inset-0 grid place-items-center text-white">✦</span>
+        </span>}
         <strong className="text-amber-200">{active?"✦ ":""}{name}</strong>
         <div className="my-2 flex items-center gap-2 text-xs">{[a,b].map(n=><span key={n}>
           <Orb id={n} zh={zh} size={28}/> {blessings[n]![zh?0:1]} {game&&freeStacks(game,n)>0?"✓":game?.runes?.includes(n)?"◆":""}
@@ -2270,6 +2374,9 @@ function tierColor(id:number){
 
 export function RogueGame() {
   const book=useRef<HTMLDialogElement>(null);
+  const dealDialog=useRef<HTMLDialogElement>(null);
+  const ceremony=useRef<HTMLDialogElement>(null);
+  const [reveal,setReveal]=useState<Reveal|null>(null);
   const [reading,setReading]=useState(false);
   const [bookTab,setBookTab]=useState(-1);
   const openBook=(tab=-1)=>{
@@ -2312,6 +2419,30 @@ export function RogueGame() {
   const keysRef = useRef(new Set<string>());
   const stickRef = useRef({ x: 0, y: 0, dodge: false, skill: null as SkillId | null, interact: false, toggleMode: false, pointer: false });
 
+  useEffect(()=>{
+    const d=dealDialog.current;
+    if(game?.draft?.length){
+      if(d&&!d.open)d.showModal();
+      d?.querySelector<HTMLElement>(".blessing-pick")?.focus();
+    }
+    else d?.close();
+  },[game?.draft]);
+  const resolvePick=(id?:number,i?:number,r?:0|1)=>{
+    const g=gameRef.current;
+    if(!g||ceremony.current?.open||g.over)return false;
+    if(id!=null&&!g.draft?.includes(id))return false;
+    let next=id==null?g:chooseBlessing(g,id);
+    let won=false;
+    if(i!=null&&r!=null){
+      if(!canFuse(next,i))return false;
+      next=fuse(next,i,r,Math.random());
+      won=!!next.fused?.[i];
+      ceremony.current?.showModal();
+      setReveal({i,r,won});
+    }
+    gameRef.current=next;setGame(next);
+    return won;
+  };
   const redraw = useCallback(() => {
     const c = canvasRef.current;
     const g = gameRef.current;
@@ -2390,19 +2521,9 @@ export function RogueGame() {
     }
     const down = keysRef.current;
     const onDown = (e: KeyboardEvent) => {
-      if(book.current?.open)return;
+      if(book.current?.open||ceremony.current?.open)return;
       if(e.key.toLowerCase()==="b"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){e.preventDefault();openBook();return;}
-      const draft=gameRef.current?.draft;
-      if(draft){
-        if(e.key==="Tab"||e.key==="Enter"||e.key===" ")return;
-        e.preventDefault();
-        if(!e.repeat){
-          const id=draft[Number(e.key)-1];
-          if(id!=null)apply(g=>chooseBlessing(g,id));
-          if(e.key.toLowerCase()==="r")apply(redrawBlessings);
-        }
-        return;
-      }
+      if(gameRef.current?.draft)return;
       if (e.key === "Tab") {
         e.preventDefault();
         setGearOpen((open) => !open);
@@ -2445,7 +2566,7 @@ export function RogueGame() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const g = gameRef.current;
-      if (!document.hidden && !book.current?.open && g && !g.over && !g.draft) {
+      if (!document.hidden && !book.current?.open && !ceremony.current?.open && g && !g.over && !g.draft) {
         if (!stickRef.current.pointer) {
           let x = 0;
           let y = 0;
@@ -2537,14 +2658,54 @@ export function RogueGame() {
     <div className="rogue flex min-h-dvh flex-col bg-bg text-fg lg:flex-row">
       <dialog ref={book} aria-label={lang==="zh"?"祝福图鉴":"Blessing codex"} onClose={()=>setReading(false)}
         className="m-auto w-[min(94vw,740px)] rounded-xl border border-amber-200/40 bg-[#161322] p-0 text-white backdrop:bg-black/80">
-        {reading&&<BlessingBook lang={lang} game={game} start={bookTab} attempt={(i,r)=>{
-          const g=gameRef.current;
-          if(!g || !canFuse(g,i))return false;
-          const next=fuse(g,i,r,Math.random());
-          gameRef.current=next;
-          setGame(next);
-          return !!next.fused?.[i];
-        }}/>}
+        {reading&&<BlessingBook lang={lang} game={game} start={bookTab} attempt={(i,r)=>resolvePick(undefined,i,r)}/>}
+      </dialog>
+      <style>{`.rogue-modal{margin:auto;max-width:100vw;max-height:100dvh;width:100vw;height:100dvh;background:radial-gradient(ellipse at center,#282039ef,#060510f7 74%);color:#fff4d8;border:none;padding:0}
+.rogue-modal::backdrop{background:#070514a8}
+.rogue-modal[open]{display:flex;overflow:auto}
+.blessing-pick,.altar{margin:auto;text-align:center;width:min(100%,850px);padding:22px;outline:0}
+.blessing-pick h2{font: bold clamp(22px,4vw,34px) Georgia,serif;margin:10px 0 18px;letter-spacing:.05em}
+.fate-deck{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(8px,2vw,22px);perspective:1200px;margin:22px auto}
+.fate-card{display:grid;transform-style:preserve-3d;animation:deal .76s cubic-bezier(.21,.76,.34,1) both}
+.fate-face,.fate-back{grid-area:1/1;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:18px 12px;gap:10px;min-height:318px;border:1px solid currentColor;border-radius:16px;outline:1px solid #eeca8c55;outline-offset:-6px;backface-visibility:hidden}
+.fate-back{background:repeating-linear-gradient(45deg,#1c1426 0 6px,#282039 6px 7px);transform:rotateY(180deg);font-size:70px;color:#efc98a}
+.fate-face{transition:transform .2s,box-shadow .2s}
+.fate-face strong{font-size:21px}
+.fate-icon{display:flex;border-radius:100%;box-shadow:0 0 27px -6px currentColor}
+.fate-action{padding:10px 15px;border-radius:10px;border:1px solid #d6bc805e;background:#171525;font-size:14px}
+.fate-action:hover,.fate-action[aria-pressed=true]{border-color:#f4cf80;background:#352942}
+.fate-card:is(:hover,:focus-visible) .fate-face{box-shadow:0 0 30px -14px currentColor;transform:translateY(-7px)}
+@keyframes deal{0%{opacity:0;transform:translateY(90px) rotateY(180deg) scale(.65)}36%{opacity:1;transform:translateY(-5px) rotateY(180deg)}85%{transform:rotateY(-9deg)}100%{transform:rotateY(0)}}
+.ritual-stage{position:relative;width:260px;height:260px;margin:12px auto;display:grid;place-items:center}
+.ritual-stage>*{position:absolute}
+.seal{width:90%;height:90%;border:1px solid;border-radius:50%;outline:1px dashed;outline-offset:-9px;opacity:.38;animation:spin 12s linear infinite}
+.orbit{width:70px;height:70px;animation:orbit 1.42s cubic-bezier(.4,.03,.7,1) forwards}
+@keyframes orbit{0%{transform:rotate(0) translateX(98px) scale(.75)}60%{transform:rotate(260deg) translateX(81px)}83%{transform:rotate(460deg) translateX(94px)}100%{transform:rotate(540deg) translateX(0) scale(.12);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.nova{width:100%;height:100%;border-radius:50%;background:radial-gradient(#fffdeb,#ffcd6faa 22%,transparent 65%);animation:burst .52s 1.3s both}
+@keyframes burst{0%{transform:scale(.05);opacity:0}32%{opacity:1}100%{opacity:0;transform:scale(1.3)}}
+.glass-bit{width:70px;height:70px;animation:shatter .65s both}
+@keyframes shatter{0%{opacity:0;transform:scale(.1)}18%{opacity:1}100%{opacity:0;transform:translateX(100px) rotate(130deg)}}
+.shard-axis i{display:block;clip-path:polygon(0 0,100% 30%,45% 100%);animation:breakaway .6s 1.38s backwards;opacity:0}
+@keyframes breakaway{0%{opacity:0}15%{opacity:1}100%{transform:translateY(-129px) rotate(170deg);opacity:0}}
+.fused-gem{width:100px;height:100px;animation:formgem .6s 1.4s both}
+.fused-gem.finished{animation:none}
+.fused-gem>span{position:relative;color:white;line-height:100px;font-size:45px;text-shadow:0 0 10px #fdec92}
+@keyframes formgem{from{opacity:0;transform:scale(.1) rotate(-65deg)}70%{transform:scale(1.16)}to{opacity:1;transform:scale(1)}}
+@media(max-width:620px),(max-height:490px){
+.blessing-pick{padding:12px}.fate-deck{grid-template-columns:1fr;margin:12px auto;max-width:480px}
+.fate-face,.fate-back{min-height:100px;padding:11px 13px}
+.fate-face{display:grid;grid-template-columns:56px 1fr;gap:3px 10px;text-align:left}
+.fate-icon{grid-area:1/1/5/2;transform:scale(.65);width:80px;margin-left:-12px}
+.fate-face strong{font-size:16px}.fate-face small{font-size:11px}.fate-face .text-sm{font-size:12px;line-height:1.25}
+}
+@media(prefers-reduced-motion:reduce){.rogue-modal *{animation:none!important;transition:none!important}}
+`}</style>
+      <dialog ref={dealDialog} className="rogue-modal" aria-label={lang==="zh"?"选择祝福":"Choose a blessing"} onCancel={e=>e.preventDefault()}>
+        {game?.draft&&<CardPick key={game.draft.join("-")+":"+game.runes?.join("-")+":"+Object.keys(game.fused??{}).join("-")} game={game} zh={lang==="zh"} pick={resolvePick} redraw={()=>apply(redrawBlessings)} book={()=>openBook()}/>}
+      </dialog>
+      <dialog ref={ceremony} className="rogue-modal" aria-label={lang==="zh"?"融合仪式":"Fusion ritual"} onClose={()=>setReveal(null)}>
+        {reveal&&<Rite data={reveal} zh={lang==="zh"} done={()=>ceremony.current?.close()}/>}
       </dialog>
       <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 lg:hidden">
         <div>
@@ -2687,44 +2848,6 @@ export function RogueGame() {
                   </button>
                 ))}
               </div>
-            </div>
-          </div>
-        )}
-        {game?.draft && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
-            <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-amber-300/40 bg-[#161322] p-4 shadow-2xl">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福":"Choose a blessing"}</h2>
-                <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
-                <button type="button" disabled={game.redrawn} className="rounded border border-amber-300/40 px-2 py-1 text-xs text-amber-100 disabled:opacity-40" onClick={()=>apply(redrawBlessings)}>{game.redrawn?(lang==="zh"?"已替换":"Used"):(lang==="zh"?"换一组 [R]":"Redraw [R]")}</button>
-              </div>
-              <p className="my-2 text-xs text-[#c2b7cf]">{lang==="zh"?"仅本次远征有效 · 按 1–3 选择 · 可换一组":"This run only · Pick 1–3 · One redraw"}</p>
-              {!!game.runes?.length&&<p className="text-xs text-teal-200">{[...new Set(game.runes)].map(n=>blessings[n]![lang==="zh"?0:1]+" ×"+game.runes!.filter(i=>i===n).length).join(" · ")}</p>}
-              <button type="button" className="my-1 rounded border border-teal-300/40 px-2 py-1 text-xs text-teal-200" onClick={()=>openBook(7)}>{lang==="zh"?"融合工坊":"Fusion workshop"}</button>
-              {pairs.map((pair,i)=>game.fused?.[i]?
-                <div key={pair[3]} className="mt-1 text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]} · {game.fused[i]===2?greater[i]![lang==="zh"?0:1]:pair[lang==="zh"?4:5]}</div>:null)}
-              {game.draft.map((id,index)=>{
-                const boon=blessings[id]!;
-                const school=id<6?null:schools[id%6];
-                const tag=rarity(id,lang==="zh");
-                const combos=pairs.filter(([a,b])=>id===a||id===b);
-                const zh=lang==="zh";
-                const level=(game.runes??[]).filter(i=>i===id).length+1;
-                return <button type="button" key={id} style={{borderLeft:"3px solid "+(school?.[2]??"#c0b493")}} className="mt-2 block w-full rounded-lg border border-white/15 bg-white/5 p-3 text-left hover:border-amber-300 focus-visible:outline-amber-200" onClick={()=>apply(g=>chooseBlessing(g,id))}>
-                  <span className="float-left mr-3"><Orb id={id} zh={zh} size={48}/></span>
-                  <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span style={{color:tierColor(id)}}>{school?school[zh?0:1]+" · "+tag:tag+" Lv. "+level}</span></span>
-                  <span className="block text-sm text-white">{boon[lang==="zh"?2:3]}</span>
-                  {combos.map(pair=>{
-                    const mate=pair[0]===id?pair[1]:pair[0];
-                    const ready=freeStacks(game,mate)>0;
-                    const active=game.fused?.[pairs.indexOf(pair)];
-                    return <span key={pair[3]} className={ready?"block text-xs text-teal-200":"block text-xs text-[#bcafce]"}>
-                      {active?(zh?"已激活 ":"Active "):ready?(zh?"✦ 选后可融合 ":"✦ Can fuse "):"+ "+blessings[mate]![zh?0:1]+" → "}
-                      {pair[zh?2:3]} · {active===2?greater[pairs.indexOf(pair)]![zh?0:1]:pair[zh?4:5]}
-                    </span>;
-                  })}
-                </button>;
-              })}
             </div>
           </div>
         )}

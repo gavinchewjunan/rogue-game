@@ -20,6 +20,7 @@ export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
 export type Actor = {
+  flashUntil?: number;
   intent?:{mode:"rush"|"shot";angle:number;delay:number;remaining:number;length:number};
   cycle?:number; phase?:number;
   plan?:{kind:"heal"|"burst"|"ring";angles:number[]};
@@ -60,7 +61,7 @@ export type Item =
   | { id: string; kind: "sealed"; relic?:boolean; tier: number };
 
 export type Shot = { sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
-export type BasinShot = { x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
+export type BasinShot = { basic?: boolean; x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
 export type BasinImpact = { x: number; y: number; life: number; maxLife: number };
 export type Hazard = { sigil?:number; delay?:number; x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
 
@@ -101,6 +102,9 @@ export function chooseBlessing(g:Game,id:number){
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
   castFx?:{time:number;x:number;y:number;heal:boolean};
+  combo?: { count:number; limit:number; until:number };
+  perfectLeft?: number;
+  dodgeBuffer?: number;
   swing?:{time:number;duration:number;dx:number;dy:number;throwing:boolean};
   eruptions?:{x:number;y:number;r:number;sigil:number;until:number}[];
   redrawn?:boolean; fullChest?:number;
@@ -117,7 +121,7 @@ export type Game = {
   over: boolean;
   shake: number; 
   arrivals?:{kind:FoeKind;angle:number;due:number;x:number;y:number;marked:boolean}[];
-  impacts?:{x:number;y:number;until:number;value:number;style:"crit"|"hit"|"hurt"|"dodge"}[];
+  impacts?:{x:number;y:number;until:number;value:number;heavy?:boolean;style:"crit"|"hit"|"hurt"|"dodge"}[];
   slowTime?:number; stopTime?:number; hurtUntil?:number;
   pursuit?:number; motionX?:number; motionY?:number;
   score: number;
@@ -869,9 +873,17 @@ function reinforcements(g:Game){
   }
   g.arrivals=pending;
 }
-function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge"){
+function perfectDodge(g:Game, hero:Actor) {
+  if (g.iframe <= 0 || (g.perfectLeft ?? 0) <= 0) return false;
+  g.perfectLeft = 0;
+  impact(g, hero, 0, "dodge");
+  return true;
+}
+
+function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge", heavy=false){
   if(g.zone!=="dungeon")return;
-  g.impacts=[...(g.impacts??[]).slice(-17),{x:a.x,y:a.y,until:g.clock+.52,value,style}];
+  g.impacts=[...(g.impacts??[]).slice(-17),{x:a.x,y:a.y,until:g.clock+.52,value,style,heavy}];
+  if(style==="hurt") g.combo = undefined;
   if(style==="dodge"){
     if(!g.slowTime){
       a.stamina=Math.min(a.maxStamina,a.stamina+1+(originOf(a.weapon)===4?2:0));
@@ -879,7 +891,7 @@ function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge"){
     }
     g.slowTime=.34;
   }
-  else g.stopTime=Math.max(g.stopTime??0,style==="crit"? .061:.022);
+  else g.stopTime=Math.max(g.stopTime??0,heavy ? .078 : style==="crit"? .061:.022);
 }
 
 
@@ -1356,7 +1368,7 @@ function inflict(target: Actor, skill: SkillId) {
   applyStatus(target, info.status, turns);
 }
 
-function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 0) {
+function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 0, basic = false) {
   if (!attacker.alive || !target.alive) return;
   const atk = attacker.kind === "player" ? power(attacker) : attacker.atk;
   let dmg = Math.max(1, atk + Math.floor(Math.random() * 4) + bonus + (hasStatus(target, "shock") || hasStatus(target, "marked") ? 2 : 0) - Math.max(0, guardOf(target) - (hasStatus(target, "exposed") ? 2 : 0) - ignoreDef));
@@ -1375,6 +1387,27 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   if(attacker.affix==="rage"&&attacker.hp<attacker.maxHp*.5)dmg=Math.ceil(dmg*1.35);
   if(target.kind==="player"&&dmg>0)dmg=Math.max(1,dmg-2*stacks(g,5));
+  // Only primary hits count. Skills, reflected damage and splash cannot advance the chain.
+  let heavy = false;
+  if (basic && dmg > 0 && g.zone === "dungeon" && attacker.kind === "player") {
+    const id = attacker.classId;
+    const limit = id === "knight" ? 4 : 3;
+    const count = g.combo && g.combo.until > g.clock && g.combo.count < limit ? g.combo.count + 1 : 1;
+    g.combo = {count, limit, until:g.clock + (id === "fatfish" ? 1.55 : 1.05)};
+    heavy = count === limit;
+    dmg = Math.round(dmg * (heavy ? (id === "knight" ? 1.9 : 1.45) : 1 + .1 * (count - 1)));
+    if (heavy) {
+      switch (id) {
+        case "knight": applyStatus(target,"exposed",1.4); break;
+        case "archer": applyStatus(target,"slow",.85); break;
+        case "wizard": applyStatus(target,"shock",1.1); break;
+        case "assassin": applyStatus(target,"bleed",1.2); break;
+        case "cleric": attacker.hp = Math.min(attacker.maxHp,attacker.hp + 1); break;
+        case "berserker": attacker.stamina = Math.min(attacker.maxStamina,attacker.stamina + 2); break;
+        case "fatfish": if (!target.rank.includes("boss")) applyStatus(target,"stun",.28); break;
+      }
+    }
+  }
   const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<Math.min(.8,.14+.12*stacks(g,4)+(attacker.weapon.rune===2?.08:0)+(originOf(attacker.weapon)===2?.12:0));
   if(crit)dmg=Math.ceil(dmg*(linked(g,0)?2:1.6));
   if(attacker.kind==="player"&&dmg>0){
@@ -1385,15 +1418,16 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   target.hp-=dmg;
   if(dmg>0){
-    impact(g,target,dmg,target.kind==="player"?"hurt":crit?"crit":"hit");
+    target.flashUntil = g.clock + (heavy ? .075 : .05);
+    impact(g,target,dmg,target.kind==="player"?"hurt":crit?"crit":"hit",heavy);
     if(target.kind==="player")g.hurtUntil=g.clock+.32;
     else if(attacker.kind==="player"&&g.zone==="dungeon"&&target.hp>0){
       const dx=target.x-attacker.x,dy=target.y-attacker.y;
-      const push=(crit? .38:.13)*(target.rank.includes("boss")? .22:1)/(Math.hypot(dx,dy)||1);
+      const push=(heavy ? .46 : crit? .38:.13)*(target.rank.includes("boss")? .22:1)/(Math.hypot(dx,dy)||1);
       slide(g,target,dx*push,dy*push);
     }
   }
-  g.shake=Math.max(g.shake,target.kind==="player"? .85:crit? .64:.12);
+  g.shake=Math.max(g.shake,target.kind==="player"? .85:heavy ? .93 : crit? .64:.12);
   if (target.hp <= 0) {
     target.hp = 0;
     target.alive = false;
@@ -2504,8 +2538,16 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.aimX = stick.x / len;
     next.aimY = stick.y / len;
   }
-  if (stick.dodge && next.dodgeCd <= 0 && p.stamina >= 4 && next.dash <= 0) {
+  if (next.combo && next.clock >= next.combo.until) next.combo = undefined;
+  next.perfectLeft = Math.max(0,(g.perfectLeft ?? 0) - realDt);
+  next.dodgeBuffer = stick.dodge ? .1 : Math.max(0,(g.dodgeBuffer ?? 0) - realDt);
+  if (next.dodgeBuffer > 0 && next.dodgeCd <= 0 && p.stamina >= 4 && next.dash <= 0) {
     p.stamina -= 4;
+    next.dodgeBuffer = 0;
+    next.perfectLeft = .13;
+    // Cancel recovery without erasing damage already dealt or duplicating a throw.
+    next.swing = undefined;
+    next.attackCd = Math.min(next.attackCd,.18);
     next.dash = 0.18;
     next.iframe = 0.26;
     next.dodgeCd = next.zone==="dungeon"&&next.wave%5===0&&linked(next,1) ? .54 : .72;
@@ -2662,9 +2704,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         // A dodge that passes through an enemy's attack window earns a brief counter opportunity.
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
         e.attackUntil=next.clock+.24;
+        if (!perfectDodge(next,p)) continue;
         applyStatus(e, "stun", 0.45);
         strike(next, p, e, 2);
-        impact(next,p,0,"dodge");
         L(next, "Perfect dodge! Counterattack.", "完美闪避！反击成功。");
       } else {
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
@@ -2696,7 +2738,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
   }
 
-  if (next.attackCd <= 0 && p.alive) {
+  if (next.attackCd <= 0 && next.dash <= 0 && p.alive) {
     const reach = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
     let best: Actor | null = null;
     let bestD = reach;
@@ -2716,10 +2758,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
         const angle = Math.atan2(best.y - p.y, best.x - p.x);
         next.basinShots ??= [];
-        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", bonus: 0, splash: 0.28, stun: 0 });
+        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", basic:true, bonus: 0, splash: 0.28, stun: 0 });
         L(next, "Iron basin launched!", "大铁盆飞出去了！");
       } else {
-        strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0);
+        strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0, true);
       }
     }
   }
@@ -2825,7 +2867,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       const ty = Math.floor(s.y);
       if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || next.tiles[idx(tx, ty)] === 0) continue;
       if (p.alive && Math.hypot(s.x - p.x, s.y - p.y) < 0.38) {
-        if(next.iframe>0){if(!next.slowTime)impact(next,p,0,"dodge");}
+        if(next.iframe>0){perfectDodge(next,p);}
         else if((next.hurtUntil??0)<=next.clock){
           const damage=Math.max(1,s.dmg-2*stacks(next,5));
           impact(next,p,damage,"hurt");next.hurtUntil=next.clock+.32;
@@ -2853,7 +2895,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         const hit = foes(next).find((e) => Math.hypot(e.x - shot.x, e.y - shot.y) < 0.48);
         if (hit || blocked) {
           if (hit) {
-            strike(next, p, hit, shot.bonus);
+            strike(next, p, hit, shot.bonus, 0, shot.basic);
             for (const foe of foes(next)) {
               if (!foe.alive || foe.id === hit.id) continue;
               if (Math.hypot(foe.x - hit.x, foe.y - hit.y) <= shot.splash) {
@@ -2897,7 +2939,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
           still.push(h);
           continue;
         }
-        if(dist<h.r&&next.iframe>0&&!next.slowTime)impact(next,p,0,"dodge");
+        if(dist<h.r) perfectDodge(next,p);
         if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:h.tick===.2?8:6);
         if(h.sigil!=null)(next.eruptions??=[]).push({x:h.x,y:h.y,r:h.r,sigil:h.sigil,until:next.clock+.32});
         else L(next, "The crack bursts.", "裂隙爆开。");

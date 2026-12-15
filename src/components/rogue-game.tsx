@@ -1,3 +1,4 @@
+import { playImpact } from "../game/feedback";
 import { safeCell } from "../game/frames";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
@@ -1374,16 +1375,43 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.beginPath();c.arc(x,y,tile*(.32+.5*Math.max(0,r.due-time)),0,Math.PI*2);c.stroke();
     c.fillStyle="#ffdb6e";c.textAlign="center";c.font="bold 20px system-ui";c.fillText("!",x,y+6);
   }
+  if (g.combo) {
+    const {count,limit,until}=g.combo;
+    const full=count===limit;
+    const remaining=(until-time)/(g.actors.find(a=>a.id===g.playerId)?.classId==="fatfish"?1.55:1.05);
+    c.save();
+    c.translate(w/2,h/2+tile*.96);
+    c.globalAlpha=Math.min(1,Math.max(0,remaining*5));
+    c.fillStyle="#100f19cc"; c.fillRect(-32,-5,64,12);
+    for(let i=0;i<limit;i++){
+      c.fillStyle=i>=count?"#534854":full?"#ffb545":"#9ceaff";
+      c.fillRect(-29+i*60/limit,-2,60/limit-2,4);
+    }
+    c.fillStyle=full?"#ffd47d":"#a8d3da";
+    c.fillRect(-29,4,58*Math.max(0,remaining),1);
+    c.restore();
+  }
   for(const f of g.impacts??[]){
-    const u=Math.min(1,Math.max(0,1-(f.until-time)/.52)),big=f.style==="crit"||f.style==="dodge";
+    const u=Math.min(1,Math.max(0,1-(f.until-time)/.52)),big=f.heavy||f.style==="crit"||f.style==="dodge";
     const x=ox+(f.x+.5)*tile,y=oy+(f.y+.5)*tile;
     c.globalAlpha=Math.min(1,(1-u)*2.8);
     c.fillStyle=f.style==="crit"?"#ffd555":f.style==="hurt"?"#ff7361":f.style==="dodge"?"#8afcff":"#fff6db";
+    if ((f.heavy || f.style==="crit") && u<.58) {
+      c.save(); c.translate(x,y);
+      c.strokeStyle=f.heavy?"#ffaf47":"#fff7ba";
+      c.lineWidth=1+tile*.06*(1-u);
+      c.globalAlpha*=1-u/.58;
+      for(let j=0;j<6;j++){
+        c.rotate(Math.PI/3);
+        c.beginPath();c.moveTo(tile*u,0);c.lineTo(tile*(u+.35),0);c.stroke();
+      }
+      c.restore();
+    }
     if(u<.48)for(let j=0;j<9;j++){
       const a=j*2.4,r=(.14+u*1.65)*tile;
       c.fillRect(x+Math.cos(a)*r,y+Math.sin(a)*r,4,3);
     }
-    const label=f.style==="dodge"?(g.lang==="zh"?"完美闪避":"PERFECT"):f.style==="crit"?f.value+"!":"−"+f.value;
+    const label=f.heavy?(g.lang==="zh"?"重击 ":"FINISH ")+f.value+(f.style==="crit"?"!":""):f.style==="dodge"?(g.lang==="zh"?"完美闪避":"PERFECT"):f.style==="crit"?f.value+"!":"−"+f.value;
     c.textAlign="center";c.font="900 "+Math.round((big?24:16)*(1+.2*Math.sin(u*Math.PI)))+"px system-ui";
     c.strokeStyle="#20132a";c.lineWidth=4;
     const ty=Math.max(28,y-tile*(.64+.95*u+.28*Math.sin(Math.PI*u)));
@@ -1750,7 +1778,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const attackMax = g.swing?.duration??(a.classId === "archer" ? 0.38 : 0.48);
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
     const playerPose = a.kind === "player"
-      ? g.iframe > 0 ? "hurt" : g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
+      ? g.dash > 0 ? "run" : (g.hurtUntil??0)>g.clock ? "hurt" : g.swing && g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
       : "idle";
     const guardian=a.rank==="boss"||a.rank==="elite-boss";
     const row=guardian?12+regionIndex(g.wave):creatureRows[a.kind];
@@ -1766,9 +1794,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       drawn=maidFrame(ctx,tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
       ctx.restore();
     }
+    const flash = a.kind!=="player" && (a.flashUntil ?? 0)>g.clock;
+    if (flash) {ctx.save();ctx.filter="brightness(2.1) saturate(.45)";}
     if(!drawn&&(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x))){
-    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, 1-g.iframe/.26);
+    drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, Math.max(0,1-((g.hurtUntil??0)-g.clock)/.32));
     }
+    if (flash) ctx.restore();
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
@@ -1786,12 +1817,15 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const fx=g.castFx;
       if(fx)spell(ctx,fx.heal?"cleric":a.classId,actorX,actorY,fx.x-a.x,fx.y-a.y,tile,(g.clock-fx.time)/.48,true);
     }
-    if (a.kind === "player" && a.classId==="knight" && g.attackCd > 0.08) {
+    if (a.kind === "player" && g.swing && !g.swing.throwing && ["knight","assassin","berserker","fatfish"].includes(a.classId) && g.attackCd > 0.04) {
       ctx.save();
       ctx.translate(actorX,actorY);
-      if(!paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
-      if(["knight","assassin","berserker"].includes(a.classId)){
-        ctx.rotate(Math.atan2(g.aimY,g.aimX));ctx.globalCompositeOperation="lighter";
+      if(a.classId==="knight"&&!paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);
+      {
+        ctx.rotate(Math.atan2(g.swing.dy,g.swing.dx));
+        if (g.combo?.count===2) ctx.scale(1,-1);
+        if (g.combo && g.combo.count===g.combo.limit) ctx.scale(1.24,1.24);
+        ctx.globalCompositeOperation="lighter";
         for(let i=0;i<3;i++){
           const end=attackProgress*3-1-i*.17;
           ctx.beginPath();ctx.arc(0,0,tile*(.85+i*.065),end-.95,end);
@@ -2112,6 +2146,13 @@ export function RogueGame() {
   const [meta, setMeta] = useState<MetaState>(loadMeta);
   const [chest, setChest] = useState(loadChest);
   const [bag, setBag] = useState<number | null>(null);
+  const feedback = useRef({sound:true, shake:true});
+  const [settings, setSettings] = useState(feedback.current);
+  const toggleFeedback = (key:"sound"|"shake") => {
+    feedback.current = {...feedback.current,[key]:!feedback.current[key]};
+    setSettings(feedback.current);
+    if (key==="sound" && feedback.current.sound) blip(440);
+  };
   const [gearOpen, setGearOpen] = useState(false);
   const [hasSave, setHasSave] = useState(() => loadProgress() != null);
   const [home, setHome] = useState<Home>(loadHome);
@@ -2132,7 +2173,7 @@ export function RogueGame() {
     const c = canvasRef.current;
     const g = gameRef.current;
     if (!c || !g) return;
-    paint(c, g, g.shake);
+    paint(c, g, feedback.current.shake ? g.shake : 0);
   }, []);
 
   useEffect(() => {
@@ -2219,7 +2260,7 @@ export function RogueGame() {
       const key = e.key.toLowerCase();
       if (key.startsWith("arrow") || key === " ") e.preventDefault();
       down.add(key);
-      if (key === " " || key === "shift") stickRef.current.dodge = true;
+      if (!e.repeat && (key === " " || key === "shift")) stickRef.current.dodge = true;
       if (key === "e" && !e.repeat) stickRef.current.interact = true;
       if (key === "v") stickRef.current.toggleMode = true;
       const g = gameRef.current;
@@ -2273,7 +2314,8 @@ export function RogueGame() {
         if(next.draft){down.clear();setGearOpen(false);}
         gameRef.current = next;
         const canvas = canvasRef.current;
-        if (canvas) paint(canvas, next, next.shake);
+        if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0);
+        if (feedback.current.sound) playImpact(audio,g,next);
         acc += dt;
         if (next.draft!==g.draft || next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
           acc = 0;
@@ -3003,6 +3045,18 @@ export function RogueGame() {
         <button type="button" className="btn-ember hidden h-12 rounded-card bg-ember font-medium text-bg lg:block" onClick={() => (stickRef.current.dodge = true)}>
           {lang === "zh" ? "闪避（空格）" : "Dodge (Space)"}
         </button>
+        <div className="flex gap-2 text-xs">
+          {(["sound","shake"] as const).map(key => (
+            <button type="button" key={key} aria-pressed={settings[key]} onClick={()=>toggleFeedback(key)}
+              className="flex-1 rounded border border-line px-2 py-2 text-fg">
+              {key==="sound" ? (lang==="zh"?"打击音":"Hit sounds") : (lang==="zh"?"震屏":"Shake")}
+              {" · "}{settings[key] ? (lang==="zh"?"开":"On") : (lang==="zh"?"关":"Off")}
+            </button>
+          ))}
+        </div>
+        {game?.zone==="dungeon" && <p className="text-xs text-muted">
+          {lang==="zh"?"连续普攻命中填满角色下方的连击条，触发重击。受击会中断连招。闪避起步时避开攻击可触发慢动作。":"Land consecutive basic hits to fill the finisher bar. Taking a hit breaks the chain. Dodge just before impact for slow motion."}
+        </p>}
         <p className="text-xs text-muted">
           {game?.zone === "town"
             ? lang === "zh"

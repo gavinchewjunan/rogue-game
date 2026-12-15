@@ -1,0 +1,37 @@
+import type { ClassId, Game } from "./dungeon";
+
+const voices: Record<ClassId,[OscillatorType,number,number,number]> = {
+  knight:["triangle",570,132,.12], archer:["sine",1000,245,.075],
+  wizard:["sine",387,980,.17], assassin:["sawtooth",720,115,.055],
+  cleric:["sine",880,660,.23], berserker:["triangle",165,43,.15],
+  fatfish:["square",352,228,.09],
+};
+let nextSound = 0;
+export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
+  if (!audio || audio.state !== "running" || game.zone !== "dungeon") return;
+  const now = audio.currentTime;
+  const fresh = game.impacts?.filter(f => !prev.impacts?.includes(f));
+  if (!fresh?.length) return;
+  const f = fresh.find(e=>e.style==="dodge") ?? fresh.find(e=>e.style==="hurt")
+    ?? fresh.find(e=>e.heavy || e.style==="crit") ?? fresh[0];
+  if (!f || now < nextSound && f.style==="hit" && !f.heavy) return;
+  nextSound = now + .048;
+  const id = game.actors.find(a=>a.id===game.playerId)?.classId ?? "knight";
+  const tone = (wave:OscillatorType, start:number, end:number, duration:number, level:number) => {
+    const o=audio.createOscillator(), gain=audio.createGain();
+    o.type=wave;
+    o.frequency.setValueAtTime(start,now);
+    o.frequency.exponentialRampToValueAtTime(end,now+duration);
+    gain.gain.setValueAtTime(.0001,now);
+    gain.gain.linearRampToValueAtTime(level,now+.004);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    o.connect(gain).connect(audio.destination);
+    o.start(now); o.stop(now+duration+.01);
+  };
+  if (f.style==="dodge") return tone("sine",440,1760,.26,.055);
+  if (f.style==="hurt") return tone("triangle",190,42,.17,.085);
+  const [wave,start,end,duration]=voices[id];
+  tone(wave,start,end,duration,wave==="square"||wave==="sawtooth" ? .022 : .055);
+  if (f.heavy) tone("triangle",132,38,.19,.09);
+  if (f.style==="crit" || id==="fatfish") tone("sine",id==="fatfish"?731:1320,645,.17,.032);
+}

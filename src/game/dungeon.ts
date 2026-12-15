@@ -20,6 +20,7 @@ export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
 export type Actor = {
+  burnAt?:number; burnTicks?:number;
   flashUntil?: number;
   intent?:{mode:"rush"|"shot";angle:number;delay:number;remaining:number;length:number};
   cycle?:number; phase?:number;
@@ -80,19 +81,66 @@ export const blessings=[
  ["血契","Pact","每击杀回复 2 生命","Heal 2 HP per kill"],
  ["狩猎","Hunt","对首领伤害 +35%","35% more boss damage"],
  ["星火","Spark","暴击率 +12%","12% more critical chance"],
- ["坚守","Resolve","受到的攻击伤害降低 2，最低 1","Take 2 less attack damage, minimum 1"]
+ ["坚守","Resolve","受到的攻击伤害降低 2，最低 1","Take 2 less attack damage, minimum 1"],
+ ["余烬","Embers","普攻命中后点燃目标，2 秒内再受 4 点伤害","Basic hits burn for 4 damage over 2s"],
+ ["霜痕","Rime","普攻使目标减速 0.6 秒","Basic hits slow for 0.6s"],
+ ["电弧","Arc","普攻向附近另一名敌人传导 3 点伤害","Basic hits arc to a nearby foe for 3"],
+ ["血潮","Blood Tide","生命低于一半时造成额外 35% 伤害","Deal 35% more damage below half HP"],
+ ["夜行","Nightfall","闪避后 1 秒内普攻额外造成 5 点伤害","Basic hits deal +5 for 1s after dodging"],
+ ["晨光","Dawn","每次进入新一波恢复 4 生命","Restore 4 HP at the start of each wave"],
+ ["火葬","Pyre","重击对目标附近最多 4 名其他敌人造成 9 点伤害","Finishers blast up to 4 nearby foes for 9"],
+ ["极寒","Deep Freeze","重击冻结附近非首领敌人 1.2 秒","Finishers freeze nearby non-bosses for 1.2s"],
+ ["天雷","Thunderhead","每第 5 次普攻命中追加 18 点伤害","Every fifth basic hit deals +18"],
+ ["赤月","Red Moon","重击恢复 4 生命","Finishers restore 4 HP"],
+ ["时隙","Time Rift","完美闪避慢动作延长至 0.65 秒并刷新普攻","Perfect dodges slow time for 0.65s and reset basic attacks"],
+ ["圣钟","Sanctuary","完美闪避恢复 5 生命及 4 法力","Perfect dodges restore 5 HP and 4 mana"],
+ ["焚心","Overheat","攻击伤害 +50%，直接受到的伤害 +3","Deal 50% more attack damage, take +3 per direct hit"],
+ ["寒锁","Icebound","直接受伤 −4，闪避冷却延长 45%","Take 4 less direct damage, dodge cooldown +45%"],
+ ["过载","Overload","普攻间隔缩短 30%，闪避多消耗 2 体力","Attack interval −30%, dodges cost 2 more stamina"],
+ ["血债","Blood Debt","击杀恢复 5 生命，精英与首领的近战攻击额外造成 5 点伤害","Heal 5 per kill, elite and boss melee hits deal +5"],
+ ["盲赌","Blind Bet","暴击率 +35%，非暴击攻击伤害 −30%","Crit chance +35%, noncritical attack damage −30%"],
+ ["苦修","Penance","击杀金币翻倍，直接受到的伤害 +2","Double kill gold, take +2 per direct hit"]
 ] as const;
 export const pairs=[
   [0,4,"破锋","Shatter","暴击伤害从 1.6 倍提高到 2 倍","Critical hits deal 2× damage instead of 1.6×"],
   [1,3,"追猎","Pursuit","首领波闪避冷却缩短 25%","25% shorter dodge cooldown on boss waves"],
-  [2,5,"回春","Renewal","完美闪避额外回复 3 生命","Perfect dodges restore 3 HP"]
+  [2,5,"回春","Renewal","完美闪避额外回复 3 生命","Perfect dodges restore 3 HP"],
+  [6,8,"雷火","Plasma","电弧伤害提高至 8","Arc deals 8 damage"],
+  [7,8,"冰雷","Stormglass","电弧目标减速 1 秒","Arc slows for 1s"],
+  [6,11,"圣焰","Holy Fire","点燃目标时恢复 1 法力","Igniting restores 1 mana"],
+  [9,10,"血影","Bloodshade","闪避强化普攻恢复 2 生命","Nightfall hits restore 2 HP"],
+  [7,9,"冷血","Cold Blood","攻击已减速敌人额外造成 4 点伤害","Deal +4 to slowed foes"],
+  [10,11,"曙影","Afterglow","闪避消耗减少 1 体力","Dodging costs 1 less stamina"],
+  [6,7,"热裂","Thermal Shock","普攻命中燃烧目标追加 5 点伤害","Basic hits deal +5 to burning foes"]
 ] as const;
 export function linked(g:Game,id:number){
   return pairs.find(([a,b])=>(id===a||id===b)&&g.runes?.includes(a)&&g.runes.includes(b));
 }
+export const schools = [
+  ["烈焰","Fire","#ff9266"],["冰霜","Frost","#8bdfff"],["雷电","Storm","#fbe479"],
+  ["鲜血","Blood","#ff809c"],["暗影","Shadow","#cbafff"],["圣光","Light","#ffefae"]
+] as const;
+
+// Legacy stat cards stack. New powers are unique and a curse is always optional.
+export function rollDraft(g:Game, exclude:number[]=[]){
+  const ids=blessings.map((_,i)=>i).filter(i=>!exclude.includes(i) && (i<6 || !g.runes?.includes(i)));
+  const result:number[]=[];
+  for(let slot=0;slot<3;slot++){
+    const candidates=ids.filter(i=>!result.includes(i) && (i<18 || slot===2));
+    const weights=candidates.map(i=>{
+      const link=pairs.some(([a,b])=>(i===a && g.runes?.includes(b))||(i===b && g.runes?.includes(a)));
+      const base=i<6?6:i<12?12:i<18?(g.wave>=4?4:1):5;
+      return base*(link && !g.runes?.includes(i)?2:1);
+    });
+    let ticket=Math.random()*weights.reduce((a,b)=>a+b,0);
+    const selected=weights.findIndex(weight=>(ticket-=weight)<0);
+    result.push(candidates[Math.max(0,selected)]!);
+  }
+  return result;
+}
 export function redrawBlessings(g:Game):Game{
   if(g.draft?.length!==3||g.redrawn)return g;
-  const draft=blessings.map((_,i)=>i).filter(i=>!g.draft!.includes(i));
+  const draft=rollDraft(g,g.draft);
   return {...g,draft,redrawn:true};
 }
 export function chooseBlessing(g:Game,id:number){
@@ -102,6 +150,8 @@ export function chooseBlessing(g:Game,id:number){
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
   castFx?:{time:number;x:number;y:number;heal:boolean};
+  arcs?: {x:number;y:number;tx:number;ty:number;until:number;fire:boolean}[];
+  boltCount?:number; shadowUntil?:number;
   combo?: { count:number; limit:number; until:number };
   perfectLeft?: number;
   dodgeBuffer?: number;
@@ -889,7 +939,12 @@ function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge", h
       a.stamina=Math.min(a.maxStamina,a.stamina+1+(originOf(a.weapon)===4?2:0));
       if(linked(g,2)&&a.alive)a.hp=Math.min(a.maxHp,a.hp+3);
     }
-    g.slowTime=.34;
+    g.slowTime=g.runes?.includes(16) ? .65:.34;
+    if(g.runes?.includes(16))g.attackCd=0;
+    if(g.runes?.includes(17)){
+      a.hp=Math.min(a.maxHp,a.hp+5);
+      a.mana=Math.min(a.maxMana,a.mana+4);
+    }
   }
   else g.stopTime=Math.max(g.stopTime??0,heavy ? .078 : style==="crit"? .061:.022);
 }
@@ -911,6 +966,10 @@ export const regions = [
 ] as const;
 export function regionIndex(w:number){return Math.floor((Math.max(w,1)-1)/5)%regions.length;}
 function spawnWave(g: Game) {
+  if(g.runes?.includes(11)){
+    const hero=player(g);
+    hero.hp=Math.min(hero.maxHp,hero.hp+4);
+  }
   const w = Math.max(1, g.wave);
   const angle=APPROACH[Math.floor(Math.random()*8)]!.angle+Math.random()*.6;
   g.arrivals=[];g.pursuit=0;
@@ -1010,7 +1069,7 @@ function spawnHazard(g: Game) {
 function hurtByHazard(g: Game, p: Actor, dmg: number) {
   if (!p.alive || g.iframe > 0 || (g.hurtUntil??0)>g.clock) return;
   g.hurtUntil=g.clock+.32;
-  dmg=Math.max(1,dmg-2*stacks(g,5));
+  dmg=incoming(g,dmg);
   p.hp -= dmg;
   impact(g,p,dmg,"hurt");
   g.shake = 1;
@@ -1311,9 +1370,9 @@ function xpFor(rank: Rank, kind: Kind) {
 function killReward(g: Game, target: Actor) {
   g.chain=(g.chainUntil??0)>g.clock?(g.chain??0)+1:1;
   g.chainUntil=g.clock+3;
-  const coins = goldFor(target.rank, g.floor)+Math.min(8,g.chain-1);
+  const coins = (goldFor(target.rank, g.floor)+Math.min(8,g.chain-1))*(g.runes?.includes(23)?2:1);
   const hero=player(g);
-  if(hero.alive)hero.hp=Math.min(hero.maxHp,hero.hp+2*stacks(g,2)+(originOf(hero.weapon)===0?2:0));
+  if(hero.alive)hero.hp=Math.min(hero.maxHp,hero.hp+(g.runes?.includes(21)?5:0)+2*stacks(g,2)+(originOf(hero.weapon)===0?2:0));
   if(target.affix==="split"){
     for(const angle of [0,Math.PI]){
       const spot=surround(g,angle,4,[]);
@@ -1368,6 +1427,56 @@ function inflict(target: Actor, skill: SkillId) {
   applyStatus(target, info.status, turns);
 }
 
+export function dodgeCost(g:Game){
+  return 4+(g.runes?.includes(20)?2:0)-(g.runes?.includes(10)&&g.runes.includes(11)?1:0);
+}
+function incoming(g:Game, amount:number){
+  const has=(id:number)=>g.runes?.includes(id);
+  return Math.max(1, amount-2*stacks(g,5)+(has(18)?3:0)-(has(19)?4:0)+(has(23)?2:0));
+}
+
+// Secondary damage never calls strike, so it cannot recursively proc other blessings.
+function pulse(g:Game, foe:Actor, amount:number){
+  if(!foe.alive)return;
+  foe.hp=Math.max(0,foe.hp-amount);
+  foe.flashUntil=g.clock+.05;
+  g.impacts=[...(g.impacts??[]).slice(-17),{x:foe.x,y:foe.y,value:amount,until:g.clock+.52,style:"hit"}];
+  if(!foe.hp){foe.alive=false;killReward(g,foe);}
+}
+function onBasic(g:Game,p:Actor,t:Actor,heavy:boolean){
+  const has=(id:number)=>g.runes?.includes(id);
+  let extra=0;
+  if(has(6)){
+    if(has(7)&&t.burnTicks)extra+=5;
+    if(!t.burnTicks)t.burnAt=g.clock+1;
+    t.burnTicks=2;
+    if(has(11))p.mana=Math.min(p.maxMana,p.mana+1);
+  }
+  if(has(7))applyStatus(t,"slow",.6);
+  if(has(10)&&(g.shadowUntil??0)>g.clock){
+    extra+=5;
+    if(has(9))p.hp=Math.min(p.maxHp,p.hp+2);
+  }
+  if(has(14)){
+    g.boltCount=((g.boltCount??0)+1)%5;
+    if(!g.boltCount)extra+=18;
+  }
+  if(heavy&&has(15))p.hp=Math.min(p.maxHp,p.hp+4);
+  if(has(8)||heavy&&(has(12)||has(13))){
+    const nearby=foes(g).filter(a=>a!==t && Math.hypot(a.x-t.x,a.y-t.y)<=3)
+      .sort((a,b)=>Math.hypot(a.x-t.x,a.y-t.y)-Math.hypot(b.x-t.x,b.y-t.y));
+    if(has(8)&&nearby[0]){
+      if(has(7))applyStatus(nearby[0],"slow",1);
+      g.arcs=[...(g.arcs??[]).slice(-4),{x:t.x,y:t.y,tx:nearby[0].x,ty:nearby[0].y,until:g.clock+.16,fire:!!has(6)}];
+      pulse(g,nearby[0],has(6)?8:3);
+    }
+    if(heavy)nearby.forEach((a,i)=>{
+      if(has(12)&&i<4)pulse(g,a,9);
+      if(has(13)&&!a.rank.includes("boss"))applyStatus(a,"stun",1.2);
+    });
+  }
+  return extra;
+}
 function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 0, basic = false) {
   if (!attacker.alive || !target.alive) return;
   const atk = attacker.kind === "player" ? power(attacker) : attacker.atk;
@@ -1383,10 +1492,13 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   if(g.zone==="dungeon" && attacker.kind==="player"){
     dmg+=2*stacks(g,0);
+    if(g.runes?.includes(7)&&g.runes.includes(9)&&hasStatus(target,"slow"))dmg+=4;
+    if(g.runes?.includes(9)&&attacker.hp<attacker.maxHp/2)dmg=Math.ceil(dmg*1.35);
+    if(g.runes?.includes(18))dmg=Math.ceil(dmg*1.5);
     if(target.rank.includes("boss"))dmg=Math.round(dmg*(1+.35*stacks(g,3)));
   }
   if(attacker.affix==="rage"&&attacker.hp<attacker.maxHp*.5)dmg=Math.ceil(dmg*1.35);
-  if(target.kind==="player"&&dmg>0)dmg=Math.max(1,dmg-2*stacks(g,5));
+  if(target.kind==="player"&&dmg>0)dmg=incoming(g,dmg+(g.runes?.includes(21)&&attacker.rank!=="normal"?5:0));
   // Only primary hits count. Skills, reflected damage and splash cannot advance the chain.
   let heavy = false;
   if (basic && dmg > 0 && g.zone === "dungeon" && attacker.kind === "player") {
@@ -1395,6 +1507,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     const count = g.combo && g.combo.until > g.clock && g.combo.count < limit ? g.combo.count + 1 : 1;
     g.combo = {count, limit, until:g.clock + (id === "fatfish" ? 1.55 : 1.05)};
     heavy = count === limit;
+    dmg+=onBasic(g,attacker,target,heavy);
     dmg = Math.round(dmg * (heavy ? (id === "knight" ? 1.9 : 1.45) : 1 + .1 * (count - 1)));
     if (heavy) {
       switch (id) {
@@ -1408,7 +1521,8 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
       }
     }
   }
-  const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<Math.min(.8,.14+.12*stacks(g,4)+(attacker.weapon.rune===2?.08:0)+(originOf(attacker.weapon)===2?.12:0));
+  const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&Math.random()<Math.min(.8,.14+(g.runes?.includes(22) ? .35:0)+.12*stacks(g,4)+(attacker.weapon.rune===2?.08:0)+(originOf(attacker.weapon)===2?.12:0));
+  if(!crit&&attacker.kind==="player"&&g.runes?.includes(22))dmg=Math.ceil(dmg*.7);
   if(crit)dmg=Math.ceil(dmg*(linked(g,0)?2:1.6));
   if(attacker.kind==="player"&&dmg>0){
     const origin=originOf(attacker.weapon);
@@ -2261,6 +2375,9 @@ function foeSpeed(e: Actor, g: Game) {
 
 function decayStatuses(g: Game, dt: number) {
   for (const a of g.actors) {
+    if(a.alive && a.burnTicks && (a.burnAt??0)<=g.clock){
+      a.burnTicks--; a.burnAt=g.clock+1; pulse(g,a,2);
+    }
     if (!a.alive || !a.statuses.length) continue;
     let bleedPulse = false;
     a.statuses = a.statuses.flatMap((s) => {
@@ -2486,6 +2603,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.slowTime=Math.max(0,(g.slowTime??0)-realDt);
   next.shake=Math.max(0,g.shake-realDt*6);
   next.eruptions=g.eruptions?.filter(f=>f.until>g.clock);
+  next.arcs=g.arcs?.filter(a=>a.until>g.clock);
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
   next.fatfishMode ??= "melee";
@@ -2541,8 +2659,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (next.combo && next.clock >= next.combo.until) next.combo = undefined;
   next.perfectLeft = Math.max(0,(g.perfectLeft ?? 0) - realDt);
   next.dodgeBuffer = stick.dodge ? .1 : Math.max(0,(g.dodgeBuffer ?? 0) - realDt);
-  if (next.dodgeBuffer > 0 && next.dodgeCd <= 0 && p.stamina >= 4 && next.dash <= 0) {
-    p.stamina -= 4;
+  const cost=dodgeCost(next);
+  if (next.dodgeBuffer > 0 && next.dodgeCd <= 0 && p.stamina >= cost && next.dash <= 0) {
+    p.stamina -= cost;
+    next.shadowUntil=next.clock+1;
     next.dodgeBuffer = 0;
     next.perfectLeft = .13;
     // Cancel recovery without erasing damage already dealt or duplicating a throw.
@@ -2551,6 +2671,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.dash = 0.18;
     next.iframe = 0.26;
     next.dodgeCd = next.zone==="dungeon"&&next.wave%5===0&&linked(next,1) ? .54 : .72;
+    if(next.runes?.includes(19))next.dodgeCd*=1.45;
     const mag=Math.hypot(next.aimX,next.aimY);
     next.dashX=mag?next.aimX/mag:1;
     next.dashY=mag?next.aimY/mag:0;
@@ -2752,6 +2873,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     if (best) {
       next.attackCd = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 0.82 : p.classId === "archer" ? 0.38 : 0.48;
       next.attackCd*=Math.max(.44,.88**stacks(next,1)*(p.weapon.rune===3?.92:1)*(originOf(p.weapon)===6?.85:1));
+      if(next.runes?.includes(20))next.attackCd*=.7;
       next.swing={time:next.clock,duration:next.attackCd,dx:best.x-p.x,dy:best.y-p.y,throwing:p.classId==="fatfish"&&next.fatfishMode==="ranged"};
       next.aimX = best.x - p.x;
       next.aimY = best.y - p.y;
@@ -2869,7 +2991,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if (p.alive && Math.hypot(s.x - p.x, s.y - p.y) < 0.38) {
         if(next.iframe>0){perfectDodge(next,p);}
         else if((next.hurtUntil??0)<=next.clock){
-          const damage=Math.max(1,s.dmg-2*stacks(next,5));
+          const damage=incoming(next,s.dmg);
           impact(next,p,damage,"hurt");next.hurtUntil=next.clock+.32;
           p.hp -= damage;
           next.shake = 1;
@@ -2895,10 +3017,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         const hit = foes(next).find((e) => Math.hypot(e.x - shot.x, e.y - shot.y) < 0.48);
         if (hit || blocked) {
           if (hit) {
+            const {x:hitX,y:hitY}=hit;
             strike(next, p, hit, shot.bonus, 0, shot.basic);
             for (const foe of foes(next)) {
               if (!foe.alive || foe.id === hit.id) continue;
-              if (Math.hypot(foe.x - hit.x, foe.y - hit.y) <= shot.splash) {
+              if (Math.hypot(foe.x - hitX, foe.y - hitY) <= shot.splash) {
                 strike(next, p, foe, Math.max(0, shot.bonus - 2));
                 if (shot.stun > 0 && foe.alive) applyStatus(foe, "stun", shot.stun);
               }
@@ -2988,10 +3111,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       dropSealed(next, p.x + 0.9, p.y);
       L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");
     } else {
-      if(next.wave%5===2||next.wave===4){
+      if([1,2,4].includes(next.wave%5)){
         next.redrawn=false;
-        const pool=blessings.map((_,i)=>i);
-        next.draft=Array.from({length:3},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0]!);
+        next.draft=rollDraft(next);
         next.shots=[];next.iframe=Math.max(next.iframe,.45);
       }
       next.wave += 1;

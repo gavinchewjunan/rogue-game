@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave, blessings, chooseBlessing, pairs, linked, redrawBlessings,
+  nextWave, blessings, chooseBlessing, pairs, schools, dodgeCost, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -1375,6 +1375,19 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.beginPath();c.arc(x,y,tile*(.32+.5*Math.max(0,r.due-time)),0,Math.PI*2);c.stroke();
     c.fillStyle="#ffdb6e";c.textAlign="center";c.font="bold 20px system-ui";c.fillText("!",x,y+6);
   }
+  for (const arc of g.arcs??[]) {
+    c.save();
+    c.globalAlpha=Math.max(0,Math.min(1,(arc.until-time)/.12));
+    c.translate(ox+(arc.x+.5)*tile,oy+(arc.y+.5)*tile);
+    c.rotate(Math.atan2(arc.ty-arc.y,arc.tx-arc.x));
+    const length=Math.hypot(arc.tx-arc.x,arc.ty-arc.y)*tile;
+    c.beginPath();c.moveTo(0,0);
+    for(let i=1;i<8;i++)c.lineTo(length*i/8,Math.sin(i*2.6+time*40)*tile*.11);
+    c.lineTo(length,0);
+    c.strokeStyle=arc.fire?"#ff8033":"#73bcff";c.lineWidth=4;c.stroke();
+    c.strokeStyle="#fffadd";c.lineWidth=1.5;c.stroke();
+    c.restore();
+  }
   if (g.combo) {
     const {count,limit,until}=g.combo;
     const full=count===limit;
@@ -1800,6 +1813,16 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, Math.max(0,1-((g.hurtUntil??0)-g.clock)/.32));
     }
     if (flash) ctx.restore();
+    if (a.burnTicks) {
+      ctx.save();
+      for(let i=0;i<5;i++){
+        const u=(g.clock*1.7+i*.21)%1;
+        ctx.globalAlpha=1-u;
+        ctx.fillStyle=i%2?"#ff702a":"#ffcd53";
+        ctx.fillRect(actorX+Math.sin(i*4+u)*tile*.32,actorY+tile*(.22-u*.8),3,5);
+      }
+      ctx.restore();
+    }
     if (a.affix) {
       ctx.save();
       ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
@@ -2414,9 +2437,9 @@ export function RogueGame() {
             {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave} · {(lang==="zh"?["狭廊","遗迹","熔洞"]:["Hall","Ruins","Lava"])[game.arena??0]}
             <div className="mt-1 text-[10px] text-amber-100">
               {game.wave%5===0?(lang==="zh"?"首领战":"Boss"):(lang==="zh"?"距首领 "+(5-game.wave%5)+" 波":"Boss in "+(5-game.wave%5))}
-              {" · "}{lang==="zh"?"闪避 ":"Dash "}{game.dodgeCd>0?game.dodgeCd.toFixed(1)+"s":(p?.stamina??0)<4?(lang==="zh"?"体力不足":"Low stamina"):lang==="zh"?"就绪":"Ready"}
+              {" · "}{lang==="zh"?"闪避 ":"Dash "}{game.dodgeCd>0?game.dodgeCd.toFixed(1)+"s":(p?.stamina??0)<dodgeCost(game)?(lang==="zh"?"体力不足":"Low stamina"):lang==="zh"?"就绪":"Ready"}
             </div>
-            {pairs.filter(pair=>linked(game,pair[0])).map(pair=><div key={pair[0]} className="text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]}</div>)}
+            {pairs.filter(([a,b])=>game.runes?.includes(a)&&game.runes.includes(b)).slice(-3).map(pair=><div key={pair[3]} className="text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]}</div>)}
           </div>
         )}
         {!started && (
@@ -2534,18 +2557,29 @@ export function RogueGame() {
                 <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福":"Choose a blessing"}</h2>
                 <button type="button" disabled={game.redrawn} className="rounded border border-amber-300/40 px-2 py-1 text-xs text-amber-100 disabled:opacity-40" onClick={()=>apply(redrawBlessings)}>{game.redrawn?(lang==="zh"?"已替换":"Used"):(lang==="zh"?"换一组 [R]":"Redraw [R]")}</button>
               </div>
-              <p className="my-2 text-xs text-[#c2b7cf]">{lang==="zh"?"战斗已暂停 · 按 1–3 选择 · 每次可换一组":"Paused · Pick 1–3 · One redraw per choice"}</p>
+              <p className="my-2 text-xs text-[#c2b7cf]">{lang==="zh"?"仅本次远征有效 · 按 1–3 选择 · 可换一组":"This run only · Pick 1–3 · One redraw"}</p>
               {!!game.runes?.length&&<p className="text-xs text-teal-200">{[...new Set(game.runes)].map(n=>blessings[n]![lang==="zh"?0:1]+" ×"+game.runes!.filter(i=>i===n).length).join(" · ")}</p>}
+              {pairs.filter(([a,b])=>game.runes?.includes(a)&&game.runes.includes(b)).map(pair=>
+                <div key={pair[3]} className="mt-1 text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]} · {pair[lang==="zh"?4:5]}</div>)}
               {game.draft.map((id,index)=>{
                 const boon=blessings[id]!;
-                const pair=pairs.find(([a,b])=>id===a||id===b)!;
-                const mate=pair[0]===id?pair[1]:pair[0];
-                const ready=game.runes?.includes(mate);
+                const school=id<6?null:schools[id%6];
+                const tag=lang==="zh"?(id<6?"基础":id<12?"流派":id<18?"传说":"诅咒"):(id<6?"Core":id<12?"Path":id<18?"Legendary":"Curse");
+                const combos=pairs.filter(([a,b])=>id===a||id===b);
+                const zh=lang==="zh";
                 const level=(game.runes??[]).filter(i=>i===id).length+1;
-                return <button type="button" key={id} className="mt-2 block w-full rounded-lg border border-white/15 bg-white/5 p-3 text-left hover:border-amber-300" onClick={()=>apply(g=>chooseBlessing(g,id))}>
-                  <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span>Lv. {level}</span></span>
+                return <button type="button" key={id} style={{borderLeft:"3px solid "+(school?.[2]??"#c0b493")}} className="mt-2 block w-full rounded-lg border border-white/15 bg-white/5 p-3 text-left hover:border-amber-300 focus-visible:outline-amber-200" onClick={()=>apply(g=>chooseBlessing(g,id))}>
+                  <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span style={{color:id>=18?"#ff93a8":id>=12?"#ffda7b":school?.[2]}}>{school?school[zh?0:1]+" · "+tag:tag+" Lv. "+level}</span></span>
                   <span className="block text-sm text-white">{boon[lang==="zh"?2:3]}</span>
-                  <span className={ready?"block text-xs text-teal-200":"block text-xs text-[#bcafce]"}>{linked(game,id)?(lang==="zh"?"已激活 ":"Active "):ready?(lang==="zh"?"激活 ":"Unlock "):"+ "+blessings[mate]![lang==="zh"?0:1]+" → "}{pair[lang==="zh"?2:3]} · {pair[lang==="zh"?4:5]}</span>
+                  {combos.map(pair=>{
+                    const mate=pair[0]===id?pair[1]:pair[0];
+                    const ready=game.runes?.includes(mate);
+                    const active=ready&&game.runes?.includes(id);
+                    return <span key={pair[3]} className={ready?"block text-xs text-teal-200":"block text-xs text-[#bcafce]"}>
+                      {active?(zh?"已激活 ":"Active "):ready?(zh?"✦ 选择后激活 ":"✦ Unlock "):"+ "+blessings[mate]![zh?0:1]+" → "}
+                      {pair[zh?2:3]} · {pair[zh?4:5]}
+                    </span>;
+                  })}
                 </button>;
               })}
             </div>

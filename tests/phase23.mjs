@@ -28,7 +28,7 @@ for(let i=0;i<100;i++){
   g=tick(g);
   const gates=g.fork.gates;
   assert.equal(gates[0].x,16.5);assert.ok(gates[0].y<3);
-  assert.ok(gates[1].x>31);assert.equal(gates[1].y,10.5);
+  assert.ok(gates[1].x>30);assert.equal(gates[1].y,10.25);
   const gate=gates[i%gates.length];
   const hero=()=>g.actors.find(a=>a.id===g.playerId);
   Object.assign(hero(),{x:16,y:10});
@@ -62,3 +62,33 @@ for(const i of [0,1]){
   assert.equal(g.zone,i?"town":"dungeon");
   if(!i)assert.equal(g.wave,6);
 }
+for(let wave=1;wave<=35;wave++){
+  let g=arena();
+  g.wave=wave;g.actors=[g.actors[0]];
+  const p=g.actors[0];
+  Object.assign(p,{x:16.5,y:10.5,stamina:0});
+  g.dodgeCd=.7;
+  p.weapon.level=3;
+  p.armor={nameZh:"测试",nameEn:"Test",rarity:"rare",bonus:3};
+  p.charm={...p.armor,stat:"stamina"};
+  g.pocket[0]={id:"test-box",kind:"sealed",tier:wave};
+  g=tick(g);
+  assert.equal(g.actors[0].stamina,p.maxStamina);
+  assert.equal(g.dodgeCd,0);
+  if(wave%5){assert.ok(!g.fork.gates.some(a=>a.room==="home"));continue;}
+  g=leaveCamp(g);
+  assert.ok(g.fork.gates.some(a=>a.kind==="stairs"&&a.y>19));
+  g=tick(g,{interact:true});assert.ok(!g.fork.travel);
+  for(let j=0;j<190&&!g.fork.near;j++)g=tick(g,{y:1});
+  assert.equal(g.fork.near.room,"home");
+  g=tick(g,{interact:true});
+  for(let j=0;j<66;j++)g=tick(g);
+  assert.equal(g.zone,"town");
+  saveProgress(g);
+  for(const state of [g,continueGame("en")]){
+    const hero=state.actors.find(a=>a.id===state.playerId);
+    for(const key of ["weapon","armor","charm"])assert.deepEqual(hero[key],p[key]);
+    assert.equal(state.pocket[0].id,"test-box");
+  }
+}
+console.log("35 wave resets and 7 walk-out extractions with gear reload passed");

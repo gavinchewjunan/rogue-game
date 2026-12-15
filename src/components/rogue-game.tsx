@@ -1374,35 +1374,29 @@ function awakenedFrame(c:CanvasRenderingContext2D,g:Game,id:string,x:number,y:nu
   c.restore();return true;
 }
 
-const fallsArt=loadCanvasImage("/cliff.webp");
+const cascadeColors=["#99f6ff","#81e6ff","#e69aff","#ff993f","#d8faff","#cc92ff","#7efaff"];
 function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:number,w:number,h:number){
   const f=g.fork!,t=f.time,open=Math.min(1,t/.65);
   for(const a of f.gates){
     const x=ox+(a.x+.5)*s,y=oy+(a.y+.5)*s;
     const wet=a.kind==="river",secret=a.kind==="secret",zh=g.lang==="zh";
-    const color=wet?"#91faff":secret?"#dfafff":"#ffda88";
+    const south=a.kind==="stairs",region=regionIndex(g.wave);
+    const color=wet?cascadeColors[region]!:secret?"#dfafff":"#ffda88";
     c.save();c.translate(x,y);c.scale(s,s);c.globalAlpha=open;
+    c.globalCompositeOperation="lighter";
     if(wet){
-      // The tip of the painted promontory is at (56%,36%) of the atlas.
-      if(fallsArt?.complete&&fallsArt.naturalWidth)c.drawImage(fallsArt,-3.28,-2.84,6.2,9.3);
-      c.globalCompositeOperation="lighter";
-      for(let i=0;i<60;i++){
-        const u=(i*.618+t*(.45+i%4*.07))%1;
-        c.globalAlpha=open*Math.sin(Math.PI*u)*.46;
-        c.fillStyle=i%2?"#70ddff":"#f0ffff";
-        c.fillRect(.36+(i%13)*.093+Math.sin(i+t*3)*.08,.1+u*u*4,.018,.04+.31*u);
+      // Follow the painted stream from its lip to the foam, within the east wall.
+      for(let i=0;i<26;i++){
+        const u=(i*.618+t*(region===3?.42:.85))%1;
+        c.globalAlpha=open*Math.sin(Math.PI*u)*.48;c.fillStyle=color;
+        c.fillRect(1.02+(i%9)*.13+.62*Math.sqrt(u),.06+u*2.8,.026,.09+.11*u);
       }
     }else if(!secret){
-      // Illuminate the actual lintel and steps of the region art.
-      const glow=c.createRadialGradient(0,-.68,0,0,-.68,2.15);
-      glow.addColorStop(0,"#fff1bfbc");glow.addColorStop(.43,"#ffb34b60");glow.addColorStop(1,"#ff9d3200");
-      c.globalCompositeOperation="lighter";c.fillStyle=glow;
-      c.globalAlpha=open*(.78+.12*Math.sin(t*3));c.fillRect(-2.2,-2.9,4.4,4.5);
-      for(let i=0;i<4;i++){
-        const u=(t*.65+i/4)%1;
-        c.globalAlpha=open*Math.sin(Math.PI*u)*.55;c.fillStyle=color;
-        c.fillRect(-1.36+u*.4,1.45-u*1.7,2.72-u*.8,.035);
-      }
+      const y0=south?.1:-.45;
+      const glow=c.createRadialGradient(0,y0,0,0,y0,1.7);
+      glow.addColorStop(0,"#ffcd7e45");glow.addColorStop(1,"#ff983000");
+      c.fillStyle=glow;c.globalAlpha=open*(.76+.16*Math.sin(t*3));
+      c.fillRect(-1.8,y0-1.8,3.6,3.6);
     }
     c.shadowColor=color;c.shadowBlur=6;c.fillStyle=color;
     for(let i=0;i<(secret?5:24);i++){
@@ -1413,11 +1407,11 @@ function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:n
     c.restore();
     if(f.travel||(secret&&f.near!==a))continue;
     const off=x<54||x>w-54||y<48||y>h-48;
-    const cx=off?(wet?w-65:w/2):x,cy=off?(wet?h*.48:42):Math.min(h-52,y+(wet?-1:1.8)*s);
+    const cx=off?(wet?w-65:w/2):x,cy=off?(wet?h*.48:south?h-148:42):Math.max(35,Math.min(h-52,y+(wet||south?-1.25:1.8)*s));
     const label=passageNames[a.room][zh?0:1];
     c.save();c.textAlign="center";c.font="bold 14px sans-serif";
     c.shadowBlur=5;c.shadowColor="#000";c.strokeStyle="#100e17";c.lineWidth=4;
-    const title=off?(wet?label+"  →":"↑  "+label):label;
+    const title=off?(wet?label+"  →":south?"↓  "+label:"↑  "+label):label;
     c.strokeText(title,cx,cy);c.fillStyle=color;c.fillText(title,cx,cy);c.restore();
   }
 }
@@ -1998,7 +1992,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const attackMax = g.swing?.duration??(a.classId === "archer" ? 0.38 : 0.48);
     const attackProgress = a.kind === "player" ? Math.max(0, Math.min(1, 1 - g.attackCd / attackMax)) : 0;
     const playerPose = a.kind === "player"
-      ? g.dash > 0 ? "run" : (g.hurtUntil??0)>g.clock ? "hurt" : g.swing && g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
+      ? g.fork?.travel||g.dash > 0 ? "run" : (g.hurtUntil??0)>g.clock ? "hurt" : g.swing && g.attackCd > (paintedSheets[a.classId] ? 0 : 0.06) ? "attack" : playerMotionUntil > performance.now() ? "run" : "idle"
       : "idle";
     const guardian=a.rank==="boss"||a.rank==="elite-boss";
     const row=guardian?12+regionIndex(g.wave):creatureRows[a.kind];
@@ -2007,14 +2001,17 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
     const journey=a.kind==="player"?g.fork?.travel:undefined;
     if(journey){
-      const t=journey.t,jump=journey.gate.kind==="river",u=Math.min(1,t/.72);
+      const t=journey.t,kind=journey.gate.kind,u=Math.min(1,Math.max(0,(t-.32)/.51));
       ctx.save();ctx.translate(actorX,actorY);
-      if(jump){
-        ctx.translate(tile*1.18*u,tile*(-1.24*Math.sin(Math.PI*u)+2.6*u*u*u));
-        ctx.scale(1-.35*u,1-.35*u);
+      if(kind==="river"){
+        ctx.translate(tile*2.08*u,tile*(-1.02*Math.sin(Math.PI*u)+2.56*u*u*u));
+        ctx.scale(1-.32*u,1-.32*u);
+      }else{
+        const back=kind==="stairs",side=kind==="secret";
+        ctx.translate(side?-tile*u:0,side?0:tile*u*(back?1.88:-1.48));
+        const k=1-(back?.09:.32)*u;ctx.scale(k,k);
       }
-      else{ctx.translate(0,-tile*u*1.55);ctx.scale(1-.63*u,1-.63*u);}
-      ctx.globalAlpha=Math.min(1,Math.max(0,(.82-t)*5));ctx.translate(-actorX,-actorY);
+      ctx.globalAlpha=Math.min(1,Math.max(0,(.87-t)*6));ctx.translate(-actorX,-actorY);
     }
     if(a.kind==="player" && g.awake&&!journey)paintAwakening(ctx,g,a,actorX,actorY,tile);
     let drawn=a.kind==="player"&&!!(g.awake||g.ultFx)&&awakenedFrame(ctx,g,a.classId,actorX,actorY,tile,playerPose,attackProgress);
@@ -2266,12 +2263,12 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const travel=g.fork?.travel;
   if(travel){
     ctx.save();
-    if(travel.gate.kind==="river"&&travel.t>.62){
-      const q=(travel.t-.62)/.38;
-      ctx.fillStyle="#abfaff";
+    if(travel.gate.kind==="river"&&travel.t>.75){
+      const q=(travel.t-.75)/.25;
+      ctx.fillStyle=cascadeColors[regionIndex(g.wave)]!;
       for(let i=0;i<18;i++){
         const angle=i*2.4;
-        ctx.fillRect(ox+tile*(travel.gate.x+1.68+q*Math.cos(angle)),oy+tile*(travel.gate.y+3-3*q*(1-q)+Math.sin(angle)*q*.55),3,6);
+        ctx.fillRect(ox+tile*(travel.gate.x+2.58+q*Math.cos(angle)),oy+tile*(travel.gate.y+3-3*q*(1-q)+Math.sin(angle)*q*.55),3,6);
       }
     }
     ctx.globalAlpha=Math.max(0,(travel.t-.78)/.22);ctx.fillStyle="#070817";ctx.fillRect(0,0,w,h);ctx.restore();
@@ -2799,6 +2796,16 @@ export function RogueGame() {
         stickRef.current.awaken=false;
         stickRef.current.toggleMode = false;
         const next = liveTick(g, stick, dt);
+        if(g.fork?.travel&&!next.fork){
+          down.clear();setGearOpen(false);
+          if(next.zone==="town"){
+            const saved=saveProgress(next);
+            setSaveFailed(!saved);
+            if(saved)setHasSave(true);
+          }
+          if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+            canvasRef.current?.animate([{filter:"brightness(0)"},{filter:"brightness(1)"}],{duration:310,easing:"ease-out"});
+        }
         if(next.draft){down.clear();setGearOpen(false);}
         gameRef.current = next;
         const canvas = canvasRef.current;
@@ -3102,7 +3109,7 @@ export function RogueGame() {
                 {!game.pocket.includes(null)&&game.pocket.some(i=>i?.kind==="sealed"&&!i.relic)&&<button type="button" className="mt-1 w-full rounded border border-amber-400/50 p-2" onClick={()=>apply(exchangeCache)}>{lang==="zh"?"取秘匣 · 将首个普通宝箱放回地面":"Swap first regular chest for cache"}</button>}
               </div>}
               <button type="button" className="btn-ember mt-4 h-12 w-full rounded-card bg-ember font-medium text-bg" onClick={() => apply(leaveCamp)}>
-                {lang==="zh"?"结束整备 · 北门深入，东瀑回港":"Explore · North to descend, east to return"}
+                {lang==="zh"?"结束整备 · 北门深入，向南撤离":"Explore · North to descend, south to return"}
               </button>
             </div>
           </div>
@@ -3110,8 +3117,8 @@ export function RogueGame() {
         {game?.fork&&!game.fork.travel&&(
           <div className="pointer-events-none absolute inset-x-0 bottom-20 flex justify-center">
             {game.fork.near ? <button type="button" className="pointer-events-auto rounded-card bg-ember px-4 py-3 font-bold text-bg" onClick={()=>{stickRef.current.interact=true}}>
-              {passageNames[game.fork.near.room][lang==="zh"?2:3]} · {lang==="zh"?(game.fork.near.kind==="river"?"跃下瀑布":"进入"):"Enter"} (E)
-            </button>:<span className="rounded-card bg-black/80 px-3 py-2 text-white">{lang==="zh"?"北门 ↑　东瀑 →　靠近按 E":"North gate ↑  East falls →  · E"}</span>}
+              {passageNames[game.fork.near.room][lang==="zh"?2:3]} · {lang==="zh"?(game.fork.near.kind==="stairs"?"撤离":game.fork.near.kind==="river"?"跃下":"进入"):"Enter"} (E)
+            </button>:<span className="rounded-card bg-black/80 px-3 py-2 text-white">{lang==="zh"?(game.rest?"↑ 北门深入　↓ 南阶撤离 · E":"北门 ↑　东侧跃下 →　靠近按 E"):(game.rest?"↑ Continue · ↓ Extract · E":"North ↑  East →  · E")}</span>}
           </div>
         )}
         {game?.resident!=null && !game.room && !game.place && !game.shopNear && !game.focus && (

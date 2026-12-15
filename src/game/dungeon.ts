@@ -2834,11 +2834,11 @@ export function villageDeal(g:Game):Game{
   }
   return next;
 }
-type Passage={x:number;y:number;kind:"cave"|"river"|"secret";room:"elite"|"vault"|"altar"|"spring"|"cache"|"home"|"deeper"};
+type Passage={x:number;y:number;kind:"cave"|"river"|"secret"|"stairs";room:"elite"|"vault"|"altar"|"spring"|"cache"|"home"|"deeper"};
 type Fork={gates:Passage[];near?:Passage;time:number;travel?:{gate:Passage;t:number;x:number;y:number}};
 export const passageNames={
   deeper:["深入遗迹","Descend","前往下一区域","Enter next region"],
-  home:["回港水道","Harbor","带着整备回家","Leave with gear"],
+  home:["撤离回港","Return","带着装备和背包回家","Leave with gear"],
   elite:["精英巢穴","Elite den","额外精英 · 清场得宝箱","Extra elite · Clear for chest"],
   vault:["沉金宝库","Vault","进入获得 30 金币","Gain 30 gold"],
   altar:["诅咒祭坛","Blood altar","献祭最多 10 生命 · 获得 75 金币","Pay up to 10 HP for 75 gold"],
@@ -2859,7 +2859,7 @@ function crossroads(g:Game):Fork{
   const rooms:Passage["room"][]=camp?["deeper","home"]:[
     Math.random()<.5?"elite":"altar",Math.random()<.5?"vault":"spring"];
   if(!camp&&Math.random()<.5)rooms.reverse();
-  const gates:Passage[]=[{kind:"cave",x:16.5,y:2.45,room:rooms[0]!},{kind:"river",x:31.4,y:10.5,room:rooms[1]!}];
+  const gates:Passage[]=[{kind:"cave",x:16.5,y:2.45,room:rooms[0]!},camp?{kind:"stairs",x:16.5,y:19.6,room:"home"}:{kind:"river",x:30.55,y:10.25,room:rooms[1]!}];
   if(!camp&&Math.random()<.25)gates.push({kind:"secret",x:1.7,y:10.5,room:"cache"});
   return {gates,time:0};
 }
@@ -2885,14 +2885,14 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
     if(chest&&!g.pocket.every(Boolean))stashChest(g,chest);
     f.near=f.gates.find(a=>Math.hypot(a.x-p.x,a.y-p.y)<1.22);
     if(input.interact&&f.near){
-      g.aimX=f.near.x-p.x<0?-1:1;
+      g.aimX=f.near.kind==="river"?1:f.near.x-p.x<0?-1:1;
       f.travel={gate:f.near,t:0,x:p.x,y:p.y};
     }
     return g;
   }
   const {gate}=trip,t=Math.min(1,trip.t+dt/1.08);
   f.travel={...trip,t};
-  const u=Math.min(1,t/.74);
+  const u=Math.min(1,t/.32);
   p.x=trip.x+(gate.x-trip.x)*u;p.y=trip.y+(gate.y-trip.y)*u;
   if(t<1)return g;
   g.fork=undefined;
@@ -2944,6 +2944,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
   if(next.fork)return walkFork(next,p,stick,realDt);
+  if(next.rest&&next.zone==="dungeon")return g;
   next.fatfishMode ??= "melee";
   if (stick.toggleMode && p.classId === "fatfish") {
     next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
@@ -3479,6 +3480,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.actors=next.actors.filter(a=>a.alive||a.id===next.playerId);
 
   if (!next.rest && !next.arrivals?.length && p.alive && foes(next).length === 0 && next.wave > 0) {
+    // Exploration bypasses the combat regeneration tick. Settle once on clear.
+    p.stamina=p.maxStamina;
+    next.dodgeCd=next.dodgeBuffer=next.dash=next.perfectLeft=0;
     if(next.elitePrize){dropSealed(next,p.x,p.y);next.elitePrize=false;}
     if (next.wave % 5 === 0) {
       next.rest = true;
@@ -3487,10 +3491,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       next.basinImpacts = [];
       next.hazards = [];
       dropSealed(next, p.x + 0.9, p.y);
-      L(next, "Five waves done. Continue, or carry the chests home.", "五波打完。可以继续，也可以带着宝箱回家。");
+      L(next, "Five waves done. Continue, or carry the chests home.", "整备结束后，北门深入，南侧台阶带装备撤离。");
     } else {
       next.fork=crossroads(next);
-      L(next,"North gate or eastern falls · E","北侧门廊或东侧瀑布 · 靠近后按 E");
+      L(next,"North gate or eastern falls · E","北门深入或东侧跃下 · 靠近后按 E");
     }
   }
 

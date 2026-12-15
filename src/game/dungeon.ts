@@ -149,8 +149,33 @@ export const pairs=[
   [10,11,"曙影","Afterglow","闪避消耗减少 1 体力","Dodging costs 1 less stamina"],
   [6,7,"热裂","Thermal Shock","普攻命中燃烧目标追加 5 点伤害","Basic hits deal +5 to burning foes"]
 ] as const;
-export function linked(g:Game,id:number){
-  return pairs.find(([a,b])=>(id===a||id===b)&&g.runes?.includes(a)&&g.runes.includes(b));
+export const odds=[.85,.40] as const;
+export const greater=[
+  ["暴击伤害提高到 2.8 倍","Critical hits deal 2.8× damage"],
+  ["首领波闪避冷却缩短 50%","50% shorter boss-wave dodge cooldown"],
+  ["完美闪避额外回复 8 生命","Perfect dodges restore 8 extra HP"],
+  ["电弧伤害提高至 16","Arc deals 16 damage"],
+  ["电弧目标减速 2.5 秒","Arc slows for 2.5s"],
+  ["点燃目标时恢复 3 法力","Igniting restores 3 mana"],
+  ["闪避强化普攻恢复 5 生命","Nightfall hits restore 5 HP"],
+  ["攻击已减速敌人额外造成 10 点伤害","Deal +10 to slowed foes"],
+  ["闪避消耗减少 2 体力","Dodging costs 2 less stamina"],
+  ["普攻命中燃烧目标追加 13 点伤害","Basic hits deal +13 to burning foes"]
+] as const;
+export function freeStacks(g:Game,id:number){
+  return stacks(g,id)-pairs.reduce((sum,[a,b],i)=>sum+((a===id||b===id)&&g.fused?.[i]?1:0),0);
+}
+export function canFuse(g:Game,i:number){
+  const pair=pairs[i];
+  return !!pair && g.zone==="dungeon" && !g.over && !g.fused?.[i]
+    && freeStacks(g,pair[0])>0 && freeStacks(g,pair[1])>0;
+}
+export function fuse(g:Game,i:number,risk:0|1,roll:number):Game{
+  if(!canFuse(g,i)||!(roll>=0&&roll<1)||odds[risk]==null)return g;
+  if(roll<odds[risk])return {...g,fused:{...g.fused,[i]:risk+1}};
+  const runes=[...(g.runes??[])];
+  for(const id of pairs[i]!.slice(0,2) as number[])runes.splice(runes.indexOf(id),1);
+  return {...g,runes};
 }
 export const schools = [
   ["烈焰","Fire","#ff9266"],["冰霜","Frost","#8bdfff"],["雷电","Storm","#fbe479"],
@@ -168,7 +193,7 @@ export function rollDraft(g:Game, exclude:number[]=[]){
   for(let slot=0;slot<3;slot++){
     const candidates=ids.filter(i=>!result.includes(i) && (i<18 || i>=24 || slot===2));
     const weights=candidates.map(i=>{
-      const link=pairs.some(([a,b])=>(i===a && g.runes?.includes(b))||(i===b && g.runes?.includes(a)));
+      const link=pairs.some(([a,b],k)=>!g.fused?.[k]&&((i===a && freeStacks(g,b)>0)||(i===b && freeStacks(g,a)>0)));
       const base=i>=48?(g.wave>=4?4:2):i>=24?3:i<6?6:i<12?14:i<18?(g.wave>=4?3:1):6;
       const affinity=i>=6 && g.runes?.some(n=>n>=6&&n%6===i%6);
       if(affinity && !link)return base*1.8;
@@ -203,6 +228,7 @@ export type Game = {
   castFx?:{time:number;x:number;y:number;heal:boolean};
   arcs?: {x:number;y:number;tx:number;ty:number;until:number;fire:boolean}[];
   wardUsed?:boolean; assuredUntil?:number; rain?:number;
+  fused?:Record<number,number>;
   fusionFx?:{x:number;y:number;until:number;pair:number}[];
   boltCount?:number; shadowUntil?:number;
   combo?: { count:number; limit:number; until:number };
@@ -986,7 +1012,7 @@ function perfectDodge(g:Game, hero:Actor) {
   if(g.runes?.includes(52))g.assuredUntil=g.clock+1;
   if(g.runes?.includes(58))g.dodgeCd*=.5;
   if(g.runes?.includes(56))for(const foe of foes(g).filter(e=>Math.hypot(e.x-hero.x,e.y-hero.y)<4).slice(0,3))applyStatus(foe,"shock",2);
-  if(linked(g,2))fusion(g,hero,2);
+  if(g.fused?.[2])fusion(g,hero,2);
   impact(g, hero, 0, "dodge");
   return true;
 }
@@ -998,7 +1024,7 @@ function impact(g:Game,a:Actor,value:number,style:"crit"|"hit"|"hurt"|"dodge", h
   if(style==="dodge"){
     if(!g.slowTime){
       a.stamina=Math.min(a.maxStamina,a.stamina+1+(originOf(a.weapon)===4?2:0));
-      if(linked(g,2)&&a.alive)a.hp=Math.min(a.maxHp,a.hp+3);
+      if(g.fused?.[2]&&a.alive)a.hp=Math.min(a.maxHp,a.hp+(g.fused[2]===2?8:3));
     }
     g.slowTime=g.runes?.includes(16) ? .65:.34;
     if(g.runes?.includes(16))g.attackCd=0;
@@ -1496,7 +1522,7 @@ function inflict(target: Actor, skill: SkillId) {
 }
 
 export function dodgeCost(g:Game){
-  return 4+(g.runes?.includes(20)?2:0)-(g.runes?.includes(10)&&g.runes.includes(11)?1:0);
+  return 4+(g.runes?.includes(20)?2:0)-(g.fused?.[8]??0);
 }
 function incoming(g:Game, amount:number){
   const has=(id:number)=>g.runes?.includes(id);
@@ -1532,15 +1558,15 @@ function onBasic(g:Game,p:Actor,t:Actor,heavy:boolean){
   }
   if(heavy&&has(48)&&t.burnTicks){extra+=14;t.burnTicks=0;}
   else if(has(6)||heavy&&has(30)){
-    if(has(6)&&has(7)&&t.burnTicks){extra+=5;fusion(g,t,9);}
+    if(g.fused?.[9]&&t.burnTicks){extra+=g.fused[9]===2?13:5;fusion(g,t,9);}
     if(!t.burnTicks)t.burnAt=g.clock+1;
     t.burnTicks=2;
-    if(has(6)&&has(11)){p.mana=Math.min(p.maxMana,p.mana+1);fusion(g,p,5);}
+    if(g.fused?.[5]){p.mana=Math.min(p.maxMana,p.mana+(g.fused[5]===2?3:1));fusion(g,p,5);}
   }
   if(has(7))applyStatus(t,"slow",.6);
   if(has(10)&&(g.shadowUntil??0)>g.clock){
     extra+=5;
-    if(has(9)){p.hp=Math.min(p.maxHp,p.hp+2);fusion(g,p,6);}
+    if(g.fused?.[6]){p.hp=Math.min(p.maxHp,p.hp+(g.fused[6]===2?5:2));fusion(g,p,6);}
   }
   if(has(14)){
     g.boltCount=((g.boltCount??0)+1)%5;
@@ -1558,11 +1584,11 @@ function onBasic(g:Game,p:Actor,t:Actor,heavy:boolean){
       pulse(g,a,has(8)?2:4);
     }
     if(has(8)&&nearby[0]){
-      if(has(6))fusion(g,nearby[0],3);
-      if(has(7))fusion(g,nearby[0],4);
-      if(has(7))applyStatus(nearby[0],"slow",1);
-      g.arcs=[...(g.arcs??[]).slice(-4),{x:t.x,y:t.y,tx:nearby[0].x,ty:nearby[0].y,until:g.clock+.16,fire:!!has(6)}];
-      pulse(g,nearby[0],has(6)?8:3);
+      if(g.fused?.[3])fusion(g,nearby[0],3);
+      if(g.fused?.[4])fusion(g,nearby[0],4);
+      if(g.fused?.[4])applyStatus(nearby[0],"slow",g.fused[4]===2?2.5:1);
+      g.arcs=[...(g.arcs??[]).slice(-4),{x:t.x,y:t.y,tx:nearby[0].x,ty:nearby[0].y,until:g.clock+.16,fire:!!g.fused?.[3]}];
+      pulse(g,nearby[0],g.fused?.[3]===2?16:g.fused?.[3]?8:3);
     }
     if(heavy)nearby.forEach((a,i)=>{
       if(has(12)&&i<4)pulse(g,a,9);
@@ -1586,7 +1612,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   if(g.zone==="dungeon" && attacker.kind==="player"){
     dmg+=2*stacks(g,0);
-    if(g.runes?.includes(7)&&g.runes.includes(9)&&hasStatus(target,"slow")){dmg+=4;fusion(g,target,7);}
+    if(g.fused?.[7]&&hasStatus(target,"slow")){dmg+=g.fused[7]===2?10:4;fusion(g,target,7);}
     if(g.runes?.includes(27)&&target.hp<target.maxHp*.3)dmg=Math.ceil(dmg*1.18);
     if(g.runes?.includes(9)&&attacker.hp<attacker.maxHp/2)dmg=Math.ceil(dmg*1.35);
     if(g.runes?.includes(18))dmg=Math.ceil(dmg*1.5);
@@ -1618,9 +1644,9 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   const crit=g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0&&((basic&&(g.assuredUntil??0)>g.clock)||Math.random()<Math.min(.8,.14+(g.runes?.includes(40)&&(g.shadowUntil??0)>g.clock ? .18:0)+(g.runes?.includes(22) ? .35:0)+.12*stacks(g,4)+(attacker.weapon.rune===2?.08:0)+(originOf(attacker.weapon)===2?.12:0)));
   if(!crit&&attacker.kind==="player"&&g.runes?.includes(22))dmg=Math.ceil(dmg*.7);
-  if(crit&&linked(g,0))fusion(g,target,0);
+  if(crit&&g.fused?.[0])fusion(g,target,0);
   if(crit&&g.runes?.includes(57))attacker.hp=Math.min(attacker.maxHp,attacker.hp+1);
-  if(crit)dmg=Math.ceil(dmg*(linked(g,0)?2:1.6));
+  if(crit)dmg=Math.ceil(dmg*(g.fused?.[0]===2?2.8:g.fused?.[0]?2:1.6));
   if(attacker.kind==="player"&&dmg>0){
     const origin=originOf(attacker.weapon);
     if(origin===3&&target.hp<target.maxHp*.5)dmg=Math.ceil(dmg*1.3);
@@ -2768,9 +2794,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.attackCd = Math.min(next.attackCd,.18);
     next.dash = 0.18;
     next.iframe = 0.26;
-    next.dodgeCd = next.zone==="dungeon"&&next.wave%5===0&&linked(next,1) ? .54 : .72;
-    if(next.wave%5===0&&linked(next,1))fusion(next,p,1);
-    if(next.runes?.includes(10)&&next.runes.includes(11))fusion(next,p,8);
+    next.dodgeCd = next.zone==="dungeon"&&next.wave%5===0&&next.fused?.[1] ? (next.fused[1]===2 ? .36 : .54) : .72;
+    if(next.wave%5===0&&next.fused?.[1])fusion(next,p,1);
+    if(next.fused?.[8])fusion(next,p,8);
     if(next.runes?.includes(28))next.dodgeCd*=.88;
     if(next.runes?.includes(19))next.dodgeCd*=1.45;
     const mag=Math.hypot(next.aimX,next.aimY);

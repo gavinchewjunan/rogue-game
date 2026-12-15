@@ -22,7 +22,7 @@ function arena(id="knight"){
   g.actors=[p,enemy];g.arrivals=[];g.iframe=0;
   return g;
 }
-const {rollDraft,redrawBlessings,blessings,pairs,dodgeCost,extract}=await import("../src/game/dungeon.ts");
+const {fuse,canFuse,freeStacks,rollDraft,redrawBlessings,blessings,pairs,dodgeCost,extract}=await import("../src/game/dungeon.ts");
 assert.equal(blessings.length,60);
 assert.equal(pairs.length,10);
 const seen=new Set();
@@ -51,13 +51,13 @@ for(const id of seen){
   assert.ok(Number.isFinite(g.actors[0].hp+g.actors[1].hp));
   assert.ok(!extract(g).runes?.length);
 }
-let g=arena();g.runes=[6,7,8,11];
+let g=arena();g.runes=[6,7,8,11];g=fuse(g,3,0,.1);
 g.actors.push({...g.actors[1],id:999,x:g.actors[1].x+1});
 g=tick(g);
 assert.equal(g.actors[2].hp,4992);
-assert.ok(g.actors[2].statuses.some(s=>s.id==="slow"));
+assert.ok(!g.actors[2].statuses.some(s=>s.id==="slow"));
 assert.equal(g.actors[1].burnTicks,2);
-assert.equal(dodgeCost({runes:[10,11]}),3);
+assert.equal(dodgeCost({runes:[10,11]}),4);
 assert.equal(dodgeCost({runes:[20]}),6);
 g=arena();g.runes=[11];g.actors[0].hp-=8;
 g.actors=[g.actors[0]];
@@ -101,3 +101,27 @@ g=arena();g.wave=5;g.draft=[59,11,37];g.actors[0].hp-=12;g.actors[0].mana=0;
 assert.equal(chooseBlessing(g,59).actors[0].hp,g.actors[0].maxHp-2);
 assert.equal(chooseBlessing(g,11).actors[0].hp,g.actors[0].maxHp-8);
 assert.equal(g.actors[0].hp,g.actors[0].maxHp-12);
+for(const [i,[a,b]] of pairs.entries()){
+  const base={...arena(),runes:[a,b,59]};
+  for(const [risk,threshold] of [[0,.85],[1,.4]]){
+    const win=fuse(base,i,risk,threshold-.0001);
+    assert.equal(win.fused[i],risk+1);
+    assert.equal(canFuse(win,i),false);
+    assert.equal(freeStacks(win,a),0);
+    assert.deepEqual(fuse(base,i,risk,threshold).runes,[59]);
+    assert.deepEqual(base.runes,[a,b,59]);
+    assert.equal(fuse(win,i,0,0),win);
+    if(i===8)assert.equal(dodgeCost(win),risk?2:3);
+    if(i===3||i===4){
+      win.actors.push({...win.actors[1],id:999,x:win.actors[1].x+1});
+      const target=tick(win).actors[2];
+      if(i===3)assert.equal(target.hp,risk?4984:4992);
+      else assert.equal(target.statuses.find(s=>s.id==="slow").turns,risk?2.5:1);
+    }
+  }
+}
+g=fuse({...arena(),runes:[6,7,8]},3,1,0);
+assert.equal(canFuse(g,4),false);
+assert.equal(canFuse(g,9),false);
+assert.deepEqual(fuse({...arena(),runes:[0,4,4]},0,0,.9).runes,[4]);
+console.log("All 10 recipes: two odds boundaries, material loss and locks passed");

@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave, blessings, chooseBlessing, pairs, rarity, schools, dodgeCost, redrawBlessings,
+  nextWave, blessings, chooseBlessing, pairs, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -2178,9 +2178,67 @@ function WeaponBadge({weapon:w}:{weapon:Game["actors"][number]["weapon"]}){
     <path d="M16 12 19 16 16 20 13 16Z" fill={jewel} stroke="#fff" strokeWidth=".6"/>
   </svg>;
 }
-function BlessingBook({lang,runes}:{lang:Lang;runes:number[]}) {
+function Orb({id,size=34,zh}:{id:number;size?:number;zh:boolean}){
+  const name=blessings[id]![zh?0:1];
+  return <span role="img" title={name} aria-label={name} className="inline-block shrink-0 rounded-full align-middle"
+    style={{width:size,height:size,backgroundImage:"url(/blessing-orbs.webp)",backgroundSize:"600% 1000%",
+      backgroundPosition:(id%6*20)+"% "+(Math.floor(id/6)*100/9)+"%",boxShadow:"0 1px 4px #0009"}}/>;
+}
+function OrbStrip({game,zh,open}:{game:Game;zh:boolean;open:()=>void}){
+  const ids=[...new Set([...(game.runes??[])].reverse())];
+  if(!ids.length)return null;
+  const ready=pairs.some((_,i)=>canFuse(game,i));
+  return <button type="button" onClick={open} aria-label={zh?"查看本局祝福和融合":"View blessings and fusions"}
+    className="pointer-events-auto flex items-center gap-0.5 text-xs text-amber-100 max-lg:absolute max-lg:left-0 max-lg:top-full max-lg:flex-col max-lg:rounded-full max-lg:bg-black/45 max-lg:p-0.5" style={{marginTop:3}}>
+    {ids.slice(0,5).map(id=><span key={id} className="relative">
+      <Orb id={id} size={23} zh={zh}/>
+      {freeStacks(game,id)<game.runes!.filter(x=>x===id).length&&<span className="absolute -bottom-1 right-0 text-teal-200">✦</span>}
+    </span>)}
+    {ids.length>5&&<span>+{ids.length-5}</span>}
+    {ready&&<span className="text-teal-200">{zh?"可融合":"Fuse"}</span>}
+  </button>;
+}
+function Recipes({game,zh,attempt}:{game:Game|null;zh:boolean;attempt:(i:number,r:0|1)=>boolean}){
+  const [pending,setPending]=useState<{i:number;r:0|1}|null>(null);
+  const [result,setResult]=useState("");
+  const available=(i:number)=>!!game&&canFuse(game,i);
+  return <>
+    <div className="col-span-full sticky top-0 z-10 bg-[#161322] pb-2 text-xs text-amber-100">
+      {zh?"成功保留两项效果并锁定各一层。失败会失去两项祝福各一层。可不融合。":"Success keeps both effects and locks one stack of each. Failure destroys both stacks. Fusion is optional."}
+      <div role="status" className="mt-1 text-sm font-bold">{result}</div>
+    </div>
+    {pairs.map((pair,i)=>({pair,i})).sort((a,b)=>Number(available(b.i))-Number(available(a.i))).map(({pair:[a,b,cn,en,desc,detail],i})=>{
+      const active=game?.fused?.[i], name=zh?cn:en;
+      const ready=available(i);
+      return <article key={en} className="rounded-lg border bg-white/5 p-3" style={{borderColor:ready?"#64ddbb":"#ffffff23"}}>
+        <strong className="text-amber-200">{active?"✦ ":""}{name}</strong>
+        <div className="my-2 flex items-center gap-2 text-xs">{[a,b].map(n=><span key={n}>
+          <Orb id={n} zh={zh} size={28}/> {blessings[n]![zh?0:1]} {game&&freeStacks(game,n)>0?"✓":game?.runes?.includes(n)?"◆":""}
+        </span>)}</div>
+        {([0,1] as const).map(r=><button key={r} type="button" disabled={!ready}
+          onClick={()=>{setPending({i,r});setResult("");}}
+          className="mb-1 block w-full rounded border p-2 text-left text-xs enabled:hover:bg-white/10"
+          style={{borderColor:active===r+1||pending?.i===i&&pending.r===r?"#ffe594":"#ffffff22"}}>
+          <b style={{color:r?"#fda4af":"#99f6e4"}}>{(zh?["稳妥","冒险"]:["Steady","Risky"])[r]} · {odds[r]*100}% {active===r+1?(zh?"已激活":"Active"):""}</b>
+          <span className="block">{r?greater[i]![zh?0:1]:zh?desc:detail}</span>
+        </button>)}
+        {ready&&pending?.i===i&&<div className="mt-2 text-xs">
+          <p className="text-rose-200">{zh?"失败将失去 ":"Failure costs "}{blessings[a][zh?0:1]} + {blessings[b][zh?0:1]} ×1</p>
+          <button type="button" className="mt-2 rounded bg-amber-200 px-3 py-2 font-bold text-black" onClick={()=>{
+            const won=attempt(i,pending.r);
+            setResult(name+" · "+(won?(zh?"融合成功":"Fusion succeeded"):(zh?"失败，已扣除两项祝福各一层":"Failed. One stack of each lost.")));
+            setPending(null);
+          }}>{zh?"确认融合":"Confirm fusion"} · {odds[pending.r]*100}%</button>
+          <button type="button" className="p-2" onClick={()=>setPending(null)}>{zh?"取消":"Cancel"}</button>
+        </div>}
+      </article>;
+    })}
+  </>;
+}
+function BlessingBook({lang,game,start,attempt}:{lang:Lang;game:Game|null;start:number;attempt:(i:number,r:0|1)=>boolean}) {
+  const runes=game?.runes??[];
   const zh=lang==="zh";
-  const [tab,setTab]=useState(-1);
+  const [tab,setTab]=useState(start);
   const tabs=[zh?"全部":"All",...schools.map(s=>s[zh?0:1]),zh?"本局":"Owned",zh?"融合":"Fusions"];
   return <div className="flex max-h-[82dvh] flex-col text-sm">
     <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
@@ -2192,16 +2250,12 @@ function BlessingBook({lang,runes}:{lang:Lang;runes:number[]}) {
         className={tab===i-1?"rounded bg-amber-200 px-3 py-1 text-black":"rounded bg-white/5 px-3 py-1 text-slate-200"}>{label}</button>)}</div>
     <div key={tab} className="grid min-h-0 gap-2 overflow-y-auto px-4 pb-5 sm:grid-cols-2">
       {tab===6&&!runes.length&&<p>{zh?"本次远征尚未选择祝福。":"No blessings taken this run."}</p>}
-      {tab===7?pairs.map(([a,b,cn,en,desc,detail])=>
-        <article key={en} className="rounded-lg border border-white/10 bg-white/5 p-3">
-          <strong className="text-amber-200">{runes.includes(a)&&runes.includes(b)?"✦ ":""}{zh?cn:en}</strong>
-          <div className="my-1 text-xs text-teal-200">{[a,b].map(n=>(runes.includes(n)?"✓ ":"")+blessings[n][zh?0:1]).join(" + ")}</div>
-          <p>{zh?desc:detail}</p>
-        </article>):blessings.map((b,n)=>{
+      {tab===7?<Recipes game={game} zh={zh} attempt={attempt}/>: blessings.map((b,n)=>{
           const count=runes.filter(id=>id===n).length;
           if(tab===6?!count:tab>=0&&(n<6||n%6!==tab))return null;
           const school=n>=6?schools[n%6]:null;
           return <article key={n} className="rounded-lg border border-white/10 bg-white/5 p-3" style={{borderLeft:"3px solid "+(school?.[2]??"#ccb997")}}>
+            <span className="float-left mr-2"><Orb id={n} zh={zh} size={44}/></span>
             <div className="flex justify-between gap-2"><strong>{b[zh?0:1]} {count>0?"✓ ×"+count:""}</strong>
               <span className="text-xs" style={{color:tierColor(n)}}>{school?school[zh?0:1]+" · ":""}{rarity(n,zh)}</span></div>
             <p className="mt-1 text-slate-300">{b[zh?2:3]}</p>
@@ -2217,7 +2271,9 @@ function tierColor(id:number){
 export function RogueGame() {
   const book=useRef<HTMLDialogElement>(null);
   const [reading,setReading]=useState(false);
-  const openBook=()=>{
+  const [bookTab,setBookTab]=useState(-1);
+  const openBook=(tab=-1)=>{
+    setBookTab(tab);
     keysRef.current.clear();
     stickRef.current={x:0,y:0,dodge:false,skill:null,interact:false,toggleMode:false,pointer:false};
     book.current?.showModal();
@@ -2481,7 +2537,14 @@ export function RogueGame() {
     <div className="rogue flex min-h-dvh flex-col bg-bg text-fg lg:flex-row">
       <dialog ref={book} aria-label={lang==="zh"?"祝福图鉴":"Blessing codex"} onClose={()=>setReading(false)}
         className="m-auto w-[min(94vw,740px)] rounded-xl border border-amber-200/40 bg-[#161322] p-0 text-white backdrop:bg-black/80">
-        {reading&&<BlessingBook lang={lang} runes={game?.runes??[]}/>}
+        {reading&&<BlessingBook lang={lang} game={game} start={bookTab} attempt={(i,r)=>{
+          const g=gameRef.current;
+          if(!g || !canFuse(g,i))return false;
+          const next=fuse(g,i,r,Math.random());
+          gameRef.current=next;
+          setGame(next);
+          return !!next.fused?.[i];
+        }}/>}
       </dialog>
       <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 lg:hidden">
         <div>
@@ -2509,13 +2572,13 @@ export function RogueGame() {
           </div>
         )}
         {game?.zone==="dungeon" && (
-          <div className="pointer-events-none absolute left-3 top-3 rounded-card border border-line bg-[#120e20e8] px-3 py-2 text-sm font-bold" style={{color:regions[regionIndex(game.wave)][4]}}>
+          <div className="pointer-events-none absolute left-3 top-3 rounded-card border border-line bg-[#120e20e8] px-3 py-2 text-sm font-bold max-lg:top-1 max-lg:py-0 max-lg:text-xs" style={{color:regions[regionIndex(game.wave)][4]}}>
             {regions[regionIndex(game.wave)][lang==="zh"?0:1]} · {game.wave} · {(lang==="zh"?["狭廊","遗迹","熔洞"]:["Hall","Ruins","Lava"])[game.arena??0]}
             <div className="mt-1 text-[10px] text-amber-100">
               {game.wave%5===0?(lang==="zh"?"首领战":"Boss"):(lang==="zh"?"距首领 "+(5-game.wave%5)+" 波":"Boss in "+(5-game.wave%5))}
               {" · "}{lang==="zh"?"闪避 ":"Dash "}{game.dodgeCd>0?game.dodgeCd.toFixed(1)+"s":(p?.stamina??0)<dodgeCost(game)?(lang==="zh"?"体力不足":"Low stamina"):lang==="zh"?"就绪":"Ready"}
             </div>
-            {pairs.filter(([a,b])=>game.runes?.includes(a)&&game.runes.includes(b)).slice(-3).map(pair=><div key={pair[3]} className="text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]}</div>)}
+            <OrbStrip game={game} zh={lang==="zh"} open={()=>openBook(pairs.some((_,i)=>canFuse(game,i))?7:6)}/>
           </div>
         )}
         {!started && (
@@ -2528,7 +2591,7 @@ export function RogueGame() {
                     <button type="button" onClick={tapSecretTitle} className="pixel-title mt-2 block font-display text-5xl leading-none tracking-[0.12em] sm:text-6xl" aria-label="Rogue title" title={lang === "zh" ? "旧标题似乎藏着秘密……" : "The old title seems to hide a secret…"}>ROGUE</button>
                     <p className="mt-3 max-w-sm text-xs leading-6 text-[#c4b39a]">{lang === "zh" ? "深入被遗忘的地库，在余烬与阴影之间书写你的传说。" : "Descend into a forgotten vault. Carve your legend between ember and shadow."}</p>
                   </div>
-                  <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={openBook}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
+                  <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
                   <LangSwitch lang={lang} onPick={pickLang} />
                 </div>
                 <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
@@ -2632,13 +2695,14 @@ export function RogueGame() {
             <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-amber-300/40 bg-[#161322] p-4 shadow-2xl">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福":"Choose a blessing"}</h2>
-                <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={openBook}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
+                <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
                 <button type="button" disabled={game.redrawn} className="rounded border border-amber-300/40 px-2 py-1 text-xs text-amber-100 disabled:opacity-40" onClick={()=>apply(redrawBlessings)}>{game.redrawn?(lang==="zh"?"已替换":"Used"):(lang==="zh"?"换一组 [R]":"Redraw [R]")}</button>
               </div>
               <p className="my-2 text-xs text-[#c2b7cf]">{lang==="zh"?"仅本次远征有效 · 按 1–3 选择 · 可换一组":"This run only · Pick 1–3 · One redraw"}</p>
               {!!game.runes?.length&&<p className="text-xs text-teal-200">{[...new Set(game.runes)].map(n=>blessings[n]![lang==="zh"?0:1]+" ×"+game.runes!.filter(i=>i===n).length).join(" · ")}</p>}
-              {pairs.filter(([a,b])=>game.runes?.includes(a)&&game.runes.includes(b)).map(pair=>
-                <div key={pair[3]} className="mt-1 text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]} · {pair[lang==="zh"?4:5]}</div>)}
+              <button type="button" className="my-1 rounded border border-teal-300/40 px-2 py-1 text-xs text-teal-200" onClick={()=>openBook(7)}>{lang==="zh"?"融合工坊":"Fusion workshop"}</button>
+              {pairs.map((pair,i)=>game.fused?.[i]?
+                <div key={pair[3]} className="mt-1 text-xs text-teal-200">✦ {pair[lang==="zh"?2:3]} · {game.fused[i]===2?greater[i]![lang==="zh"?0:1]:pair[lang==="zh"?4:5]}</div>:null)}
               {game.draft.map((id,index)=>{
                 const boon=blessings[id]!;
                 const school=id<6?null:schools[id%6];
@@ -2647,15 +2711,16 @@ export function RogueGame() {
                 const zh=lang==="zh";
                 const level=(game.runes??[]).filter(i=>i===id).length+1;
                 return <button type="button" key={id} style={{borderLeft:"3px solid "+(school?.[2]??"#c0b493")}} className="mt-2 block w-full rounded-lg border border-white/15 bg-white/5 p-3 text-left hover:border-amber-300 focus-visible:outline-amber-200" onClick={()=>apply(g=>chooseBlessing(g,id))}>
+                  <span className="float-left mr-3"><Orb id={id} zh={zh} size={48}/></span>
                   <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span style={{color:tierColor(id)}}>{school?school[zh?0:1]+" · "+tag:tag+" Lv. "+level}</span></span>
                   <span className="block text-sm text-white">{boon[lang==="zh"?2:3]}</span>
                   {combos.map(pair=>{
                     const mate=pair[0]===id?pair[1]:pair[0];
-                    const ready=game.runes?.includes(mate);
-                    const active=ready&&game.runes?.includes(id);
+                    const ready=freeStacks(game,mate)>0;
+                    const active=game.fused?.[pairs.indexOf(pair)];
                     return <span key={pair[3]} className={ready?"block text-xs text-teal-200":"block text-xs text-[#bcafce]"}>
-                      {active?(zh?"已激活 ":"Active "):ready?(zh?"✦ 选择后激活 ":"✦ Unlock "):"+ "+blessings[mate]![zh?0:1]+" → "}
-                      {pair[zh?2:3]} · {pair[zh?4:5]}
+                      {active?(zh?"已激活 ":"Active "):ready?(zh?"✦ 选后可融合 ":"✦ Can fuse "):"+ "+blessings[mate]![zh?0:1]+" → "}
+                      {pair[zh?2:3]} · {active===2?greater[pairs.indexOf(pair)]![zh?0:1]:pair[zh?4:5]}
                     </span>;
                   })}
                 </button>;
@@ -3157,7 +3222,7 @@ export function RogueGame() {
         <button type="button" className="btn-ember hidden h-12 rounded-card bg-ember font-medium text-bg lg:block" onClick={() => (stickRef.current.dodge = true)}>
           {lang === "zh" ? "闪避（空格）" : "Dodge (Space)"}
         </button>
-        <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={openBook}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
+        <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
         <div className="flex gap-2 text-xs">
           {(["sound","shake"] as const).map(key => (
             <button type="button" key={key} aria-pressed={settings[key]} onClick={()=>toggleFeedback(key)}

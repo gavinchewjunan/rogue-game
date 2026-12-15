@@ -228,6 +228,7 @@ export type Game = {
   castFx?:{time:number;x:number;y:number;heal:boolean};
   arcs?: {x:number;y:number;tx:number;ty:number;until:number;fire:boolean}[];
   wardUsed?:boolean; assuredUntil?:number; rain?:number;
+  charge?:number; awake?:number; element?:number; evolution?:"power"|"flow";
   fused?:Record<number,number>;
   fusionFx?:{x:number;y:number;until:number;pair:number}[];
   boltCount?:number; shadowUntil?:number;
@@ -1008,6 +1009,7 @@ function fusion(g:Game,at:Actor,pair:number){
 function perfectDodge(g:Game, hero:Actor) {
   if (g.iframe <= 0 || (g.perfectLeft ?? 0) <= 0) return false;
   g.perfectLeft = 0;
+  gain(g,hero.classId==="assassin"?40:20);
   if(g.runes?.includes(47))hero.hp=Math.min(hero.maxHp,hero.hp+2);
   if(g.runes?.includes(52))g.assuredUntil=g.clock+1;
   if(g.runes?.includes(58))g.dodgeCd*=.5;
@@ -1526,6 +1528,7 @@ export function dodgeCost(g:Game){
 }
 function incoming(g:Game, amount:number){
   const has=(id:number)=>g.runes?.includes(id);
+  if(g.awake&&player(g).classId==="knight")amount-=4;
   if(has(53)&&!g.wardUsed){amount-=8;g.wardUsed=true;}
   if(has(45)&&player(g).hp<player(g).maxHp*.3)amount-=3;
   return Math.max(1, amount-2*stacks(g,5)+(has(18)?3:0)-(has(19)?4:0)+(has(23)?2:0));
@@ -1539,6 +1542,54 @@ function pulse(g:Game, foe:Actor, amount:number){
   g.impacts=[...(g.impacts??[]).slice(-17),{x:foe.x,y:foe.y,value:amount,until:g.clock+.52,style:"hit"}];
   if(!foe.hp){foe.alive=false;killReward(g,foe);}
 }
+export const awakenings:Record<ClassId,readonly [string,string,string,string,string]> = {
+  knight:["斗志","Valor","重击加速蓄能。觉醒减伤 4，普攻破甲。","Finishers charge faster. Take 4 less damage and expose foes.","#ffd488"],
+  archer:["专注","Focus","远距离蓄能更快。觉醒箭矢弹射至两名敌人。","Charge faster at range. Arrows ricochet to two foes.","#83edab"],
+  wizard:["奥能","Arcana","施法加速蓄能。觉醒回满法力，普攻轮换灼烧、冰缓与雷击。","Casting charges faster. Refill mana and cycle fire, frost and shock.","#be9bff"],
+  assassin:["暗影","Shadow","完美闪避加速蓄能。觉醒闪避冷却减半，闪避后普攻必暴。","Perfect dodges charge faster. Half dodge cooldown and guaranteed post-dodge crits.","#e8a2ff"],
+  cleric:["圣辉","Grace","施法加速蓄能。觉醒回复 8 生命，普攻吸取 1 生命。","Casting charges faster. Heal 8 HP and drain 1 HP per hit.","#fff3ac"],
+  berserker:["怒气","Fury","低血量蓄能更快。觉醒普攻间隔缩短 35%，半血以下伤害 +25%。","Charge faster at low HP. Attack interval −35%, +25% damage below half HP.","#ff815c"],
+  fatfish:["锅气","Basin heat","接盆加速蓄能。暴走时近战震荡，飞盆扩大溅射，攻速加快。","Catch basins to charge faster. Frenzy speeds attacks, adds melee shockwaves and widens splash.","#77ecff"]
+};
+export function evolve(g:Game,path:"power"|"flow"):Game{
+  if(!g.rest||g.zone!=="dungeon"||g.wave<5||g.evolution)return g;
+  return {...g,evolution:path};
+}
+function gain(g:Game,n:number){
+  if(g.zone==="dungeon"&&!g.rest&&!g.awake)g.charge=Math.min(100,(g.charge??0)+n);
+}
+function awakenedHit(g:Game,p:Actor,t:Actor,heavy:boolean){
+  const d=Math.hypot(p.x-t.x,p.y-t.y);
+  if(!g.awake){
+    const accelerated=(p.classId==="archer"&&d>=2.5)||(p.classId==="berserker"&&p.hp<p.maxHp*.5);
+    gain(g,7+(heavy?(p.classId==="knight"?16:7):0)+(accelerated?5:0));
+    return;
+  }
+  switch(p.classId){
+    case "knight": applyStatus(t,"exposed",2);break;
+    case "cleric": p.hp=Math.min(p.maxHp,p.hp+1);break;
+    case "wizard":{
+      const stage=g.element??0;
+      if(stage===0){t.burnAt=g.clock+1;t.burnTicks=2;}
+      if(stage===1)applyStatus(t,"slow",1.6);
+      if(stage===2)applyStatus(t,"shock",2);
+      g.element=(stage+1)%3;
+      break;
+    }
+    case "archer":
+    case "fatfish":{
+      const bow=p.classId==="archer";
+      if(!bow&&g.fatfishMode==="ranged")break;
+      const near=foes(g).filter(a=>a!==t&&Math.hypot(t.x-a.x,t.y-a.y)<(bow?4:2)).slice(0,bow?2:4);
+      for(const a of near){
+        g.arcs=[...(g.arcs??[]).slice(-4),{x:t.x,y:t.y,tx:a.x,ty:a.y,until:g.clock+.16,fire:false}];
+        pulse(g,a,bow?5:7);
+      }
+      break;
+    }
+  }
+}
+
 function onBasic(g:Game,p:Actor,t:Actor,heavy:boolean){
   const has=(id:number)=>g.runes?.includes(id);
   let extra=0;
@@ -1612,6 +1663,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   if(g.zone==="dungeon" && attacker.kind==="player"){
     dmg+=2*stacks(g,0);
+    if(g.awake&&attacker.classId==="berserker"&&attacker.hp<attacker.maxHp*.5)dmg=Math.ceil(dmg*1.25);
     if(g.fused?.[7]&&hasStatus(target,"slow")){dmg+=g.fused[7]===2?10:4;fusion(g,target,7);}
     if(g.runes?.includes(27)&&target.hp<target.maxHp*.3)dmg=Math.ceil(dmg*1.18);
     if(g.runes?.includes(9)&&attacker.hp<attacker.maxHp/2)dmg=Math.ceil(dmg*1.35);
@@ -1628,6 +1680,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     const count = g.combo && g.combo.until > g.clock && g.combo.count < limit ? g.combo.count + 1 : 1;
     g.combo = {count, limit, until:g.clock + (g.runes?.includes(46) ? .6:0) + (id === "fatfish" ? 1.55 : 1.05)};
     heavy = count === limit;
+    awakenedHit(g,attacker,target,heavy);
     dmg+=onBasic(g,attacker,target,heavy);
     dmg = Math.round(dmg * (heavy ? (id === "knight" ? 1.9 : 1.45) : 1 + .1 * (count - 1)));
     if (heavy) {
@@ -2460,7 +2513,7 @@ export function buy(g: Game, offerId: string): Game {
   return next;
 }
 
-export type Stick = { x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
+export type Stick = { awaken?:boolean; x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
 
 export function attackRange(classId: ClassId) {
   if (classId === "fatfish") return 1.25;
@@ -2531,9 +2584,9 @@ function castNow(g: Game, skill: SkillId) {
   if (!p.alive || !p.skills.includes(skill) || !spendPool(g, skill)) return;
   if (skill === "mend") {
     g.castFx={time:g.clock,x:p.x,y:p.y,heal:true};
-    p.hp = Math.min(p.maxHp, p.hp + 10);
+    p.hp = Math.min(p.maxHp, p.hp + (g.evolution==="power"?16:10));
     applyStatus(p, "ward", 4);
-    L(g, "Mend restores 10 and raises a ward.", "治愈回复 10 点生命，并升起守护。");
+    L(g, "Mend restores health and raises a ward.", "治愈回复生命，并升起守护。");
     return;
   }
   if (p.classId === "fatfish" && skill === "rage" && g.fatfishMode === "ranged") {
@@ -2541,7 +2594,7 @@ function castNow(g: Game, skill: SkillId) {
       .filter((o) => o.d <= 6.2).sort((a,b) => a.d-b.d)[0]?.e;
     if (!target) { L(g, "No target for the Basin Toss.", "铁盆投掷范围内没有目标。"); return; }
     g.castFx={time:g.clock,x:target.x,y:target.y,heal:false};
-    strike(g,p,target,3,0);
+    strike(g,p,target,g.evolution==="power"?9:3,0);
     if (target.alive) { applyStatus(target,"slow",1); applyStatus(target,"stun",0.45); }
     L(g, "Basin Toss! The iron basin crashes down from afar.", "铁盆飞掷！大铁盆从远处轰然砸落。");
     g.shake = Math.max(g.shake,0.75);
@@ -2568,7 +2621,7 @@ function castNow(g: Game, skill: SkillId) {
       }
     }
     const bonus = skill === "rage" || skill === "shadowstep" ? 4 : skill === "bolt" ? 3 : 2;
-    strike(g, p, e, bonus, skill === "bolt" ? 2 : 0);
+    strike(g, p, e, bonus+(g.evolution==="power"?6:0), skill === "bolt" ? 2 : 0);
     if (e.alive) inflict(e, skill);
     if (skill === "smite" && p.alive) p.hp = Math.min(p.maxHp, p.hp + 3);
   }
@@ -2735,7 +2788,17 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
     L(next, next.fatfishMode === "ranged" ? "Big Fat Fish switches to Basin Toss!" : "Big Fat Fish returns to Basin Brawl!", next.fatfishMode === "ranged" ? "大肥鱼切换为铁盆投掷形态！" : "大肥鱼切换回铁盆近战形态！");
   }
-  next.clock += stepDt; 
+  next.clock += stepDt;
+  if(next.zone==="dungeon"&&!next.rest&&p.alive){
+    next.awake=Math.max(0,(next.awake??0)-stepDt);
+    if(stick.awaken&&!next.awake&&(next.charge??0)>=100){
+      next.charge=0;next.awake=6;next.element=0;
+      next.shake=Math.max(next.shake,.55);
+      if(p.classId==="wizard")p.mana=p.maxMana;
+      if(p.classId==="cleric")p.hp=Math.min(p.maxHp,p.hp+8);
+      L(next,awakenings[p.classId][1]+" awakened!",awakenings[p.classId][0]+"觉醒！");
+    }
+  }
   if(next.zone==="town"&&next.talking!=null){
     next.clock=g.clock;
     if(stick.interact)next.talking=undefined;
@@ -2799,6 +2862,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     if(next.fused?.[8])fusion(next,p,8);
     if(next.runes?.includes(28))next.dodgeCd*=.88;
     if(next.runes?.includes(19))next.dodgeCd*=1.45;
+    if(next.awake&&p.classId==="assassin"){
+      next.dodgeCd*=.5;
+      next.assuredUntil=next.clock+1;
+    }
     const mag=Math.hypot(next.aimX,next.aimY);
     next.dashX=mag?next.aimX/mag:1;
     next.dashY=mag?next.aimY/mag:0;
@@ -3002,13 +3069,15 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       next.attackCd*=Math.max(.44,.88**stacks(next,1)*(p.weapon.rune===3?.92:1)*(originOf(p.weapon)===6?.85:1));
       if(next.runes?.includes(44))next.attackCd*=.92;
       if(next.runes?.includes(20))next.attackCd*=.7;
+      if(next.awake&&p.classId==="berserker")next.attackCd*=.65;
+      if(next.awake&&p.classId==="fatfish")next.attackCd*=.7;
       next.swing={time:next.clock,duration:next.attackCd,dx:best.x-p.x,dy:best.y-p.y,throwing:p.classId==="fatfish"&&next.fatfishMode==="ranged"};
       next.aimX = best.x - p.x;
       next.aimY = best.y - p.y;
       if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
         const angle = Math.atan2(best.y - p.y, best.x - p.x);
         next.basinShots ??= [];
-        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", basic:true, bonus: 0, splash: 0.28, stun: 0 });
+        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", basic:true, bonus: next.awake?3:0, splash: next.awake?1.55:0.28, stun: 0 });
         L(next, "Iron basin launched!", "大铁盆飞出去了！");
       } else {
         strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0, true);
@@ -3168,7 +3237,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         const speed = 11.5;
         shot.vx = (dx / dist) * speed; shot.vy = (dy / dist) * speed;
         shot.x += shot.vx * stepDt; shot.y += shot.vy * stepDt;
-        if (dist < 0.42 || shot.age > 3.2) continue;
+        if(dist<.42){gain(next,10);continue;}
+        if(shot.age>3.2)continue;
       }
       basinKept.push(shot);
     }
@@ -3209,7 +3279,18 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.hazards = still;
   }
 
-  if (stick.skill && p.alive && !next.over) castNow(next, stick.skill);
+  if (stick.skill && p.alive && !next.over) {
+    const prior=next.castFx;
+    castNow(next,stick.skill);
+    if(next.castFx!==prior){
+      gain(next,p.classId==="wizard"||p.classId==="cleric"?25:10);
+      if(next.evolution==="flow"){
+        const info=SKILL_INFO[stick.skill];
+        if(info.pool==="mana")p.mana=Math.min(p.maxMana,p.mana+info.cost*.5);
+        else p.stamina=Math.min(p.maxStamina,p.stamina+info.cost*.5);
+      }
+    }
+  }
 
   const due = Math.floor(next.clock / 12);
   if (due > next.lootAt && p.alive && !next.over) {

@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
+  awakenings, evolve, nextWave, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -1817,13 +1817,28 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
       (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
     const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
+    if(a.kind==="player" && g.awake){
+      ctx.save();
+      ctx.translate(actorX,actorY);
+      ctx.rotate(g.clock*2.4);
+      ctx.strokeStyle=awakenings[a.classId][4];
+      ctx.fillStyle=ctx.strokeStyle;
+      ctx.globalAlpha=.8;
+      ctx.lineWidth=2;
+      for(let k=0;k<5;k++){
+        ctx.rotate(Math.PI*.4);
+        ctx.beginPath();ctx.arc(0,0,tile*.69,0,.82);ctx.stroke();
+        ctx.fillRect(tile*.69-2,-2,4,4);
+      }
+      ctx.restore();
+    }
     let drawn=false;
     if(a.kind==="player"&&a.classId==="fatfish"){
       const toss=g.swing?.throwing??false;
       const empty=!!g.basinShots?.length;
       const casting=g.castFx&&!g.castFx.heal?(g.clock-g.castFx.time)/.42:2;
       ctx.save();ctx.translate(actorX,actorY);
-      drawn=maidFrame(ctx,tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
+      drawn=maidFrame(ctx,g.awake?tile*1.23:tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
       ctx.restore();
     }
     const flash = a.kind!=="player" && (a.flashUntil ?? 0)>g.clock;
@@ -2382,7 +2397,7 @@ export function RogueGame() {
   const openBook=(tab=-1)=>{
     setBookTab(tab);
     keysRef.current.clear();
-    stickRef.current={x:0,y:0,dodge:false,skill:null,interact:false,toggleMode:false,pointer:false};
+    stickRef.current={awaken:false,x:0,y:0,dodge:false,skill:null,interact:false,toggleMode:false,pointer:false};
     book.current?.showModal();
     setReading(true);
   };
@@ -2417,7 +2432,7 @@ export function RogueGame() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<Game | null>(null);
   const keysRef = useRef(new Set<string>());
-  const stickRef = useRef({ x: 0, y: 0, dodge: false, skill: null as SkillId | null, interact: false, toggleMode: false, pointer: false });
+  const stickRef = useRef({ awaken:false, x: 0, y: 0, dodge: false, skill: null as SkillId | null, interact: false, toggleMode: false, pointer: false });
 
   useEffect(()=>{
     const d=dealDialog.current;
@@ -2534,6 +2549,7 @@ export function RogueGame() {
       down.add(key);
       if (!e.repeat && (key === " " || key === "shift")) stickRef.current.dodge = true;
       if (key === "e" && !e.repeat) stickRef.current.interact = true;
+      if(key==="f"&&!e.repeat&&!e.ctrlKey&&!e.metaKey)stickRef.current.awaken=true;
       if (key === "v") stickRef.current.toggleMode = true;
       const g = gameRef.current;
       if ((key === "q" || key === "r") && g) {
@@ -2557,7 +2573,7 @@ export function RogueGame() {
     let acc = 0;
     const release = () => {
       down.clear();
-      stickRef.current = { x:0, y:0, pointer:false, skill:null, dodge:false, interact:false, toggleMode:false };
+      stickRef.current = { awaken:false, x:0, y:0, pointer:false, skill:null, dodge:false, interact:false, toggleMode:false };
       last = performance.now();
     };
     window.addEventListener("blur", release);
@@ -2581,6 +2597,7 @@ export function RogueGame() {
         stickRef.current.dodge = false;
         stickRef.current.skill = null;
         stickRef.current.interact = false;
+        stickRef.current.awaken=false;
         stickRef.current.toggleMode = false;
         const next = liveTick(g, stick, dt);
         if(next.draft){down.clear();setGearOpen(false);}
@@ -2851,13 +2868,29 @@ export function RogueGame() {
             </div>
           </div>
         )}
+        {game?.zone==="dungeon"&&p&&!game.rest&&!game.over&&(
+          <button type="button" onClick={()=>{stickRef.current.awaken=true;}} disabled={(game.charge??0)<100}
+            title={awakenings[p.classId][lang==="zh"?2:3]}
+            className="absolute left-3 bottom-3 rounded-lg border bg-black/80 px-3 py-2 text-xs font-bold enabled:animate-pulse"
+            style={{color:awakenings[p.classId][4],borderColor:awakenings[p.classId][4]}}>
+            {awakenings[p.classId][lang==="zh"?0:1]} · {game.awake?game.awake.toFixed(1)+"s":(game.charge??0)>=100?(lang==="zh"?"觉醒 [F]":"Awaken [F]"):(game.charge??0)+"/100"}
+            <span className="mt-1 block h-1 w-28 rounded bg-white/20"><span className="block h-full rounded bg-current" style={{width:(game.awake?game.awake/6*100:game.charge??0)+"%"}}/></span>
+          </button>
+        )}
         {game?.rest && game.zone === "dungeon" && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-            <div className="panel pointer-events-auto w-full max-w-md rounded-card border border-line bg-surface p-5">
+            <div className="panel pointer-events-auto max-h-[70dvh] w-full max-w-md overflow-y-auto rounded-card border border-line bg-surface p-5">
               <p className="font-display text-2xl leading-none">{lang === "zh" ? `第 ${game.wave} 波结束` : `Wave ${game.wave} clear`}</p>
               <p className="mt-2 text-sm text-muted">
                 {lang === "zh" ? "宝箱先收着，回家在炉火边再开。可以继续，也可以带着整备离开。" : "Chests stay sealed until the hearth. Continue, or leave with your gear."}
               </p>
+              {!game.evolution && game.wave>=5&&<div className="my-3 rounded-lg border border-amber-300/40 p-2 text-sm">
+                <p className="text-amber-200">{lang==="zh"?"技能进化 · 本次远征只能选择一次":"Skill evolution · One choice per expedition"}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" className="rounded border border-orange-400/40 p-2" onClick={()=>apply(g=>evolve(g,"power"))}>{lang==="zh"?"强袭 · 技能每个目标伤害 +6，治愈回复量 +6":"Power · +6 skill damage per target or +6 Mend healing"}</button>
+                  <button type="button" className="rounded border border-cyan-300/40 p-2" onClick={()=>apply(g=>evolve(g,"flow"))}>{lang==="zh"?"回流 · 成功施法返还 50% 消耗":"Flow · Refund 50% of successful casts"}</button>
+                </div>
+              </div>}
               {waiting>0&&<div className="mt-2 text-sm text-amber-200">
                 {game.pocket.filter(i=>!i).length>=waiting?(lang==="zh"?"离开时自动收取首领秘匣":"Boss caches will be collected on departure"):(lang==="zh"?"空间不足，回城会留下未收取的秘匣":"Free space before leaving or uncollected caches stay behind.")}
                 {!game.pocket.includes(null)&&game.pocket.some(i=>i?.kind==="sealed"&&!i.relic)&&<button type="button" className="mt-1 w-full rounded border border-amber-400/50 p-2" onClick={()=>apply(exchangeCache)}>{lang==="zh"?"取秘匣 · 将首个普通宝箱放回地面":"Swap first regular chest for cache"}</button>}
@@ -3355,6 +3388,11 @@ export function RogueGame() {
             </button>
           ))}
         </div>
+        {game?.zone==="dungeon"&&p&&<p className="text-xs" style={{color:awakenings[p.classId][4]}}>
+          {lang==="zh"?"普攻、施法、完美闪避蓄能。满 100 按 F 或点击能量条，觉醒 6 秒。":"Charge with basic hits, casts and perfect dodges. At 100, press F or tap the gauge for 6s. "}
+          {awakenings[p.classId][lang==="zh"?2:3]}
+          {game.evolution==="power"?(lang==="zh"?" · 强袭":" · Power"):game.evolution==="flow"?(lang==="zh"?" · 回流":" · Flow"):""}
+        </p>}
         {game?.zone==="dungeon" && <p className="text-xs text-muted">
           {lang==="zh"?"连续普攻命中填满角色下方的连击条，触发重击。受击会中断连招。闪避起步时避开攻击可触发慢动作。":"Land consecutive basic hits to fill the finisher bar. Taking a hit breaks the chain. Dodge just before impact for slow motion."}
         </p>}

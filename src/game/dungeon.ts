@@ -228,6 +228,8 @@ export type Game = {
   castFx?:{time:number;x:number;y:number;heal:boolean};
   arcs?: {x:number;y:number;tx:number;ty:number;until:number;fire:boolean}[];
   wardUsed?:boolean; assuredUntil?:number; rain?:number;
+  mastery?:"burst"|"tempo"; spent?:boolean;
+  ultFx?:{id:ClassId;toss:boolean;x:number;y:number;start:number;range:number;points:{x:number;y:number}[]};
   charge?:number; awake?:number; element?:number; evolution?:"power"|"flow";
   fused?:Record<number,number>;
   fusionFx?:{x:number;y:number;until:number;pair:number}[];
@@ -1009,6 +1011,7 @@ function fusion(g:Game,at:Actor,pair:number){
 function perfectDodge(g:Game, hero:Actor) {
   if (g.iframe <= 0 || (g.perfectLeft ?? 0) <= 0) return false;
   g.perfectLeft = 0;
+  if(g.evolution==="flow"&&hero.classId==="assassin")g.dodgeCd=0;
   gain(g,hero.classId==="assassin"?40:20);
   if(g.runes?.includes(47))hero.hp=Math.min(hero.maxHp,hero.hp+2);
   if(g.runes?.includes(52))g.assuredUntil=g.clock+1;
@@ -1466,6 +1469,7 @@ function killReward(g: Game, target: Actor) {
   g.chainUntil=g.clock+3;
   const coins = (goldFor(target.rank, g.floor)+Math.min(8,g.chain-1))*(g.runes?.includes(23)?2:1);
   const hero=player(g);
+  if(g.evolution==="flow"&&hero.classId==="berserker")hero.stamina=Math.min(hero.maxStamina,hero.stamina+3);
   if(g.runes?.includes(32))hero.stamina=Math.min(hero.maxStamina,hero.stamina+2);
   if(g.runes?.includes(39))hero.mana=Math.min(hero.maxMana,hero.mana+3);
   if(hero.alive)hero.hp=Math.min(hero.maxHp,hero.hp+(g.runes?.includes(21)?5:0)+2*stacks(g,2)+(originOf(hero.weapon)===0?2:0));
@@ -1528,7 +1532,7 @@ export function dodgeCost(g:Game){
 }
 function incoming(g:Game, amount:number){
   const has=(id:number)=>g.runes?.includes(id);
-  if(g.awake&&player(g).classId==="knight")amount-=4;
+  if(g.awake&&player(g).classId==="knight")amount-=g.evolution==="flow"?7:4;
   if(has(53)&&!g.wardUsed){amount-=8;g.wardUsed=true;}
   if(has(45)&&player(g).hp<player(g).maxHp*.3)amount-=3;
   return Math.max(1, amount-2*stacks(g,5)+(has(18)?3:0)-(has(19)?4:0)+(has(23)?2:0));
@@ -1551,6 +1555,54 @@ export const awakenings:Record<ClassId,readonly [string,string,string,string,str
   berserker:["怒气","Fury","低血量蓄能更快。觉醒普攻间隔缩短 35%，半血以下伤害 +25%。","Charge faster at low HP. Attack interval −35%, +25% damage below half HP.","#ff815c"],
   fatfish:["锅气","Basin heat","接盆加速蓄能。暴走时近战震荡，飞盆扩大溅射，攻速加快。","Catch basins to charge faster. Frenzy speeds attacks, adds melee shockwaves and widens splash.","#77ecff"]
 };
+export const ultimates={
+  knight:["王庭裁决","Crown Verdict","近身震击破甲","Close armor break","重击震晕小怪","Finishers stun lesser foes","觉醒时格挡减伤再加 3","Awakened guard absorbs 3 more"],
+  archer:["星落箭雨","Starfall","箭雨标记至多 6 个目标","Mark up to six foes","远距普攻 +5","Distant hits +5","远距命中额外蓄能 5","Distant hits charge +5"],
+  wizard:["三相风暴","Triad Storm","范围灼烧、减速及感电","Burn, slow and shock","感电目标额外受伤 5","Shocked targets take +5","重击回复 5 法力","Finishers recover 5 mana"],
+  assassin:["夜幕处决","Nightfall","斩击生命比例最低的敌人","Execute lowest HP fraction","半血以下目标受伤 +8","Targets below half HP take +8","完美闪避刷新闪避冷却","Perfect dodges reset dash"],
+  cleric:["群星圣域","Sanctum","回血并冲击周围敌人","Heal and blast nearby foes","满血攻击 +6","Full-health hits +6","重击回复 2 生命","Finishers heal 2 HP"],
+  berserker:["赤焰旋风","Red Cyclone","环斩附加流血","Whirl and inflict bleed","重击 +9","Finishers +9","击杀回复 3 体力","Kills restore 3 stamina"],
+  fatfish:["泰山压顶","Basin Quake","砸盆震晕或飞盆齐射","Stunning slam or basin salvo","重击或飞盆命中 +7","Finishers or basin hits +7","接盆回复 2 生命","Catches heal 2 HP"]
+} as const;
+export function specialize(g:Game,path:"burst"|"tempo"):Game{
+  if(g.zone!=="dungeon"||!g.rest||g.wave<10||!g.evolution||g.mastery)return g;
+  return {...g,mastery:path};
+}
+export function ultimateName(g:Game,hero:Actor){
+  return hero.classId==="fatfish"&&g.fatfishMode==="ranged"?(g.lang==="zh"?"万盆归宗":"Basin Salvo"):ultimates[hero.classId][g.lang==="zh"?0:1];
+}
+function unleash(g:Game,p:Actor){
+  const id=p.classId;
+  const toss=id==="fatfish"&&g.fatfishMode==="ranged";
+  const [range,cap,base]=toss?[7,6,24]:({
+    knight:[3.4,8,32],archer:[7,6,23],wizard:[5,6,22],assassin:[6,1,54],
+    cleric:[4,6,19],berserker:[3,10,34],fatfish:[3.6,8,36]
+  } as const)[id];
+  const distance=(a:Actor)=>Math.hypot(a.x-p.x,a.y-p.y);
+  const targets=foes(g).filter(a=>distance(a)<=range)
+    .sort((a,b)=>id==="assassin"?a.hp/a.maxHp-b.hp/b.maxHp:distance(a)-distance(b)).slice(0,cap);
+  if(!targets.length&&(id!=="cleric"||p.hp>=p.maxHp)){
+    L(g,"Move closer. Ultimate still ready.","靠近敌人再释放，终极技能仍可使用。");
+    return;
+  }
+  g.spent=true;
+  g.ultFx={id,toss,x:p.x,y:p.y,start:g.clock,range,points:targets.map(({x,y})=>({x,y}))};
+  g.shake=Math.max(g.shake,.75);
+  g.stopTime=.055;
+  if(id==="cleric")p.hp=Math.min(p.maxHp,p.hp+12);
+  if(id==="assassin")g.iframe=Math.max(.35,g.iframe);
+  const amount=Math.round((base+power(p)*.7)*(g.mastery==="burst"?1.4:1));
+  for(const a of targets){
+    if(id==="knight")applyStatus(a,"exposed",3);
+    if(id==="archer")applyStatus(a,"marked",3);
+    if(id==="wizard"){a.burnTicks=2;a.burnAt=g.clock+1;applyStatus(a,"slow",2);applyStatus(a,"shock",2);}
+    if(id==="berserker")applyStatus(a,"bleed",3.2);
+    if(id==="fatfish"&&!toss&&!a.rank.includes("boss"))applyStatus(a,"stun",1);
+    pulse(g,a,amount+(id==="assassin"&&a.hp<a.maxHp*.4?25:0));
+  }
+  L(g,ultimateName(g,p)+"!",ultimateName(g,p)+"！");
+}
+
 export function evolve(g:Game,path:"power"|"flow"):Game{
   if(!g.rest||g.zone!=="dungeon"||g.wave<5||g.evolution)return g;
   return {...g,evolution:path};
@@ -1560,6 +1612,11 @@ function gain(g:Game,n:number){
 }
 function awakenedHit(g:Game,p:Actor,t:Actor,heavy:boolean){
   const d=Math.hypot(p.x-t.x,p.y-t.y);
+  if(g.evolution==="flow"){
+    if(p.classId==="archer"&&d>=2.5)gain(g,5);
+    if(heavy&&p.classId==="wizard")p.mana=Math.min(p.maxMana,p.mana+5);
+    if(heavy&&p.classId==="cleric")p.hp=Math.min(p.maxHp,p.hp+2);
+  }
   if(!g.awake){
     const accelerated=(p.classId==="archer"&&d>=2.5)||(p.classId==="berserker"&&p.hp<p.maxHp*.5);
     gain(g,7+(heavy?(p.classId==="knight"?16:7):0)+(accelerated?5:0));
@@ -1680,6 +1737,15 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     const count = g.combo && g.combo.until > g.clock && g.combo.count < limit ? g.combo.count + 1 : 1;
     g.combo = {count, limit, until:g.clock + (g.runes?.includes(46) ? .6:0) + (id === "fatfish" ? 1.55 : 1.05)};
     heavy = count === limit;
+    if(g.evolution==="power"){
+      if(id==="knight"&&heavy&&!target.rank.includes("boss"))applyStatus(target,"stun",.45);
+      if(id==="archer"&&Math.hypot(attacker.x-target.x,attacker.y-target.y)>=2.5)dmg+=5;
+      if(id==="wizard"&&hasStatus(target,"shock"))dmg+=5;
+      if(id==="assassin"&&target.hp<target.maxHp*.5)dmg+=8;
+      if(id==="cleric"&&attacker.hp>=attacker.maxHp)dmg+=6;
+      if(id==="berserker"&&heavy)dmg+=9;
+      if(id==="fatfish"&&(heavy||g.fatfishMode==="ranged"))dmg+=7;
+    }
     awakenedHit(g,attacker,target,heavy);
     dmg+=onBasic(g,attacker,target,heavy);
     dmg = Math.round(dmg * (heavy ? (id === "knight" ? 1.9 : 1.45) : 1 + .1 * (count - 1)));
@@ -2790,9 +2856,12 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   }
   next.clock += stepDt;
   if(next.zone==="dungeon"&&!next.rest&&p.alive){
+    if(next.ultFx&&next.clock-next.ultFx.start>.72)next.ultFx=undefined;
     next.awake=Math.max(0,(next.awake??0)-stepDt);
+    if(g.awake&&!next.awake&&next.spent&&next.mastery==="tempo")gain(next,35);
+    if(stick.awaken&&next.awake&&!next.spent)unleash(next,p);
     if(stick.awaken&&!next.awake&&(next.charge??0)>=100){
-      next.charge=0;next.awake=6;next.element=0;
+      next.charge=0;next.spent=false;next.awake=6;next.element=0;
       next.shake=Math.max(next.shake,.55);
       if(p.classId==="wizard")p.mana=p.maxMana;
       if(p.classId==="cleric")p.hp=Math.min(p.maxHp,p.hp+8);
@@ -3237,7 +3306,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         const speed = 11.5;
         shot.vx = (dx / dist) * speed; shot.vy = (dy / dist) * speed;
         shot.x += shot.vx * stepDt; shot.y += shot.vy * stepDt;
-        if(dist<.42){gain(next,10);continue;}
+        if(dist<.42){
+          gain(next,10);
+          if(next.evolution==="flow")p.hp=Math.min(p.maxHp,p.hp+2);
+          continue;
+        }
         if(shot.age>3.2)continue;
       }
       basinKept.push(shot);

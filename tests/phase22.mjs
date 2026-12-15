@@ -66,3 +66,36 @@ const cast=path=>tick({...h,evolution:path},{skill});
 const normal=cast(undefined),flow=cast("flow"),power=cast("power");
 assert.ok(flow.actors[0].stamina>normal.actors[0].stamina||flow.actors[0].mana>normal.actors[0].mana);
 assert.ok(power.actors[1].hp<normal.actors[1].hp);
+const {specialize,ultimateName}=await import("../src/game/dungeon.ts");
+for(const id of [...Object.keys(awakenings),"salvo"]){
+  const ranged=id==="salvo";
+  const g=arena(ranged?"fatfish":id);
+  g.charge=100;g.attackCd=20;
+  const active=tick(g,{awaken:true});
+  assert.ok(!active.spent);
+  const cast=tick(active,{awaken:true,toggleMode:ranged});
+  assert.ok(cast.spent);
+  assert.equal(cast.ultFx.toss,ranged);
+  assert.ok(cast.actors[1].hp<5000);
+  const again=tick(cast,{awaken:true});
+  assert.equal(again.actors[1].hp,cast.actors[1].hp);
+  assert.equal(again.ultFx.start,cast.ultFx.start);
+  const noTarget=structuredClone(active);
+  noTarget.actors[1].x+=12;
+  assert.ok(!tick(noTarget,{awaken:true}).spent);
+  const camp={...g,rest:true,wave:10};
+  for(const path of ["power","flow"]){
+    const branch=evolve(camp,path);
+    assert.equal(specialize({...branch,wave:5},"burst").mastery,undefined);
+    const burst=specialize(branch,"burst");
+    assert.equal(specialize(burst,"tempo").mastery,"burst");
+    const boosted=tick({...active,mastery:burst.mastery},{awaken:true,toggleMode:ranged});
+    assert.ok(boosted.actors[1].hp<cast.actors[1].hp);
+    const tempo=specialize(branch,"tempo");
+    assert.equal(tick({...cast,awake:.0001,mastery:tempo.mastery}).charge,35);
+    assert.equal(extract(tempo).mastery,undefined);
+  }
+  console.log(id,ultimateName(cast,cast.actors[0]),"single cast, no target, mastery OK");
+}
+const rest={...arena(),wave:5,rest:true,charge:72};
+assert.equal(nextWave(rest).charge,72);

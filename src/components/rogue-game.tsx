@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  awakenings, evolve, nextWave, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
+  awakenings, ultimates, ultimateName, specialize, evolve, nextWave, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -1351,6 +1351,116 @@ function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile
   ctx.restore();
 }
 
+// Work in tile units. All effect positions are frozen at cast time.
+function paintAwakening(c:CanvasRenderingContext2D,g:Game,a:Game["actors"][number],x:number,y:number,tile:number){
+  const id=a.classId,t=6-(g.awake??0),birth=Math.min(1,t/.48);
+  const tint=awakenings[id][4];
+  c.save();c.translate(x,y);c.scale(tile,tile);
+  c.globalAlpha=Math.min(1,(g.awake??0)*4);
+  c.strokeStyle=tint;c.fillStyle=tint;c.lineWidth=.04;c.lineCap="round";
+  const circle=(x:number,y:number,r:number)=>{c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();};
+  if(birth<1){
+    c.save();c.globalAlpha=1-birth;c.lineWidth=.09;circle(0,0,birth*1.5);
+    for(let n=0;n<12;n++){c.rotate(Math.PI/6);c.fillRect(.65+birth*.9,0,.24,.04);}
+    c.restore();
+  }
+  c.scale(.6+.4*birth,.6+.4*birth);
+  if(id==="fatfish"){
+    const ranged=g.fatfishMode==="ranged";
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);c.translate(.39,-.05);
+      c.rotate(Math.sin(t*11)*.2);
+      for(let n=0;n<4;n++){
+        c.rotate(.26);c.fillStyle=n%2?"#147fb8":"#42cbd8";
+        c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(.25,-.68,ranged ? .66 : .48,-.54);
+        c.lineTo(.27,-.12);c.closePath();c.fill();c.stroke();
+      }
+      c.restore();
+    }
+    c.save();c.translate(0,-1.14+.045*Math.sin(t*8));c.fillStyle=ranged?"#99faff":"#ffd063";
+    c.beginPath();c.moveTo(-.22,.08);c.lineTo(-.31,-.15);c.lineTo(-.1,-.04);
+    c.lineTo(0,-.26);c.lineTo(.1,-.04);c.lineTo(.31,-.15);c.lineTo(.22,.08);c.fill();
+    c.fillStyle="#fe586f";c.fillRect(-.04,-.035,.08,.08);c.restore();
+  }
+  if(id==="wizard"||id==="fatfish"&&g.fatfishMode==="ranged"){
+    for(let n=0;n<3;n++){
+      const angle=t*4+n*2*Math.PI/3;
+      c.save();c.translate(Math.cos(angle)*.84,Math.sin(angle)*.54-.16);
+      if(id==="wizard"){
+        c.fillStyle=["#ff874d","#8bddff","#ffe56c"][n]!;
+        c.beginPath();c.arc(0,0,.09,0,Math.PI*2);c.fill();
+      }else{
+        c.rotate(angle);c.fillStyle="#326399";c.fillRect(-.13,-.04,.26,.13);
+        c.beginPath();c.ellipse(0,-.03,.17,.06,0,0,Math.PI*2);c.stroke();
+      }
+      c.restore();
+    }
+  }else if(id==="cleric"){
+    c.beginPath();c.ellipse(0,-.95+.06*Math.sin(t*5),.39,.095,0,0,Math.PI*2);c.stroke();
+  }else if(id==="assassin"){
+    for(let j=0;j<3;j++){
+      c.save();c.rotate(-.6);c.globalAlpha*=.7;c.fillRect(-.7+j*.16,-.58+.14*Math.sin(t*7+j),.045,.83);c.restore();
+    }
+  }else if(id==="archer"){
+    c.beginPath();c.arc(0,-.1,.81,t*2,t*2+Math.PI);c.stroke();
+    for(let j=0;j<4;j++){c.rotate(Math.PI/2);c.fillRect(.69,0,.21,.035);}
+  }else{
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);c.translate(.47,-.17);
+      c.rotate(.09*Math.sin(t*7));
+      if(id==="knight"){
+        for(let n=0;n<4;n++){c.beginPath();c.moveTo(0,n*.1);c.lineTo(.66-n*.08,-.67+n*.24);c.lineTo(.29,n*.14);c.fill();}
+      }else if(id==="fatfish"){
+        for(let j=0;j<4;j++)circle(.16+j*.08,.55-((t*1.8+j*.31)%1.4),.045+j*.012);
+      }else{
+        for(let j=0;j<5;j++){const h=.55+.25*Math.sin(t*11+j);c.fillRect(j*.06,.52-h,.04,h);}
+      }
+      c.restore();
+    }
+  }
+  c.restore();
+}
+function paintUltimate(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number){
+  const f=g.ultFx;
+  if(!f)return;
+  const u=Math.min(1,Math.max(0,(g.clock-f.start)/.72));
+  if(u>=1)return;
+  c.save();c.translate(ox+(f.x+.5)*tile,oy+(f.y+.5)*tile);c.scale(tile,tile);
+  c.strokeStyle=awakenings[f.id][4];c.lineWidth=.06;c.globalAlpha=1-u*u;
+  if(f.id==="knight"||f.id==="berserker"||f.id==="cleric"||f.id==="fatfish"&&!f.toss){
+    const radius=f.range*(1-(1-u)**3);
+    const count=f.id==="berserker"?5:2;
+    for(let j=0;j<count;j++){
+      const start=j*Math.PI*2/count+u*(count===5?7:2);
+      c.beginPath();c.arc(0,0,radius,start,start+Math.PI*1.8/count);c.stroke();
+    }
+    if(f.id==="cleric"){c.fillStyle="#fff4af";c.fillRect(-.07,-1.7,.14,.72);c.fillRect(-.36,-1.46,.72,.14);}
+    if(f.id==="fatfish"){
+      c.beginPath();c.ellipse(0,.4-2.6*Math.max(0,1-u*6),1.24,.32,0,0,Math.PI*2);c.stroke();
+    }
+  }
+  for(const pt of f.points){
+    const dx=pt.x-f.x,dy=pt.y-f.y;
+    c.save();c.translate(dx,dy);
+    if(f.toss){
+      const k=Math.sin(Math.PI*Math.min(1,u*1.15));
+      c.translate(-dx*(1-k),-dy*(1-k)-Math.sin(k*Math.PI)*.9);c.rotate(14*u);
+      c.fillStyle="#3e699a";c.fillRect(-.27,0,.54,.21);
+      c.beginPath();c.ellipse(0,0,.34,.11,0,0,Math.PI*2);c.stroke();
+    }else if(f.id==="wizard"){
+      for(let j=0;j<3;j++){c.rotate(2*Math.PI/3);c.strokeStyle=["#ff8844","#86cdff","#ffe794"][j]!;c.beginPath();c.arc(0,0,.2+u,.1,1.8);c.stroke();}
+    }else if(f.id==="assassin"){
+      for(const side of [-1,1]){c.beginPath();c.moveTo(-side*u,-u);c.lineTo(side*u,u);c.stroke();}
+    }else if(f.id==="archer"){
+      for(let j=-1;j<=1;j++){const h=Math.max(0,1-u*4+j*.25);c.beginPath();c.moveTo(j*.23+1+h,-2-h*2);c.lineTo(j*.23+h,-h*2);c.stroke();}
+    }else{
+      c.rotate(f.id==="knight"?0:u*4);c.fillStyle=c.strokeStyle;c.fillRect(-.05,-1+u,.1,1.2);
+    }
+    c.restore();
+  }
+  c.restore();
+}
+
 function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:number,oy:number,tile:number){
   c.save();
   const time=g.clock;
@@ -1817,28 +1927,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
       (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
     const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
-    if(a.kind==="player" && g.awake){
-      ctx.save();
-      ctx.translate(actorX,actorY);
-      ctx.rotate(g.clock*2.4);
-      ctx.strokeStyle=awakenings[a.classId][4];
-      ctx.fillStyle=ctx.strokeStyle;
-      ctx.globalAlpha=.8;
-      ctx.lineWidth=2;
-      for(let k=0;k<5;k++){
-        ctx.rotate(Math.PI*.4);
-        ctx.beginPath();ctx.arc(0,0,tile*.69,0,.82);ctx.stroke();
-        ctx.fillRect(tile*.69-2,-2,4,4);
-      }
-      ctx.restore();
-    }
+    if(a.kind==="player" && g.awake)paintAwakening(ctx,g,a,actorX,actorY,tile);
     let drawn=false;
     if(a.kind==="player"&&a.classId==="fatfish"){
       const toss=g.swing?.throwing??false;
       const empty=!!g.basinShots?.length;
       const casting=g.castFx&&!g.castFx.heal?(g.clock-g.castFx.time)/.42:2;
       ctx.save();ctx.translate(actorX,actorY);
-      drawn=maidFrame(ctx,g.awake?tile*1.23:tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
+      drawn=maidFrame(ctx,g.awake?tile*(1.22+.055*Math.sin(g.clock*8)):tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
       ctx.restore();
     }
     const flash = a.kind!=="player" && (a.flashUntil ?? 0)>g.clock;
@@ -2076,6 +2172,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.fillStyle = PARCHMENT;
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
+  if(!town)paintUltimate(ctx,g,ox,oy,tile);
   if(!town) combatOverlay(ctx,g,w,h,ox,oy,tile);
 
   canvas.dataset.tile = String(tile);
@@ -2869,11 +2966,11 @@ export function RogueGame() {
           </div>
         )}
         {game?.zone==="dungeon"&&p&&!game.rest&&!game.over&&(
-          <button type="button" onClick={()=>{stickRef.current.awaken=true;}} disabled={(game.charge??0)<100}
-            title={awakenings[p.classId][lang==="zh"?2:3]}
+          <button type="button" onClick={()=>{stickRef.current.awaken=true;}} disabled={game.awake?!!game.spent:(game.charge??0)<100}
+            title={game.awake?ultimates[p.classId][lang==="zh"?2:3]:awakenings[p.classId][lang==="zh"?2:3]}
             className="absolute left-3 bottom-3 rounded-lg border bg-black/80 px-3 py-2 text-xs font-bold enabled:animate-pulse"
             style={{color:awakenings[p.classId][4],borderColor:awakenings[p.classId][4]}}>
-            {awakenings[p.classId][lang==="zh"?0:1]} · {game.awake?game.awake.toFixed(1)+"s":(game.charge??0)>=100?(lang==="zh"?"觉醒 [F]":"Awaken [F]"):(game.charge??0)+"/100"}
+            {awakenings[p.classId][lang==="zh"?0:1]} · {game.awake?(game.spent?"✓ ":ultimateName(game,p)+" [F] ")+game.awake.toFixed(1)+"s":(game.charge??0)>=100?(lang==="zh"?"觉醒 [F]":"Awaken [F]"):(game.charge??0)+"/100"}
             <span className="mt-1 block h-1 w-28 rounded bg-white/20"><span className="block h-full rounded bg-current" style={{width:(game.awake?game.awake/6*100:game.charge??0)+"%"}}/></span>
           </button>
         )}
@@ -2884,11 +2981,18 @@ export function RogueGame() {
               <p className="mt-2 text-sm text-muted">
                 {lang === "zh" ? "宝箱先收着，回家在炉火边再开。可以继续，也可以带着整备离开。" : "Chests stay sealed until the hearth. Continue, or leave with your gear."}
               </p>
-              {!game.evolution && game.wave>=5&&<div className="my-3 rounded-lg border border-amber-300/40 p-2 text-sm">
-                <p className="text-amber-200">{lang==="zh"?"技能进化 · 本次远征只能选择一次":"Skill evolution · One choice per expedition"}</p>
+              {p && !game.evolution && game.wave>=5&&<div className="my-3 rounded-lg border border-amber-300/40 p-2 text-sm">
+                <p className="text-amber-200">{lang==="zh"?"第一阶 · 选择职业路线":"Tier I · Choose a path"}</p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" className="rounded border border-orange-400/40 p-2" onClick={()=>apply(g=>evolve(g,"power"))}>{lang==="zh"?"强袭 · 技能每个目标伤害 +6，治愈回复量 +6":"Power · +6 skill damage per target or +6 Mend healing"}</button>
-                  <button type="button" className="rounded border border-cyan-300/40 p-2" onClick={()=>apply(g=>evolve(g,"flow"))}>{lang==="zh"?"回流 · 成功施法返还 50% 消耗":"Flow · Refund 50% of successful casts"}</button>
+                  <button type="button" className="rounded border border-orange-400/40 p-2" onClick={()=>apply(g=>evolve(g,"power"))}>{lang==="zh"?"强袭 · 技能每个目标伤害 +6，治愈回复量 +6":"Power · +6 skill damage per target or +6 Mend healing"}<span className="mt-1 block text-amber-100">{ultimates[p.classId][lang==="zh"?4:5]}</span></button>
+                  <button type="button" className="rounded border border-cyan-300/40 p-2" onClick={()=>apply(g=>evolve(g,"flow"))}>{lang==="zh"?"回流 · 成功施法返还 50% 消耗":"Flow · Refund 50% of successful casts"}<span className="mt-1 block text-amber-100">{ultimates[p.classId][lang==="zh"?6:7]}</span></button>
+                </div>
+              </div>}
+              {game.evolution&&!game.mastery&&game.wave>=10&&<div className="my-3 rounded border border-amber-300/40 p-3 text-sm">
+                <p>{lang==="zh"?"第二阶 · 终极技能专精":"Tier II · Ultimate mastery"}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button className="rounded border border-orange-300/50 p-2" type="button" onClick={()=>apply(g=>specialize(g,"burst"))}>{lang==="zh"?"爆发 · 终极基础伤害 +40%":"Burst · +40% base ultimate damage"}</button>
+                  <button className="rounded border border-teal-300/50 p-2" type="button" onClick={()=>apply(g=>specialize(g,"tempo"))}>{lang==="zh"?"循环 · 使用终极技能后，觉醒结束返还 35 能量":"Cycle · Recover 35 charge when awakening ends after an ultimate"}</button>
                 </div>
               </div>}
               {waiting>0&&<div className="mt-2 text-sm text-amber-200">
@@ -3391,6 +3495,9 @@ export function RogueGame() {
         {game?.zone==="dungeon"&&p&&<p className="text-xs" style={{color:awakenings[p.classId][4]}}>
           {lang==="zh"?"普攻、施法、完美闪避蓄能。满 100 按 F 或点击能量条，觉醒 6 秒。":"Charge with basic hits, casts and perfect dodges. At 100, press F or tap the gauge for 6s. "}
           {awakenings[p.classId][lang==="zh"?2:3]}
+          <span className="block">{lang==="zh"?"觉醒期间再按 F 一次 · ":"Press F again while awake · "}{ultimateName(game,p)} · {ultimates[p.classId][lang==="zh"?2:3]}</span>
+          {game.evolution&&<span>{ultimates[p.classId][(game.evolution==="power"?4:6)+(lang==="zh"?0:1)]}</span>}
+          {game.mastery==="burst"?(lang==="zh"?" · 爆发":" · Burst"):game.mastery==="tempo"?(lang==="zh"?" · 循环":" · Cycle"):""}
           {game.evolution==="power"?(lang==="zh"?" · 强袭":" · Power"):game.evolution==="flow"?(lang==="zh"?" · 回流":" · Flow"):""}
         </p>}
         {game?.zone==="dungeon" && <p className="text-xs text-muted">

@@ -1,3 +1,4 @@
+import { safeCell } from "../game/frames";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
@@ -49,7 +50,6 @@ import {
   power,
   guardOf,
   continueGame,
-  clearProgress,
   saveProgress,
   loadProgress,
   unequip,
@@ -91,13 +91,16 @@ function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:
     const row=pose==="attack"?2:pose==="hurt"?3:pose==="run"?1:0;
     const frame=row>=2 ? Math.min(3,Math.max(0,Math.floor(progress*4))) :
       Math.floor(clock*(row===1?10:3.5))%4;
+    const cellIndex = safeCell(sheet, row * 4 + frame);
+    if (cellIndex >= 0) {
     const span=Math.round(size*1.92);
     ctx.save();
     ctx.imageSmoothingEnabled=true;
     ctx.imageSmoothingQuality="high";
-    ctx.drawImage(sheet,frame*128,row*128,128,128,-Math.round(span/2),-Math.round(span*.59),span,span);
+    ctx.drawImage(sheet,(cellIndex%4)*128,Math.floor(cellIndex/4)*128,128,128,-Math.round(span/2),-Math.round(span*.59),span,span);
     ctx.restore();
     return;
+    }
   }
   if(id==="knight"){
     if(!drawFrameAtlas(ctx,KNIGHT_FRAMES,size,clock,pose,progress))
@@ -240,7 +243,10 @@ function HeroPortrait({id}:{id:string}){
     const render=()=>{
       c.clearRect(0,0,200,200);
       c.save();c.translate(100,126);
-      if(id==="fatfish")maidFrame(c,128,performance.now()/1000,"idle",0,false,false);else paintHero(c,id,132,performance.now()/1000,0,"idle");c.restore();
+      const time = performance.now()/1000;
+      if (id !== "fatfish" || !maidFrame(c,128,time,"idle",0,false,false))
+        paintHero(c,id,132,time,0,"idle");
+      c.restore();
     };
     render();
     const timer=window.setInterval(render,125);
@@ -909,6 +915,8 @@ function maidFrame(c:CanvasRenderingContext2D,size:number,t:number,pose:string,u
   if(pose==="hurt")frame=8;
   if(pose==="attack")frame=toss?(u<.09?12:u<.29?13:u<.65?14:15):8+Math.min(3,Math.floor(u*4));
   if(empty&&frame<13)frame=14;
+  frame = safeCell(maidSheet, frame);
+  if (frame < 0) return false;
   const span=size*1.42;
   c.save();c.scale(left?-1:1,1);c.imageSmoothingEnabled=true;
   c.drawImage(maidSheet,frame%4*128,Math.floor(frame/4)*128,128,128,-span*.5,-span*.69,span,span);
@@ -2128,33 +2136,35 @@ export function RogueGame() {
   }, []);
 
   useEffect(() => {
-    redraw();
-  }, [game, redraw]);
+    if (!started || game?.draft || game?.over) redraw();
+  }, [started, game, redraw]);
 
   useEffect(() => {
     setMeta(loadMeta());
     setHome(loadHome());
   }, [game?.floor, game?.wave, game?.over, game?.embersGained, game?.gold]);
 
+  const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
-    if (!started || !game) return;
-    const id = window.setTimeout(() => {
+    if (!started) return;
+    const checkpoint = () => {
       const current = gameRef.current;
-      if (current) {
-        saveProgress(current);
-        setHasSave(true);
-      }
-    }, 400);
-    const onHide = () => {
-      const current = gameRef.current;
-      if (current) saveProgress(current);
+      if (!current) return;
+      const ok = saveProgress(current);
+      setSaveFailed(!ok);
+      if (ok) setHasSave(true);
     };
-    window.addEventListener("pagehide", onHide);
+    const onVisibility = () => { if (document.hidden) checkpoint(); };
+    checkpoint();
+    const timer = window.setInterval(checkpoint, 5000);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", checkpoint);
     return () => {
-      window.clearTimeout(id);
-      window.removeEventListener("pagehide", onHide);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", checkpoint);
     };
-  }, [game, started]);
+  }, [started, game?.zone, game?.wave, game?.over]);
 
   useEffect(() => {
     const onResize = () => redraw();
@@ -2232,11 +2242,18 @@ export function RogueGame() {
     let raf = 0;
     let last = performance.now();
     let acc = 0;
+    const release = () => {
+      down.clear();
+      stickRef.current = { x:0, y:0, pointer:false, skill:null, dodge:false, interact:false, toggleMode:false };
+      last = performance.now();
+    };
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", release);
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const g = gameRef.current;
-      if (g && !g.over && !g.draft) {
+      if (!document.hidden && g && !g.over && !g.draft) {
         if (!stickRef.current.pointer) {
           let x = 0;
           let y = 0;
@@ -2268,6 +2285,8 @@ export function RogueGame() {
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", release);
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
       down.clear();
@@ -2279,7 +2298,6 @@ export function RogueGame() {
   };
 
   const begin = (id: ClassId) => {
-    clearProgress();
     setKlass(id);
     const next = newGame(id, lang);
     gameRef.current = next;
@@ -2310,7 +2328,10 @@ export function RogueGame() {
   const pickLang = (next: Lang) => {
     setLang(next);
     rememberLang(next);
-    setGame((g) => (g ? setLanguage(g, next) : g));
+    if (gameRef.current) {
+      gameRef.current = setLanguage(gameRef.current, next);
+      setGame(gameRef.current);
+    }
   };
 
   const p = game?.actors.find((a) => a.id === game.playerId);
@@ -2332,6 +2353,9 @@ export function RogueGame() {
       </header>
 
       <div className="stage relative min-h-[42vh] flex-1 lg:min-h-dvh">
+        {started && saveFailed && <p role="alert" className="pointer-events-none absolute inset-x-0 top-2 z-50 bg-black/90 p-2 text-center text-amber-200">
+          {lang === "zh" ? "保存失败，请检查浏览器存储空间。游戏会自动重试。" : "Save failed. Check browser storage. Retrying automatically."}
+        </p>}
         <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" /> 
         {game?.room && !game.focus && !game.shopOpen && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2">

@@ -1,3 +1,4 @@
+import { readSlot, writeSlot } from "./storage";
 import { harvestPlot, homeUpgradeCost, loadHome, PETS, placeAt, plantPlot, recordKill, rememberEcho, rollFish, setFavor, setPet, takeFavor, upgradeHome, waterPlot, type Favor, type PetId, type PlaceId } from "./home";
 
 export const MAP_W = 34;
@@ -1098,18 +1099,15 @@ function keepItem(it: Item | null): Item | null {
   return null;
 }
 
-export function loadProgress(): { classId: ClassId } | null {
-  const read = (key: string) => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(key) || "null") as { classId?: ClassId; version?: number } | null;
-      if (!raw || !raw.classId || !CLASS_IDS.includes(raw.classId)) return null;
-      // Version 1 saves are still accepted; missing fields are restored by continueGame defaults.
-      return { ...raw, version: Math.max(1, Number(raw.version) || 1), classId: raw.classId };
-    } catch {
-      return null;
-    }
-  };
-  return read(SAVE_KEY) ?? read(`${SAVE_KEY}-backup`);
+type Checkpoint = { classId: ClassId; version?: number; gold?: number; pocket?: unknown[] };
+function validCheckpoint(data: Checkpoint) {
+  return CLASS_IDS.includes(data.classId)
+    && (data.version == null || data.version === 1 || data.version === 2)
+    && (data.gold == null || Number.isFinite(data.gold))
+    && (data.pocket == null || Array.isArray(data.pocket));
+}
+export function loadProgress() {
+  return readSlot(SAVE_KEY, validCheckpoint) ?? readSlot(SAVE_KEY + "-backup", validCheckpoint);
 }
 
 export function clearProgress() {
@@ -1123,36 +1121,28 @@ export function clearProgress() {
 
 export function saveProgress(g: Game) {
   const p = player(g);
-  try {
-    const previous = localStorage.getItem(SAVE_KEY);
-    if (previous) localStorage.setItem(`${SAVE_KEY}-backup`, previous);
-    localStorage.setItem(
-      SAVE_KEY,
-      JSON.stringify({
-        version: 2,
-        classId: p.classId,
-        gold: g.gold,
-        cropJob:g.cropJob, trade:g.trade,sold:g.sold,
-        xp: p.xp,
-        hp: p.hp,
-        maxHp: p.maxHp,
-        atk: p.atk,
-        def: p.def,
-        stamina: p.stamina,
-        maxStamina: p.maxStamina,
-        mana: p.mana,
-        maxMana: p.maxMana,
-        skills: p.skills,
-        weapon: p.weapon,
-        armor: p.armor,
-        charm: p.charm,
-        pocket: g.pocket,
-        quick: g.quick,
-      }),
-    );
-  } catch {
-    /* ignore */
-  }
+  const data = {
+    version: 2,
+    classId: p.classId,
+    gold: g.gold,
+    cropJob:g.cropJob, trade:g.trade,sold:g.sold,
+    xp: p.xp,
+    hp: p.hp,
+    maxHp: p.maxHp,
+    atk: p.atk,
+    def: p.def,
+    stamina: p.stamina,
+    maxStamina: p.maxStamina,
+    mana: p.mana,
+    maxMana: p.maxMana,
+    skills: p.skills,
+    weapon: p.weapon,
+    armor: p.armor,
+    charm: p.charm,
+    pocket: g.pocket,
+    quick: g.quick,
+  };
+  return writeSlot(SAVE_KEY, data, validCheckpoint);
 }
 
 export function continueGame(lang: Lang = loadLang()): Game {
@@ -2535,8 +2525,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
 
   if (next.zone === "town") {
     const hearth = next.actors.find((a) => a.alive && a.name === "hearth");
-    const homeLevel = loadHome().homeLevel;
-    if (hearth && Math.hypot(hearth.x - p.x, hearth.y - p.y) < 1.2) p.hp = Math.min(p.maxHp, p.hp + (10 + homeLevel * 2) * stepDt);
+
+    if (hearth && Math.hypot(hearth.x - p.x, hearth.y - p.y) < 1.2) p.hp = Math.min(p.maxHp, p.hp + (10 + loadHome().homeLevel * 2) * stepDt);
     if(next.focus && stick.interact){next.focus=null;return next;}
     syncShop(next,false);
     const spot = placeAt(p.x, p.y);  
@@ -2969,8 +2959,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
   }
 
-  next.visible = next.tiles.map((t) => t !== 0);
-  for (let i = 0; i < next.visible.length; i++) if (next.visible[i]) next.explored[i] = true;
+  // Dungeon sight is initialized by spawnFloor and is independent of movement.
   return next;
 }
 

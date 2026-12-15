@@ -1,3 +1,4 @@
+import { readSlot, writeSlot } from "./storage";
 export type Echo = "bleed" | "ward" | "slow" | "shock";
 export type PetId = "moth" | "rat" | "dove";
 export type Favor = "none" | "chest" | "calm" | "elite";
@@ -16,6 +17,7 @@ export type Home = {
   bestWave: number;
 };
 
+const validHome = (h: Home) => Array.isArray(h.plots);
 const KEY = "rogue-home";
 
 export const PLACES: { id: PlaceId; x: number; y: number }[] = [
@@ -52,7 +54,7 @@ export function loadHome(): Home {
     bestWave: 0,
   });
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || "null") as Home | null;
+    const raw = readSlot(KEY, validHome) ?? readSlot(KEY + "-backup", validHome);
     if (!raw || !Array.isArray(raw.plots)) return fresh();
     const base = fresh();
     base.plots = base.plots.map((plot, i) => {
@@ -75,13 +77,7 @@ export function loadHome(): Home {
 }
 
 export function saveHome(home: Home) {
-  try {
-    const previous = localStorage.getItem(KEY);
-    if (previous) localStorage.setItem(`${KEY}-backup`, previous);
-    localStorage.setItem(KEY, JSON.stringify(home));
-  } catch {
-    /* ignore */
-  }
+  return writeSlot(KEY, home, validHome);
 }
 
 export function placeAt(x: number, y: number): PlaceId | null {

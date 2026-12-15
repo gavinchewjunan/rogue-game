@@ -5,7 +5,7 @@ export const MAP_W = 34;
 export const MAP_H = 22;
 
 export type Tile = 0 | 1 | 2;
-export type ClassId = "knight" | "archer" | "wizard" | "assassin" | "cleric" | "berserker" | "fatfish";
+export type ClassId = "knight" | "archer" | "wizard" | "assassin" | "cleric" | "berserker" | "fatfish" | "hajimi";
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legend";
 export type SkillId = "cleave" | "volley" | "bolt" | "shadowstep" | "mend" | "smite" | "rage";
 export type StatusId = "bleed" | "slow" | "shock" | "exposed" | "ward" | "marked" | "stun";
@@ -291,6 +291,7 @@ export type Game = {
   rest: boolean;
   shots: Shot[];
   hazards: Hazard[];
+  trial?:Trial;west?:number;starMode?:boolean;
   fatfishMode?: "melee" | "ranged";
   basinShots?: BasinShot[];
   basinImpacts?: BasinImpact[];
@@ -303,6 +304,7 @@ export const CLASSES: { id: ClassId; name: string; blurb: string; skill: SkillId
   { id: "assassin", name: "Assassin", blurb: "Twin hatpins. Shadowstep exposes armor.", skill: "shadowstep", weapon: "twin hatpins" },
   { id: "cleric", name: "Cleric", blurb: "Silver bell. Smite marks a foe and mends you.", skill: "smite", weapon: "silver bell" },
   { id: "berserker", name: "Berserker", blurb: "Iron skillet. Rage hits hard and stuns.", skill: "rage", weapon: "iron skillet" },
+  {id:"hajimi",name:"哈基米",blurb:"Star claws and comets",skill:"cleave",weapon:"星爪"},
   { id: "fatfish", name: "大肥鱼", blurb: "A secret maid with a legendary iron basin. Basin Crash stuns nearby foes.", skill: "rage", weapon: "大铁盆" },
 ];
 
@@ -354,6 +356,7 @@ const CLASS_TEXT: Record<Lang, Record<ClassId, { name: string; blurb: string; we
     assassin: { name: "Assassin", blurb: "Twin hatpins. Shadowstep exposes armor.", weapon: "twin hatpins" },
     cleric: { name: "Cleric", blurb: "Silver bell. Smite marks a foe and mends you.", weapon: "silver bell" },
     berserker: { name: "Berserker", blurb: "Iron skillet. Rage hits hard and stuns.", weapon: "iron skillet" },
+    hajimi:{name:"Hajimi",blurb:"Secret · Star claws / comets (V). Nova hits nearby enemies.",weapon:"star claw"},
     fatfish: { name: "Big Fat Fish", blurb: "Secret maid. A legendary iron basin delivers a stunning crash.", weapon: "iron basin" },
   },
   zh: {
@@ -363,6 +366,7 @@ const CLASS_TEXT: Record<Lang, Record<ClassId, { name: string; blurb: string; we
     assassin: { name: "刺客", blurb: "双帽针。影步会破甲。", weapon: "双帽针" },
     cleric: { name: "牧师", blurb: "银铃。惩击标记敌人并治愈你。", weapon: "银铃" },
     berserker: { name: "狂战士", blurb: "铁锅。狂怒重击并眩晕。", weapon: "铁锅" },
+    hajimi:{name:"哈基米",blurb:"隐藏角色 · V 切换星爪与彗星，星爆攻击周围敌人。",weapon:"星爪"},
     fatfish: { name: "大肥鱼", blurb: "隐藏女仆角色。挥舞传说铁盆，重击周围敌人并造成眩晕。", weapon: "大铁盆" },
   },
 };
@@ -416,6 +420,7 @@ const WEAPON_TEXT: Record<Lang, Record<ClassId, Record<Rarity, string>>> = {
     assassin: { common: "twin hatpins", uncommon: "paired needles", rare: "night pins", epic: "widow pins", legend: "kingspin" },
     cleric: { common: "silver bell", uncommon: "oath bell", rare: "sun chime", epic: "martyr bell", legend: "dawn bell" },
     berserker: { common: "iron skillet", uncommon: "heavy pan", rare: "blood pan", epic: "war skillet", legend: "world pan" },
+    hajimi:{common:"star claw",uncommon:"moon claw",rare:"comet claw",epic:"nova claw",legend:"galaxy claw"},
     fatfish: { common: "iron basin", uncommon: "polished basin", rare: "maid's basin", epic: "thunder basin", legend: "basin of destiny" },
   },
   zh: {
@@ -425,6 +430,7 @@ const WEAPON_TEXT: Record<Lang, Record<ClassId, Record<Rarity, string>>> = {
     assassin: { common: "双帽针", uncommon: "成对细针", rare: "夜针", epic: "寡妇帽针", legend: "王针" },
     cleric: { common: "银铃", uncommon: "誓约铃", rare: "日耀风铃", epic: "殉道铃", legend: "破晓铃" },
     berserker: { common: "铁锅", uncommon: "厚底锅", rare: "血锅", epic: "战锅", legend: "裂世锅" },
+    hajimi:{common:"星爪",uncommon:"月牙爪",rare:"彗星爪",epic:"星爆爪",legend:"银河猫爪"},
     fatfish: { common: "铁盆", uncommon: "亮面铁盆", rare: "女仆专用盆", epic: "雷鸣铁盆", legend: "命运之盆" },
   },
 };
@@ -901,6 +907,7 @@ const WEAPON_NAMES: Record<ClassId, Record<Rarity, string>> = {
   assassin: { common: "rusty knives", uncommon: "paired daggers", rare: "night fangs", epic: "widow's kiss", legend: "kingslayer" },
   cleric: { common: "chapel mace", uncommon: "oath mace", rare: "sun relic", epic: "martyr's flail", legend: "dawnbreaker" },
   berserker: { common: "splinter axe", uncommon: "bearded axe", rare: "bloodaxe", epic: "war cleaver", legend: "worldsplitter" },
+  hajimi:{common:"star claw",uncommon:"moon claw",rare:"comet claw",epic:"nova claw",legend:"galaxy claw"},
   fatfish: { common: "spare basin", uncommon: "copper basin", rare: "maid's basin", epic: "thunder basin", legend: "fatebreaker basin" },
 };
 function rollWeapon(floor: number): Weapon {
@@ -1257,7 +1264,7 @@ export function newGame(classId: ClassId = "knight", lang: Lang = loadLang()) {
 }
 
 const SAVE_KEY = "rogue-save";
-const CLASS_IDS: ClassId[] = ["knight", "archer", "wizard", "assassin", "cleric", "berserker", "fatfish"];
+const CLASS_IDS: ClassId[] = ["knight", "archer", "wizard", "assassin", "cleric", "berserker", "fatfish", "hajimi"];
 
 function keepItem(it: Item | null): Item | null {
   if (!it || typeof it !== "object" || !("kind" in it)) return null;
@@ -1554,6 +1561,7 @@ export const awakenings:Record<ClassId,readonly [string,string,string,string,str
   assassin:["暗影","Shadow","完美闪避加速蓄能。觉醒闪避冷却减半，闪避后普攻必暴。","Perfect dodges charge faster. Half dodge cooldown and guaranteed post-dodge crits.","#e8a2ff"],
   cleric:["圣辉","Grace","施法加速蓄能。觉醒回复 8 生命，普攻吸取 1 生命。","Casting charges faster. Heal 8 HP and drain 1 HP per hit.","#fff3ac"],
   berserker:["怒气","Fury","低血量蓄能更快。觉醒普攻间隔缩短 35%，半血以下伤害 +25%。","Charge faster at low HP. Attack interval −35%, +25% damage below half HP.","#ff815c"],
+  hajimi:["星灵降临","Starlight","觉醒时攻速提升，普攻附加感电。","Faster hits inflict shock.","#f5a6ff"],
   fatfish:["锅气","Basin heat","接盆加速蓄能。暴走时近战震荡，飞盆扩大溅射，攻速加快。","Catch basins to charge faster. Frenzy speeds attacks, adds melee shockwaves and widens splash.","#77ecff"]
 };
 export const ultimates={
@@ -1563,6 +1571,7 @@ export const ultimates={
   assassin:["夜幕处决","Nightfall","斩击生命比例最低的敌人","Execute lowest HP fraction","半血以下目标受伤 +8","Targets below half HP take +8","完美闪避刷新闪避冷却","Perfect dodges reset dash"],
   cleric:["群星圣域","Sanctum","回血并冲击周围敌人","Heal and blast nearby foes","满血攻击 +6","Full-health hits +6","重击回复 2 生命","Finishers heal 2 HP"],
   berserker:["赤焰旋风","Red Cyclone","环斩附加流血","Whirl and inflict bleed","重击 +9","Finishers +9","击杀回复 3 体力","Kills restore 3 stamina"],
+  hajimi:["九星坠落","Nine Stars","星雨轰击最多九名敌人","Strike up to nine targets","第三击 +6 伤害","Finisher +6 damage","第三击回复 2 体力","Finisher restores 2 stamina"],
   fatfish:["泰山压顶","Basin Quake","砸盆震晕或飞盆齐射","Stunning slam or basin salvo","重击或飞盆命中 +7","Finishers or basin hits +7","接盆回复 2 生命","Catches heal 2 HP"]
 } as const;
 export function specialize(g:Game,path:"burst"|"tempo"):Game{
@@ -1577,7 +1586,7 @@ function unleash(g:Game,p:Actor){
   const toss=id==="fatfish"&&g.fatfishMode==="ranged";
   const [range,cap,base]=toss?[7,6,24]:({
     knight:[3.4,8,32],archer:[7,6,23],wizard:[5,6,22],assassin:[6,1,54],
-    cleric:[4,6,19],berserker:[3,10,34],fatfish:[3.6,8,36]
+    cleric:[4,6,19],berserker:[3,10,34],hajimi:[6,9,25],fatfish:[3.6,8,36]
   } as const)[id];
   const distance=(a:Actor)=>Math.hypot(a.x-p.x,a.y-p.y);
   const targets=foes(g).filter(a=>distance(a)<=range)
@@ -1624,6 +1633,7 @@ function awakenedHit(g:Game,p:Actor,t:Actor,heavy:boolean){
     return;
   }
   switch(p.classId){
+    case "hajimi":applyStatus(t,"shock",2);break;
     case "knight": applyStatus(t,"exposed",2);break;
     case "cleric": p.hp=Math.min(p.maxHp,p.hp+1);break;
     case "wizard":{
@@ -1738,6 +1748,10 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     const count = g.combo && g.combo.until > g.clock && g.combo.count < limit ? g.combo.count + 1 : 1;
     g.combo = {count, limit, until:g.clock + (g.runes?.includes(46) ? .6:0) + (id === "fatfish" ? 1.55 : 1.05)};
     heavy = count === limit;
+    if(id==="hajimi"&&heavy){
+      dmg+=g.evolution==="power"?9:3;
+      if(g.evolution==="flow")attacker.stamina=Math.min(attacker.maxStamina,attacker.stamina+2);
+    }
     if(g.evolution==="power"){
       if(id==="knight"&&heavy&&!target.rank.includes("boss"))applyStatus(target,"stun",.45);
       if(id==="archer"&&Math.hypot(attacker.x-target.x,attacker.y-target.y)>=2.5)dmg+=5;
@@ -2580,7 +2594,7 @@ export function buy(g: Game, offerId: string): Game {
   return next;
 }
 
-export type Stick = { awaken?:boolean; x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
+export type Stick = { exitTrial?:boolean; awaken?:boolean; x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
 
 export function attackRange(classId: ClassId) {
   if (classId === "fatfish") return 1.25;
@@ -2649,6 +2663,15 @@ function equipIfBetter(g: Game, w: Weapon) {
 function castNow(g: Game, skill: SkillId) {
   const p = player(g);
   if (!p.alive || !p.skills.includes(skill) || !spendPool(g, skill)) return;
+  if(p.classId==="hajimi"&&skill==="cleave"){
+    const center=g.starMode?nearestFoe(g,6)??p:p;
+    g.castFx={time:g.clock,x:center.x,y:center.y,heal:false};
+    for(const e of foes(g))if(Math.hypot(e.x-center.x,e.y-center.y)<(g.starMode?1.9:2.65)){
+      strike(g,p,e,g.evolution==="power"?12:6,0);
+      if(e.alive)applyStatus(e,"slow",1.6);
+    }
+    g.shake=.38;return;
+  }
   if (skill === "mend") {
     g.castFx={time:g.clock,x:p.x,y:p.y,heal:true};
     p.hp = Math.min(p.maxHp, p.hp + (g.evolution==="power"?16:10));
@@ -2927,6 +2950,78 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
   return g;
 }
 
+type TrialStage="shrine"|"talk"|"run"|"lost"|"ready"|"duel"|"defeat"|"won";
+type Trial={stage:TrialStage;x:number;line:number;time:number;height:number;vy:number;hp:number;boss:number;cool:number;inv:number;mark:number;cycle:number;shot:number;distance:number;moving:boolean};
+const catKey="rogue-star-cat-v1";
+let catMemory=0;
+export function catProgress(){
+  try{return Math.max(catMemory,Number(localStorage.getItem(catKey))||0);}catch{return catMemory;}
+}
+function rememberCat(level:number){
+  catMemory=Math.max(catProgress(),level);
+  try{localStorage.setItem(catKey,String(catMemory));}catch{/* session unlock */}
+}
+export const hurdles=[5,9,12.5,16.8,20,23.2,27.2,30.4,34,37.1,40.4,44,47.2,50.5];
+function trial(stage:TrialStage):Trial{
+  return {stage,x:.22,line:0,time:0,height:0,vy:0,hp:3,boss:12,cool:0,inv:0,mark:.22,cycle:0,shot:2,distance:0,moving:false};
+}
+function starTrial(g:Game,p:Actor,input:Stick,dt:number){
+  const a=g.trial={...g.trial!};
+  g.clock+=dt;a.time+=dt;
+  const action=input.interact;
+  if(input.exitTrial||(action&&a.stage==="won")){
+    g.trial=undefined;p.x=6;p.y=10.15;g.west=0;return g;
+  }
+  if(a.stage==="shrine"){
+    a.moving=Math.abs(input.x)>.15;
+    a.x=Math.min(.89,Math.max(.08,a.x+input.x*dt*.38));
+    if(action&&Math.abs(a.x-.65)<.17){a.stage="talk";a.line=0;}
+    return g;
+  }
+  if(a.stage==="talk"){
+    if(action&&++a.line===3)g.trial=trial(catProgress()>=1?"ready":"run");
+    return g;
+  }
+  if(a.stage==="lost"||a.stage==="ready"||a.stage==="defeat"){
+    if(action)g.trial=trial(a.stage==="lost"?"run":"duel");
+    return g;
+  }
+  if(a.stage==="won")return g;
+  a.inv=Math.max(0,a.inv-dt);a.cool=Math.max(0,a.cool-dt);
+  if(input.dodge&&a.height===0)a.vy=4.4;
+  a.height=Math.max(0,a.height+a.vy*dt-5.5*dt*dt);
+  a.vy=a.height>0?a.vy-11*dt:0;
+  const hurt=()=>{
+    if(a.inv>0)return;
+    a.inv=.65;
+    if(--a.hp===0)a.stage=a.stage==="run"?"lost":"defeat";
+  };
+  if(a.stage==="run"){
+    a.distance+=dt*(2.05+a.distance*.018);
+    if(hurdles.some((d,i)=>Math.abs(d-a.distance)<(i%3===1?.44:.32)&&a.height<(i%3===2?.47:.32)))hurt();
+    if(a.distance>=54){rememberCat(1);g.trial=trial("ready");}
+    return g;
+  }
+  a.moving=Math.abs(input.x)>.15;
+  a.x=Math.max(.06,Math.min(.74,a.x+input.x*dt*.54));
+  const period=a.boss>6?2.3:1.85;
+  const old=a.cycle;
+  a.cycle+=dt;
+  if(a.cycle>=period){a.cycle=0;a.mark=a.x;a.shot=2;}
+  if(a.cycle<.55)a.mark=a.x;
+  if(old<.34&&a.cycle>=.34)a.shot=.82;
+  if(old<1.12&&a.cycle>=1.12&&Math.abs(a.x-a.mark)<.105)hurt();
+  if(a.shot>-.1&&a.shot<=.82){
+    a.shot-=dt*.66;
+    if(Math.abs(a.shot-a.x)<.045&&a.height<.38)hurt();
+  }
+  if(a.hp&&action&&!a.cool&&a.height<.25){
+    a.cool=.42;
+    if(a.x>.53&&--a.boss===0){rememberCat(2);a.stage="won";}
+  }
+  return g;
+}
+
 export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if(g.draft?.length)return g;
   if (g.over && g.zone === "dungeon") return failHome(g);
@@ -2943,8 +3038,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.arcs=g.arcs?.filter(a=>a.until>g.clock);
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
+  if(next.trial)return starTrial(next,p,stick,realDt);
   if(next.fork)return walkFork(next,p,stick,realDt);
   if(next.rest&&next.zone==="dungeon")return g;
+  if(stick.toggleMode&&p.classId==="hajimi")next.starMode=!next.starMode;
   next.fatfishMode ??= "melee";
   if (stick.toggleMode && p.classId === "fatfish") {
     next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
@@ -3046,6 +3143,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   p.mana = Math.min(p.maxMana, p.mana + (next.runes?.includes(29)?3:2) * stepDt);
 
   if (next.zone === "town") {
+    next.west=stick.x<-.6&&p.x<4.32&&!next.focus&&!next.shopOpen?(g.west??0)+realDt:0;
+    if(next.west>.65){
+      next.trial=trial("shrine");next.place=null;next.resident=undefined;next.dash=0;
+      return next;
+    }
     const hearth = next.actors.find((a) => a.alive && a.name === "hearth");
 
     if (hearth && Math.hypot(hearth.x - p.x, hearth.y - p.y) < 1.2) p.hp = Math.min(p.maxHp, p.hp + (10 + loadHome().homeLevel * 2) * stepDt);
@@ -3219,7 +3321,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   }
 
   if (next.attackCd <= 0 && next.dash <= 0 && p.alive) {
-    const reach = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
+    const reach = p.classId==="hajimi"?(next.starMode?5.4:1.55):p.classId === "fatfish" && next.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
     let best: Actor | null = null;
     let bestD = reach;
     for (const e of foes(next)) {
@@ -3235,6 +3337,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if(next.runes?.includes(44))next.attackCd*=.92;
       if(next.runes?.includes(20))next.attackCd*=.7;
       if(next.awake&&p.classId==="berserker")next.attackCd*=.65;
+      if(p.classId==="hajimi")next.attackCd*=(next.starMode?.69:.34)/.48*(next.awake?.68:1);
       if(next.awake&&p.classId==="fatfish")next.attackCd*=.7;
       next.swing={time:next.clock,duration:next.attackCd,dx:best.x-p.x,dy:best.y-p.y,throwing:p.classId==="fatfish"&&next.fatfishMode==="ranged"};
       next.aimX = best.x - p.x;
@@ -3245,7 +3348,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", basic:true, bonus: next.awake?3:0, splash: next.awake?1.55:0.28, stun: 0 });
         L(next, "Iron basin launched!", "大铁盆飞出去了！");
       } else {
-        strike(next, p, best, 0, p.classId === "wizard" ? 1 : 0, true);
+        strike(next, p, best, p.classId==="hajimi"&&next.starMode?2:0, p.classId === "wizard" ? 1 : 0, true);
       }
     }
   }

@@ -3,7 +3,7 @@ import { safeCell } from "../game/frames";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
-  CLASSES,
+  CLASSES, catProgress, hurdles,
   passageNames, route, residents, villageDeal,
   MAP_H,
   MAP_W,
@@ -86,6 +86,7 @@ paintedSheets.knight = loadCanvasImage("/knight-cobalt.webp");
 // Retain the embedded pixel animation for offline or failed loads.
 const heroCells = new Map<string, HTMLCanvasElement>();
 function paintHero(ctx: CanvasRenderingContext2D, id:string, size:number, clock:number, progress:number, pose:"idle"|"run"|"attack"|"hurt") {
+  if(id==="hajimi"){catSprite(ctx,0,53,size*1.23,0,clock*4%4);return;}
   const sheet=paintedSheets[id];
   if(sheet?.complete && sheet.naturalWidth===512 && sheet.naturalHeight===512){
     const row=pose==="attack"?2:pose==="hurt"?3:pose==="run"?1:0;
@@ -582,6 +583,7 @@ const CLASS_BADGE_POS: Record<string, string> = {
   assassin: "0% 100%", cleric: "50% 100%", berserker: "100% 100%",
 };
 function ClassBadge({ id }: { id: string }) {
+  if(id==="hajimi")return <span className="inline-block h-16 w-16" style={{background:"url(/hajimi.webp) 0 0 / 400% 400%"}}/>;
   if (id === "fatfish") return <PixelMark id={id} />;
   return <span
     className="class-portrait-badge"
@@ -1005,6 +1007,11 @@ function sigilFx(c:CanvasRenderingContext2D,k:number,x:number,y:number,r:number,
 function drawGlyph(ctx: CanvasRenderingContext2D, kind: Kind, classId: string, cx: number, cy: number, s: number, rank: string, clock = 0, attack = 0, fatfishMode: "melee" | "ranged" = "melee", gKnightPose: "idle" | "run" | "attack" | "hurt" = "idle", facingLeft=false, hurtProgress=0) {
   ctx.save();
   ctx.translate(cx, cy);
+  if(kind==="player"&&classId==="hajimi"){
+    const row=gKnightPose==="attack"?2:gKnightPose==="run"?1:0;
+    catSprite(ctx,0,s*.42,s*1.28,row,row===2?attack*4:clock*(row?11:4)%4,facingLeft);
+    ctx.restore();return;
+  }
   if(kind==="player"&&classId==="fatfish"&&maidFrame(ctx,s,clock,gKnightPose,attack,facingLeft,fatfishMode==="ranged")){ctx.restore();return;}
   const phase = clock * (kind === "player" ? 5.2 : 3.4) + cx * 0.031 + cy * 0.027;
   const breathing = Math.sin(phase);
@@ -1506,7 +1513,11 @@ function paintUltimate(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,til
   for(const pt of f.points){
     const dx=pt.x-f.x,dy=pt.y-f.y;
     c.save();c.translate(dx,dy);
-    if(f.toss){
+    if(f.id==="hajimi"){
+      const d=Math.max(0,1-u*2);
+      sparkle(c,d*1.4,-d*4,.52,"#fff0a3");
+      for(let j=0;j<7;j++)sparkle(c,u*Math.cos(j*.9),u*Math.sin(j*.9),.15,"#ed93ff");
+    }else if(f.toss){
       const k=Math.sin(Math.PI*Math.min(1,u*1.15));
       c.translate(-dx*(1-k),-dy*(1-k)-Math.sin(k*Math.PI)*.9);c.rotate(14*u);
       c.fillStyle="#3e699a";c.fillRect(-.27,0,.54,.21);
@@ -1647,6 +1658,83 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
   }
   c.restore();
 }
+const catSheet=loadCanvasImage("/hajimi.webp"),shrineSheet=loadCanvasImage("/starshrine.webp");
+function catSprite(c:CanvasRenderingContext2D,x:number,y:number,s:number,row:number,frame:number,left=false){
+  if(!catSheet)return;
+  const k=safeCell(catSheet,row*4+Math.min(3,Math.max(0,Math.floor(frame))));
+  if(k<0)return;
+  c.save();c.translate(x,y);if(left)c.scale(-1,1);
+  c.drawImage(catSheet,k%4*128,Math.floor(k/4)*128,128,128,-s/2,-s*.94,s,s);c.restore();
+}
+function sparkle(c:CanvasRenderingContext2D,x:number,y:number,r:number,color:string){
+  c.save();c.translate(x,y);c.shadowBlur=10;c.shadowColor=color;c.fillStyle=color;c.beginPath();
+  for(let i=0;i<8;i++){const a=i*Math.PI/4,k=i%2?r*.32:r;c.lineTo(k*Math.cos(a),k*Math.sin(a));}
+  c.closePath();c.fill();c.restore();
+}
+function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
+  const a=g.trial!,zh=g.lang==="zh",run=a.stage==="run",fight=a.stage==="duel";
+  const p=g.actors.find(e=>e.id===g.playerId)!;
+  const ground=h*.76,bh=Math.min(w*.57,h*.82),bw=run?bh*3:w,top=ground-bh*.9;
+  const s=Math.min(w*.135,bh*.36),unit=w/7,t=g.clock;
+  c.fillStyle="#100e26";c.fillRect(0,0,w,h);
+  if(shrineSheet?.naturalWidth){
+    const offset=run?a.distance*unit*.35:0;
+    for(let i=Math.floor(offset/bw);i*bw-offset<w;i++){
+      c.save();c.translate(i*bw-offset,top);
+      if(i%2){c.translate(bw,0);c.scale(-1,1);}
+      c.drawImage(shrineSheet,0,run?513:0,1536,510,0,0,bw,bh);c.restore();
+    }
+  }
+  const text=(line:string,y:number,size=16,color="#fff0cf")=>{
+    c.font="bold "+size+"px sans-serif";c.textAlign="center";c.strokeStyle="#110e26";c.lineWidth=5;
+    c.strokeText(line,w/2,y,w*.94);c.fillStyle=color;c.fillText(line,w/2,y,w*.94);
+  };
+  const line=(cn:string,en:string)=>zh?cn:en;
+  if(run){
+    for(const [i,d] of hurdles.entries()){
+      const x=a.x*w+(d-a.distance)*unit;
+      if(x< -s||x>w+s)continue;
+      const height=(i%3===2?.47:.32)*bh*.48;
+      const width=unit*(i%3===1?.56:.33);
+      for(let j=-1;j<=1;j++){
+        const px=x+j*width*.33,py=ground-height*(j?.72:1);
+        c.beginPath();c.moveTo(px-width*.23,ground);c.lineTo(px,py);c.lineTo(px+width*.23,ground);
+        c.fillStyle="#ae4594";c.fill();c.strokeStyle="#ffb4df";c.lineWidth=2;c.stroke();
+        sparkle(c,px,py,4,"#ffe2f5");
+      }
+    }
+    text(line("星轨疾行","Star trail")+"   "+Math.floor(a.distance/54*100)+"%   "+"♥".repeat(a.hp),h*.18);
+    c.fillStyle="#efb3ff";c.fillRect(0,0,w*a.distance/54,4);
+  }else if(fight){
+    text("♥".repeat(a.hp)+"    "+line("哈基米","Hajimi")+"   "+a.boss+" / 12",h*.17);
+    const k=a.cycle;
+    if(k<1.32){
+      c.fillStyle=k<1.12?"#ff40594a":"#fff3b9c9";c.fillRect((a.mark-.105)*w,ground-bh*.81,w*.21,bh*.81);
+      sparkle(c,a.mark*w,ground-bh*(k<1.12?.7:.2),s*.18,"#ffbb61");
+    }
+    catSprite(c,w*.84,ground,s*1.26,k<.6?3:0,k<.6?k*6:t*4%4,true);
+    sparkle(c,a.shot*w,ground-bh*.1,s*.21,"#e88bff");
+    if(a.cool>.18){
+      c.strokeStyle=a.x>.53?"#fff399":"#ddd";c.lineWidth=4;c.beginPath();c.arc(a.x*w,ground-s*.36,w*.13,-.55,.55);c.stroke();
+    }
+    text(line("跳过星弹 · 离开红区 · 靠近按 E 攻击","Jump stars · Leave red zones · E up close"),h*.26,14);
+  }else{
+    const talks=zh?["猫雕像「嘘，别踩碎月光。」","「跳过星晶，沿着星轨追上她。」","「只有三颗心。准备好了喵？」"]:["Statue: Shh, mind the moonlight.","Jump over the crystals to catch her.","Three hearts. Ready, traveler?"];
+    const caption:Record<string,string>={
+      shrine:Math.abs(a.x-.65)<.17?line("猫雕像 · E 对话","Cat statue · E to speak"):line("星眠神社 · 向右靠近猫雕像","Star Shrine · Move right to the statue"),
+      talk:talks[a.line]!,lost:line("星轨中断 · E 重试","Trail lost · E to retry"),
+      ready:line("星轨通过 · E 挑战哈基米","Trial passed · E to duel Hajimi"),
+      defeat:line("再试一次喵？ E 重新挑战","Another round? E to retry"),
+      won:line("哈基米已解锁！回港后可在换角大厅使用","Hajimi unlocked! Visit the Guild to switch.")
+    };
+    text(caption[a.stage]!,h*.22,20);
+    if(a.stage==="won"||a.stage==="ready")catSprite(c,w*.78,ground,s*1.4,0,t*4%4,true);
+  }
+  c.save();if(a.inv)c.globalAlpha=.6+.25*Math.cos(t*32);
+  drawGlyph(c,"player",p.classId,a.x*w,ground-s*.39-a.height*bh*.48,s,p.rank,t,1-a.cool/.42,"melee",a.cool>0?"attack":a.moving||run?"run":"idle",false);
+  c.restore();
+}
+
 function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   const parent = canvas.parentElement;
   if (!parent) return;
@@ -1666,6 +1754,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.fillRect(0, 0, w, h);
 
   const p = g.actors.find((a) => a.id === g.playerId)!;
+  if(g.trial){if(!w||!h)return;trialScene(ctx,g,w,h);return;}
   const sampleNow = performance.now();
   if (previousPlayerSample && Math.hypot(p.x - previousPlayerSample.x, p.y - previousPlayerSample.y) > 0.001) {
     playerMotionUntil = sampleNow + 150;
@@ -2015,6 +2104,28 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     if(a.kind==="player" && g.awake&&!journey)paintAwakening(ctx,g,a,actorX,actorY,tile);
     let drawn=a.kind==="player"&&!!(g.awake||g.ultFx)&&awakenedFrame(ctx,g,a.classId,actorX,actorY,tile,playerPose,attackProgress);
+    if(a.kind==="player"&&a.classId==="hajimi"){
+      const cast=g.castFx?(g.clock-g.castFx.time)/.48:2;
+      const special=g.ultFx?(g.clock-g.ultFx.start)/.72:cast;
+      const row=special<1?3:playerPose==="attack"?(g.starMode?3:2):playerPose==="run"?1:0;
+      ctx.save();
+      if(g.awake){ctx.shadowColor="#ec88ff";ctx.shadowBlur=tile*.25;}
+      catSprite(ctx,actorX,actorY+tile*.43,tile*(g.awake?1.55:1.27),row,special<1?special*4:row>1?attackProgress*4:g.clock*(row?11:4)%4,g.aimX<0);
+      ctx.restore();drawn=true;
+      if(g.starMode&&g.swing&&g.attackCd>0){
+        const u=Math.min(1,attackProgress*1.8);
+        for(let j=0;j<6;j++){
+          const v=Math.max(0,u-j*.042);
+          sparkle(ctx,actorX+tile*g.swing.dx*v,actorY+tile*(g.swing.dy*v-.54*Math.sin(Math.PI*v)),tile*(.2-.028*j),j?"#ee94ff":"#fff1ab");
+        }
+      }
+      if(cast<1&&g.castFx){
+        for(let j=0;j<12;j++){
+          const r=tile*(g.starMode?1.9:2.65)*cast,angle=j*Math.PI/6+cast;
+          sparkle(ctx,ox+(g.castFx.x+.5)*tile+r*Math.cos(angle),oy+(g.castFx.y+.5)*tile+r*Math.sin(angle),tile*(1-cast)*.27,j%2?"#ffbbff":"#fff4a0");
+        }
+      }
+    }
     if(!drawn&&a.kind==="player"&&a.classId==="fatfish"){
       const toss=g.swing?.throwing??false;
       const empty=!!g.basinShots?.length;
@@ -2153,7 +2264,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fill();
     }
     ctx.beginPath();
-    const displayReach = p.classId === "fatfish" && g.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
+    const displayReach = p.classId==="hajimi"?(g.starMode?5.4:1.55):p.classId === "fatfish" && g.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
     ctx.arc(ox + p.x * tile + tile / 2, oy + p.y * tile + tile / 2, displayReach * tile, 0, Math.PI * 2);
     ctx.strokeStyle = "rgba(224,122,61,0.35)";
     ctx.lineWidth = 1;
@@ -2381,6 +2492,7 @@ function WeaponBadge({weapon:w}:{weapon:Game["actors"][number]["weapon"]}){
     assassin:"M5 5 12 8 24 25 M27 5 20 8 8 25 M6 18 13 25 M19 25 26 18",
     cleric:"M16 3V29 M8 11H24 M16 4 23 11 16 18 9 11 Z",
     berserker:"M8 28 22 5 M10 6 Q20 13 28 12 L26 21 Q20 14 8 15 Z",
+    hajimi:"M16 2 20 12 30 16 20 20 16 30 12 20 2 16 12 12Z",
     fatfish:"M3 12 Q16 6 29 12 Q16 19 3 12 L7 23 Q16 27 25 23 L29 12 M11 18 13 21"
   };
   return <svg width="36" height="36" viewBox="0 0 32 32" className="shrink-0" aria-hidden="true">
@@ -2601,6 +2713,8 @@ export function RogueGame() {
   const [game, setGame] = useState<Game | null>(null);
   const [started, setStarted] = useState(false);
   const [klass, setKlass] = useState<ClassId>("knight");
+  const [catUnlocked,setCatUnlocked]=useState(()=>catProgress()>=2);
+  const exitStar=useRef(false);
   const [fishUnlocked, setFishUnlocked] = useState(() => { try { return localStorage.getItem("rogue-fatfish-unlocked") === "1"; } catch { return false; } });
   const [titleTaps, setTitleTaps] = useState(0);
   const [lang, setLang] = useState<Lang>(loadLang);
@@ -2745,8 +2859,12 @@ export function RogueGame() {
       down.add(key);
       if (!e.repeat && (key === " " || key === "shift")) stickRef.current.dodge = true;
       if (key === "e" && !e.repeat) stickRef.current.interact = true;
+      if(gameRef.current?.trial){
+        if(key==="escape"&&!e.repeat)exitStar.current=true;
+        return;
+      }
       if(key==="f"&&!e.repeat&&!e.ctrlKey&&!e.metaKey)stickRef.current.awaken=true;
-      if (key === "v") stickRef.current.toggleMode = true;
+      if (key === "v"&&!e.repeat) stickRef.current.toggleMode = true;
       const g = gameRef.current;
       if ((key === "q" || key === "r") && g) {
         const slot = key === "q" ? g.quick[0] : g.quick[1];
@@ -2789,13 +2907,17 @@ export function RogueGame() {
           stickRef.current.x = x;
           stickRef.current.y = y;
         }
-        const stick = { ...stickRef.current };
+        const stick = { ...stickRef.current,exitTrial:exitStar.current };exitStar.current=false;
         stickRef.current.dodge = false;
         stickRef.current.skill = null;
         stickRef.current.interact = false;
         stickRef.current.awaken=false;
         stickRef.current.toggleMode = false;
         const next = liveTick(g, stick, dt);
+        if(next.trial?.stage!==g.trial?.stage){
+          down.clear();
+          if(next.trial?.stage==="won")setCatUnlocked(true);
+        }
         if(g.fork?.travel&&!next.fork){
           down.clear();setGearOpen(false);
           if(next.zone==="town"){
@@ -2945,6 +3067,11 @@ export function RogueGame() {
           {lang === "zh" ? "保存失败，请检查浏览器存储空间。游戏会自动重试。" : "Save failed. Check browser storage. Retrying automatically."}
         </p>}
         <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" /> 
+        {game?.trial&&<div className="absolute inset-x-0 bottom-1 z-40 flex justify-center gap-2 text-sm text-white">
+          <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"} · Esc</button>
+          {["run","duel"].includes(game.trial.stage)&&<button className="touch-none rounded bg-violet-700 px-4 py-2" onPointerDown={()=>{stickRef.current.dodge=true}}>{lang==="zh"?"跳跃":"Jump"} · Space</button>}
+          {game.trial.stage!=="run"&&<button className="rounded bg-amber-200 px-4 py-2 text-black" onClick={()=>{stickRef.current.interact=true}}>{game.trial.stage==="duel"?(lang==="zh"?"攻击":"Hit"):(lang==="zh"?"互动":"Action")} · E</button>}
+        </div>}
         {game?.room && !game.focus && !game.shopOpen && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2">
             <button className="pointer-events-auto rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg"
@@ -2988,7 +3115,7 @@ export function RogueGame() {
                     <p className="mt-1 font-display text-3xl leading-none text-[#f1dfc1]">{className(klass, lang)}</p>
                     <p className="mt-2 max-w-xs text-xs leading-5 text-[#b9a58b]">{classBlurb(klass, lang)}</p>
                   </div>
-                  <span className="mb-1 rounded-full border border-[#d9ad70]/35 bg-black/25 px-3 py-1 text-[10px] tracking-[0.18em] text-[#d9ad70]">{klass === "fatfish" ? "SECRET" : "ADVENTURER"}</span>
+                  <span className="mb-1 rounded-full border border-[#d9ad70]/35 bg-black/25 px-3 py-1 text-[10px] tracking-[0.18em] text-[#d9ad70]">{klass === "fatfish" || klass==="hajimi" ? "SECRET" : "ADVENTURER"}</span>
                 </div>
                 {fishUnlocked && <p className="relative z-10 mt-3 text-xs font-semibold text-sky-300">{lang === "zh" ? "彩蛋已解锁：大肥鱼！" : "Easter egg unlocked: Big Fat Fish!"}</p>}
                 <div className="title-ornament" />
@@ -2999,11 +3126,11 @@ export function RogueGame() {
                     <p className="text-[10px] uppercase tracking-[0.3em] text-[#d9ad70]">{lang === "zh" ? "集结你的队伍" : "ASSEMBLE YOUR HERO"}</p>
                     <h2 className="mt-2 font-display text-3xl leading-none text-[#f1dfc1]">{lang === "zh" ? "选择职业" : "Choose your class"}</h2>
                   </div>
-                  <span className="text-xs text-muted">{CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).length} {lang === "zh" ? "位英雄" : "HEROES"}</span>
+                  <span className="text-xs text-muted">{CLASSES.filter((c) => c.id==="hajimi"?catUnlocked:c.id !== "fatfish" || fishUnlocked).length} {lang === "zh" ? "位英雄" : "HEROES"}</span>
                 </div>
                 <p className="mt-3 text-xs leading-5 text-muted">{copy.pick}</p>
                 <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).map((c) => (
+                  {CLASSES.filter((c) => c.id==="hajimi"?catUnlocked:c.id !== "fatfish" || fishUnlocked).map((c) => (
                     <button key={c.id} type="button" onClick={() => setKlass(c.id)} className={`hero-class-card ${klass === c.id ? "is-selected" : ""}`}>
                       <ClassBadge id={c.id} />
                       <span className="mt-2 block font-display text-lg leading-none text-[#ead8ba]">{className(c.id, lang)}</span>
@@ -3064,7 +3191,7 @@ export function RogueGame() {
                     className="h-12 rounded-card border border-line px-2 text-left text-xs"
                     onClick={() => apply((g) => battleSkill(g, skill))}
                   >
-                    <span className="block text-sm text-fg">{p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
+                    <span className="block text-sm text-fg">{p.classId==="hajimi"&&skill==="cleave"?(lang==="zh"?"星爆减速":"Nova Slow"):p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
                     <span className="text-muted">
                       {SKILL_INFO[skill].cost} {SKILL_INFO[skill].pool === "mana" ? copy.mana : copy.stam}
                     </span>
@@ -3156,7 +3283,7 @@ export function RogueGame() {
                 </div>
                 {game.focus === "tailor" && (
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    {CLASSES.filter((c) => c.id !== "fatfish" || fishUnlocked).map((c) => (
+                    {CLASSES.filter((c) => c.id==="hajimi"?catUnlocked:c.id !== "fatfish" || fishUnlocked).map((c) => (
                       <button
                         key={c.id}
                         type="button"
@@ -3530,7 +3657,7 @@ export function RogueGame() {
                   onClick={() => cast(skill)}
                   className="h-12 rounded-card bg-surface-2 px-2 text-left text-xs"
                 >
-                  <span className="block text-sm text-fg">{p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
+                  <span className="block text-sm text-fg">{p.classId==="hajimi"&&skill==="cleave"?(lang==="zh"?"星爆减速":"Nova Slow"):p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
                   <span className="text-muted">
                     {SKILL_INFO[skill].cost} {SKILL_INFO[skill].pool === "mana" ? copy.mana : copy.stam}
                   </span>
@@ -3539,6 +3666,9 @@ export function RogueGame() {
             </div>
           </>
         )}
+        {game&&p?.classId==="hajimi"&&!game.trial&&<button className="rounded-card border border-purple-400 p-3 text-purple-200" onClick={()=>{stickRef.current.toggleMode=true}}>
+          {lang==="zh"?(game.starMode?"远程 · 彗星":"近战 · 星爪")+"　切换形态 V":(game.starMode?"Comet":"Claws")+" · Switch V"}
+        </button>}
         {game && game.actors.find((a) => a.id === game.playerId)?.classId === "fatfish" && (
           <div className="flex items-center justify-between rounded-card border border-[#8299b5]/40 bg-[#182333]/70 px-3 py-2">
             <div>

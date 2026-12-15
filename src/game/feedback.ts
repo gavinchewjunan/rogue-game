@@ -4,6 +4,7 @@ const voices: Record<ClassId,[OscillatorType,number,number,number]> = {
   knight:["triangle",570,132,.12], archer:["sine",1000,245,.075],
   wizard:["sine",387,980,.17], assassin:["sawtooth",720,115,.055],
   cleric:["sine",880,660,.23], berserker:["triangle",165,43,.15],
+  hajimi:["sine",1046,523,.15],
   fatfish:["square",352,228,.09],
 };
 let nextSound = 0;

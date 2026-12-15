@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  nextWave, blessings, chooseBlessing, pairs, schools, dodgeCost, redrawBlessings,
+  nextWave, blessings, chooseBlessing, pairs, rarity, schools, dodgeCost, redrawBlessings,
   extract,
   adoptPet,
   upgradeHearth,
@@ -1375,6 +1375,25 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.beginPath();c.arc(x,y,tile*(.32+.5*Math.max(0,r.due-time)),0,Math.PI*2);c.stroke();
     c.fillStyle="#ffdb6e";c.textAlign="center";c.font="bold 20px system-ui";c.fillText("!",x,y+6);
   }
+  for(const f of g.fusionFx??[]){
+    const u=Math.max(0,Math.min(1,1-(f.until-time)/.36));
+    const palette=["#ffdd75","#90ceff","#7af7ca","#ff9148","#93f6ff","#ffe698","#ed7fb5","#ae9afd","#d5bcff","#ff9e74"];
+    const r=tile*(.26+.72*u);
+    c.save();
+    c.translate(ox+(f.x+.5)*tile,oy+(f.y+.5)*tile);
+    c.rotate((f.pair%2?1:-1)*u*1.8);
+    c.globalAlpha=(1-u)*.8;c.strokeStyle=palette[f.pair]??"#fff";c.lineWidth=2;
+    const steps=3+f.pair%5;
+    for(let k=0;k<steps;k++){
+      c.rotate(2*Math.PI/steps);
+      c.beginPath();
+      if(f.pair<3||f.pair===8)c.arc(0,0,r,0,4.5/steps);
+      else if(f.pair===4||f.pair===9){c.moveTo(r*.48,0);c.lineTo(r,-3);c.lineTo(r*1.1,0);c.lineTo(r,3);c.closePath();}
+      else {c.moveTo(r*.6,0);c.lineTo(r,-4);c.lineTo(r*1.2,2);}
+      c.stroke();
+    }
+    c.restore();
+  }
   for (const arc of g.arcs??[]) {
     c.save();
     c.globalAlpha=Math.max(0,Math.min(1,(arc.until-time)/.12));
@@ -1391,7 +1410,7 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
   if (g.combo) {
     const {count,limit,until}=g.combo;
     const full=count===limit;
-    const remaining=(until-time)/(g.actors.find(a=>a.id===g.playerId)?.classId==="fatfish"?1.55:1.05);
+    const remaining=(until-time)/((g.runes?.includes(46) ? .6 : 0)+(g.actors.find(a=>a.id===g.playerId)?.classId==="fatfish"?1.55:1.05));
     c.save();
     c.translate(w/2,h/2+tile*.96);
     c.globalAlpha=Math.min(1,Math.max(0,remaining*5));
@@ -2159,7 +2178,52 @@ function WeaponBadge({weapon:w}:{weapon:Game["actors"][number]["weapon"]}){
     <path d="M16 12 19 16 16 20 13 16Z" fill={jewel} stroke="#fff" strokeWidth=".6"/>
   </svg>;
 }
+function BlessingBook({lang,runes}:{lang:Lang;runes:number[]}) {
+  const zh=lang==="zh";
+  const [tab,setTab]=useState(-1);
+  const tabs=[zh?"全部":"All",...schools.map(s=>s[zh?0:1]),zh?"本局":"Owned",zh?"融合":"Fusions"];
+  return <div className="flex max-h-[82dvh] flex-col text-sm">
+    <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+      <h2 className="font-display text-xl text-amber-200">{zh?"祝福图鉴":"Blessing codex"} · {blessings.length}</h2>
+      <form method="dialog"><button className="rounded border border-white/20 px-3 py-1">{zh?"返回":"Back"} ×</button></form>
+    </div>
+    <div className="flex flex-wrap gap-1 p-3">{tabs.map((label,i)=>
+      <button type="button" key={label} aria-pressed={tab===i-1} onClick={()=>setTab(i-1)}
+        className={tab===i-1?"rounded bg-amber-200 px-3 py-1 text-black":"rounded bg-white/5 px-3 py-1 text-slate-200"}>{label}</button>)}</div>
+    <div key={tab} className="grid min-h-0 gap-2 overflow-y-auto px-4 pb-5 sm:grid-cols-2">
+      {tab===6&&!runes.length&&<p>{zh?"本次远征尚未选择祝福。":"No blessings taken this run."}</p>}
+      {tab===7?pairs.map(([a,b,cn,en,desc,detail])=>
+        <article key={en} className="rounded-lg border border-white/10 bg-white/5 p-3">
+          <strong className="text-amber-200">{runes.includes(a)&&runes.includes(b)?"✦ ":""}{zh?cn:en}</strong>
+          <div className="my-1 text-xs text-teal-200">{[a,b].map(n=>(runes.includes(n)?"✓ ":"")+blessings[n][zh?0:1]).join(" + ")}</div>
+          <p>{zh?desc:detail}</p>
+        </article>):blessings.map((b,n)=>{
+          const count=runes.filter(id=>id===n).length;
+          if(tab===6?!count:tab>=0&&(n<6||n%6!==tab))return null;
+          const school=n>=6?schools[n%6]:null;
+          return <article key={n} className="rounded-lg border border-white/10 bg-white/5 p-3" style={{borderLeft:"3px solid "+(school?.[2]??"#ccb997")}}>
+            <div className="flex justify-between gap-2"><strong>{b[zh?0:1]} {count>0?"✓ ×"+count:""}</strong>
+              <span className="text-xs" style={{color:tierColor(n)}}>{school?school[zh?0:1]+" · ":""}{rarity(n,zh)}</span></div>
+            <p className="mt-1 text-slate-300">{b[zh?2:3]}</p>
+          </article>;
+        })}
+    </div>
+  </div>;
+}
+function tierColor(id:number){
+  return id>=48?"#cfadff":id>=24?"#bad7ef":id>=18?"#ff93a8":id>=12?"#ffda7b":"#bad7ef";
+}
+
 export function RogueGame() {
+  const book=useRef<HTMLDialogElement>(null);
+  const [reading,setReading]=useState(false);
+  const openBook=()=>{
+    keysRef.current.clear();
+    stickRef.current={x:0,y:0,dodge:false,skill:null,interact:false,toggleMode:false,pointer:false};
+    book.current?.showModal();
+    setReading(true);
+  };
+
   const [game, setGame] = useState<Game | null>(null);
   const [started, setStarted] = useState(false);
   const [klass, setKlass] = useState<ClassId>("knight");
@@ -2261,9 +2325,17 @@ export function RogueGame() {
   }, []);
 
   useEffect(() => {
-    if (!started) return;
+    if (!started) {
+      const show = (e:KeyboardEvent) => {
+        if (!book.current?.open && e.key.toLowerCase()==="b" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) openBook();
+      };
+      window.addEventListener("keydown",show);
+      return ()=>window.removeEventListener("keydown",show);
+    }
     const down = keysRef.current;
     const onDown = (e: KeyboardEvent) => {
+      if(book.current?.open)return;
+      if(e.key.toLowerCase()==="b"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){e.preventDefault();openBook();return;}
       const draft=gameRef.current?.draft;
       if(draft){
         if(e.key==="Tab"||e.key==="Enter"||e.key===" ")return;
@@ -2317,7 +2389,7 @@ export function RogueGame() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const g = gameRef.current;
-      if (!document.hidden && g && !g.over && !g.draft) {
+      if (!document.hidden && !book.current?.open && g && !g.over && !g.draft) {
         if (!stickRef.current.pointer) {
           let x = 0;
           let y = 0;
@@ -2407,6 +2479,10 @@ export function RogueGame() {
 
   return (
     <div className="rogue flex min-h-dvh flex-col bg-bg text-fg lg:flex-row">
+      <dialog ref={book} aria-label={lang==="zh"?"祝福图鉴":"Blessing codex"} onClose={()=>setReading(false)}
+        className="m-auto w-[min(94vw,740px)] rounded-xl border border-amber-200/40 bg-[#161322] p-0 text-white backdrop:bg-black/80">
+        {reading&&<BlessingBook lang={lang} runes={game?.runes??[]}/>}
+      </dialog>
       <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 lg:hidden">
         <div>
           <p className="font-display text-xl leading-none">Rogue</p>
@@ -2452,6 +2528,7 @@ export function RogueGame() {
                     <button type="button" onClick={tapSecretTitle} className="pixel-title mt-2 block font-display text-5xl leading-none tracking-[0.12em] sm:text-6xl" aria-label="Rogue title" title={lang === "zh" ? "旧标题似乎藏着秘密……" : "The old title seems to hide a secret…"}>ROGUE</button>
                     <p className="mt-3 max-w-sm text-xs leading-6 text-[#c4b39a]">{lang === "zh" ? "深入被遗忘的地库，在余烬与阴影之间书写你的传说。" : "Descend into a forgotten vault. Carve your legend between ember and shadow."}</p>
                   </div>
+                  <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={openBook}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
                   <LangSwitch lang={lang} onPick={pickLang} />
                 </div>
                 <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
@@ -2555,6 +2632,7 @@ export function RogueGame() {
             <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-amber-300/40 bg-[#161322] p-4 shadow-2xl">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-xl text-amber-200">{lang==="zh"?"选择祝福":"Choose a blessing"}</h2>
+                <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={openBook}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
                 <button type="button" disabled={game.redrawn} className="rounded border border-amber-300/40 px-2 py-1 text-xs text-amber-100 disabled:opacity-40" onClick={()=>apply(redrawBlessings)}>{game.redrawn?(lang==="zh"?"已替换":"Used"):(lang==="zh"?"换一组 [R]":"Redraw [R]")}</button>
               </div>
               <p className="my-2 text-xs text-[#c2b7cf]">{lang==="zh"?"仅本次远征有效 · 按 1–3 选择 · 可换一组":"This run only · Pick 1–3 · One redraw"}</p>
@@ -2564,12 +2642,12 @@ export function RogueGame() {
               {game.draft.map((id,index)=>{
                 const boon=blessings[id]!;
                 const school=id<6?null:schools[id%6];
-                const tag=lang==="zh"?(id<6?"基础":id<12?"流派":id<18?"传说":"诅咒"):(id<6?"Core":id<12?"Path":id<18?"Legendary":"Curse");
+                const tag=rarity(id,lang==="zh");
                 const combos=pairs.filter(([a,b])=>id===a||id===b);
                 const zh=lang==="zh";
                 const level=(game.runes??[]).filter(i=>i===id).length+1;
                 return <button type="button" key={id} style={{borderLeft:"3px solid "+(school?.[2]??"#c0b493")}} className="mt-2 block w-full rounded-lg border border-white/15 bg-white/5 p-3 text-left hover:border-amber-300 focus-visible:outline-amber-200" onClick={()=>apply(g=>chooseBlessing(g,id))}>
-                  <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span style={{color:id>=18?"#ff93a8":id>=12?"#ffda7b":school?.[2]}}>{school?school[zh?0:1]+" · "+tag:tag+" Lv. "+level}</span></span>
+                  <span className="flex justify-between text-sm font-bold text-amber-200"><span>{index+1} · {boon[lang==="zh"?0:1]}</span><span style={{color:tierColor(id)}}>{school?school[zh?0:1]+" · "+tag:tag+" Lv. "+level}</span></span>
                   <span className="block text-sm text-white">{boon[lang==="zh"?2:3]}</span>
                   {combos.map(pair=>{
                     const mate=pair[0]===id?pair[1]:pair[0];
@@ -3079,6 +3157,7 @@ export function RogueGame() {
         <button type="button" className="btn-ember hidden h-12 rounded-card bg-ember font-medium text-bg lg:block" onClick={() => (stickRef.current.dodge = true)}>
           {lang === "zh" ? "闪避（空格）" : "Dodge (Space)"}
         </button>
+        <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={openBook}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
         <div className="flex gap-2 text-xs">
           {(["sound","shake"] as const).map(key => (
             <button type="button" key={key} aria-pressed={settings[key]} onClick={()=>toggleFeedback(key)}

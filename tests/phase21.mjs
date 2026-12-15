@@ -23,19 +23,19 @@ function arena(id="knight"){
   return g;
 }
 const {rollDraft,redrawBlessings,blessings,pairs,dodgeCost,extract}=await import("../src/game/dungeon.ts");
-assert.equal(blessings.length,24);
+assert.equal(blessings.length,60);
 assert.equal(pairs.length,10);
 const seen=new Set();
 for(let i=0;i<1000;i++){
   const runes=Array.from({length:i%19},(_,j)=>6+j);
   const draft=rollDraft({runes,wave:i%10+1});
-  const g={runes,draft,wave:4};
+  const g={runes,draft,wave:4,actors:[]};
   const reroll=redrawBlessings(g);
   assert.equal(redrawBlessings(reroll),reroll);
   assert.equal(new Set([...draft,...reroll.draft]).size,6);
   for(const group of [draft,reroll.draft]){
     assert.equal(group.length,3);
-    assert.ok(group.filter(n=>n>=18).length<=1);
+    assert.ok(group.filter(n=>n>=18&&n<24).length<=1);
     for(const id of group){
       seen.add(id);
       assert.ok(!runes.includes(id)&&blessings[id]);
@@ -44,7 +44,7 @@ for(let i=0;i<1000;i++){
   assert.equal(chooseBlessing(g,999),g);
   assert.equal(chooseBlessing(g,draft[0]).runes.at(-1),draft[0]);
 }
-assert.equal(seen.size,24);
+assert.equal(seen.size,60);
 for(const id of seen){
   let g=arena();g.runes=[id];
   for(let i=0;i<100;i++)g=tick(g);
@@ -66,3 +66,38 @@ assert.equal(g.draft.length,3);
 assert.equal(g.actors[0].hp,g.actors[0].maxHp-4);
 assert.equal(tick(g),g);
 console.log("Draft, redraw, all cards, extraction, fusion, wave heal and pause passed");
+const {rarity}=await import("../src/game/dungeon.ts");
+for (const [tier,count] of Object.entries({Basic:36,Epic:12,Legendary:6,Curse:6}))
+  assert.equal(blessings.filter((_,i)=>rarity(i,false)===tier).length,count);
+let seed=9187;
+Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+for(const wave of [1,4,12]){
+  const rates={};let link=0;
+  for(let i=0;i<5000;i++){
+    const draft=rollDraft({wave,runes:[6]});
+    for(const n of draft){
+      const name=rarity(n,false);
+      rates[name]=(rates[name]??0)+1;
+    }
+    if(draft.some(n=>[7,8,11].includes(n)))link++;
+  }
+  assert.ok(link>1500);
+  console.log(wave,rates,"matches",link);
+}
+for(let school=0;school<6;school++){
+  let g=arena();g.runes=[6+school,24+school,48+school];
+  g.actors.push({...g.actors[1],id:999,x:g.actors[1].x+1});
+  for(let i=0;i<600;i++){
+    g.actors[1].x=g.actors[0].x+.5;
+    g=tick(g);
+    assert.ok((g.fusionFx??[]).length<=8);
+  }
+  console.log("school",school,"10s total damage",10000-g.actors[1].hp-g.actors[2].hp);
+}
+const full={wave:45,runes:Array.from({length:54},(_,i)=>i+6)};
+const offer=rollDraft(full);
+assert.equal(new Set([...offer,...rollDraft(full,offer)]).size,6);
+g=arena();g.wave=5;g.draft=[59,11,37];g.actors[0].hp-=12;g.actors[0].mana=0;
+assert.equal(chooseBlessing(g,59).actors[0].hp,g.actors[0].maxHp-2);
+assert.equal(chooseBlessing(g,11).actors[0].hp,g.actors[0].maxHp-8);
+assert.equal(g.actors[0].hp,g.actors[0].maxHp-12);

@@ -40,7 +40,7 @@ import {
   tendPlot,
   wager,
   META_TRACKS,
-  buyMeta,
+  offerEmbers, equipFromBag,
   loadMeta,
   metaCost,
   liveTick,
@@ -1127,7 +1127,7 @@ const harbor = loadCanvasImage("/spring-harbor.webp");
 const roomAtlas=loadCanvasImage("/harbor-rooms.webp");
 const arenaAtlas=loadCanvasImage("/regional-arenas.webp");
 const roomInfo=[
-  ["hearth","炉火小屋","Hearth","使用炉火","Use hearth"],
+  ["hearth","炉火小屋","Hearth","炉火与余烬雕像","Hearth & shrine"],
   ["shop","海湾商店","Market","交易","Trade"],
   ["tailor","换角大厅","Guild","切换职业","Change class"],
   ["casino","紫藤厅","Casino","入座","Play"],
@@ -1286,6 +1286,7 @@ function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number,lodge?:H
   const px=span*room.x,py=span*room.y;
   c.fillStyle="#1c0e295e";c.beginPath();c.ellipse(px,py,size*.37,size*.09,0,0,Math.PI*2);c.fill();
   drawGlyph(c,"player",player.classId,px,py-size*.39,size,player.rank,t,0,g.fatfishMode??"melee",room.walking?"run":"idle",room.facing);
+  drawVitals(c,player,px,py-size*1.23);
   c.textAlign="center";c.font="bold "+Math.max(13,Math.floor(span*.029))+"px system-ui";
   const name=roomInfo[i][g.lang==="zh"?1:2];
   c.strokeStyle="#241326";c.lineWidth=5;c.strokeText(name,span/2,span*.08);
@@ -1962,6 +1963,7 @@ function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
   c.save();if(a.inv)c.globalAlpha=.6+.25*Math.cos(t*32);
   drawGlyph(c,"player",p.classId,heroX,ground-s*.39-a.height*bh*.48,s,p.rank,t,1-a.cool/.42,"melee",a.cool>0?"attack":a.moving||run?"run":"idle",a.left&&a.cool<=0);
   c.restore();
+  drawVitals(c,p,heroX,ground-s*1.2-a.height*bh*.48);
 }
 
 const terrainArt=loadCanvasImage("/terrain.webp");
@@ -2057,6 +2059,21 @@ function paintTerrain(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:nu
       }
     }
   }
+  c.restore();
+}
+
+function drawVitals(c:CanvasRenderingContext2D,p:Game["actors"][number],x:number,y:number){
+  const width=52;
+  c.save();
+  c.translate(Math.round(x)-width/2,Math.max(3,Math.round(y)-14));
+  c.shadowBlur=0;
+  const meter=(offset:number,value:number,max:number,color:string)=>{
+    c.fillStyle="#100f1eee";c.fillRect(-1,offset-1,width+2,5);
+    c.fillStyle=color;c.fillRect(0,offset,Math.round(width*Math.min(1,Math.max(0,value/Math.max(1,max)))),3);
+  };
+  meter(0,p.hp,p.maxHp,"#ff6462");
+  if(p.maxMana>0)meter(5,p.mana,p.maxMana,"#63cfff");
+  if(p.stamina<p.maxStamina-.001)meter(10,p.stamina,p.maxStamina,"#ffc260");
   c.restore();
 }
 
@@ -2776,9 +2793,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lod
   ctx.fillStyle = PARCHMENT;
   ctx.fillRect(mx + p.x * cell-(town?1:0), my + p.y * cell-(town?1:0), cell - 1, cell - 1);
 
-  // The React HUD already presents HP / stamina consistently for every
-  // class. Do not paint a second set into the world canvas: it can appear
-  // detached from the selected hero on narrow or scaled layouts.
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
@@ -2790,6 +2805,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lod
   if(!town)paintCompanion(ctx,g,ox,oy,tile,fullFx&&!auraMotion?.matches);
   if(!town)paintUltimate(ctx,g,ox,oy,tile);
   if(!town&&!g.fork) combatOverlay(ctx,g,w,h,ox,oy,tile,fullFx);
+  drawVitals(ctx,p,ox+(p.x+(town?0:.5))*tile,oy+(p.y+(town?-1.27:-.39))*tile);
   const travel=g.fork?.travel;
   if(travel){
     ctx.save();
@@ -2858,7 +2874,7 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
       <div className="mb-1 flex justify-between text-xs text-muted">
         <span>{label}</span>
         <span>
-          {value}/{max}
+          {Math.ceil(value*10)/10}/{max}
         </span>
       </div>
     <div className="meter">
@@ -3170,7 +3186,46 @@ export function RogueGame() {
     setSettings(feedback.current);
     if (key==="sound" && feedback.current.sound) blip(440);
   };
-  const [gearOpen, setGearOpen] = useState(false);
+  const overlay=useRef<HTMLDialogElement>(null);
+  const [panel,setPanel]=useState<"pause"|"pack">("pause");
+  const [choosing,setChoosing]=useState(false);
+  const [replaceSave,setReplaceSave]=useState(false);
+  const [dragging,setDragging]=useState(false);
+  const timers=useRef<number[]>([]);
+  const zh=lang==="zh";
+  function resetInput(){
+    keysRef.current.clear();
+    exitStar.current=endlessStar.current=false;
+    stickRef.current={awaken:false,x:0,y:0,dodge:false,skill:null,interact:false,toggleMode:false,pointer:false};
+  }
+  function showPanel(kind:"pause"|"pack"){
+    const g=gameRef.current;
+    if(!g||g.over||g.draft||book.current?.open||ceremony.current?.open)return;
+    resetInput();setBag(null);setDragging(false);setGame(g);setPanel(kind);
+    setChest(loadChest());
+    overlay.current?.showModal();
+  }
+  function returnTitle(){
+    const g=gameRef.current;
+    if(g&&!g.over&&!saveProgress(g)){setSaveFailed(true);return;}
+    timers.current.forEach(id=>window.clearTimeout(id));timers.current=[];
+    resetInput();overlay.current?.close();
+    setCaseOpening(false);setCaseReveal(false);setFishingStage("idle");
+    setHasSave(loadProgress()!=null);setSaveFailed(false);
+    setBag(null);setChoosing(false);setReplaceSave(false);
+    gameRef.current=null;setGame(null);setStarted(false);
+    previousPlayerSample=null;playerMotionUntil=0;
+  }
+  function worship(id:MetaId){
+    const g=gameRef.current;
+    if(!g)return;
+    const next=offerEmbers(g,id);
+    if(next!==g){
+      gameRef.current=next;setGame(next);setMeta(loadMeta());
+      setSaveFailed(!saveProgress(next));
+      if(feedback.current.sound)blip(520);
+    }
+  }
   const [hasSave, setHasSave] = useState(() => loadProgress() != null);
   const [home, setHome] = useState<Home>(loadHome);
   const lodge=useRef(home);
@@ -3266,14 +3321,11 @@ export function RogueGame() {
   }, []);
 
   const apply = useCallback((fn: (g: Game) => Game, tone = 180) => {
-    setGame((g) => {
-      const base = gameRef.current ?? g;
-      if (!base || base.over) return base;
-      const next = fn(base);
-      gameRef.current = next;
-      blip(next.over ? 90 : tone);
-      return { ...next, shake: 0 };
-    });
+    const base=gameRef.current;
+    if(!base||base.over)return;
+    const next=fn(base);
+    gameRef.current=next;setGame(next);
+    if(feedback.current.sound)blip(next.over?90:tone);
   }, []);
 
   const cast = useCallback((skill: SkillId) => {
@@ -3291,11 +3343,21 @@ export function RogueGame() {
     const down = keysRef.current;
     const onDown = (e: KeyboardEvent) => {
       if(book.current?.open||ceremony.current?.open)return;
+      if(overlay.current?.open){
+        if(e.key==="Tab"&&overlay.current.dataset.panel==="pack"){
+          e.preventDefault();if(!e.repeat)overlay.current.close();
+        }
+        return;
+      }
+      if(e.key==="Escape"&&!e.repeat&&!gameRef.current?.draft){
+        e.preventDefault();showPanel("pause");return;
+      }
       if(e.key.toLowerCase()==="b"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){e.preventDefault();openBook();return;}
       if(gameRef.current?.draft)return;
+      if(gameRef.current?.over)return;
       if (e.key === "Tab") {
         e.preventDefault();
-        setGearOpen((open) => !open);
+        if(!e.repeat)showPanel("pack");
         return;
       }
       const key = e.key.toLowerCase();
@@ -3305,7 +3367,6 @@ export function RogueGame() {
       if (key === "e" && !e.repeat) stickRef.current.interact = true;
       if(gameRef.current?.trial){
         if(key==="r"&&!e.repeat)endlessStar.current=true;
-        if(key==="escape"&&!e.repeat)exitStar.current=true;
         return;
       }
       if(key==="f"&&!e.repeat&&!e.ctrlKey&&!e.metaKey)stickRef.current.awaken=true;
@@ -3343,7 +3404,7 @@ export function RogueGame() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const g = gameRef.current;
-      if (!document.hidden && !book.current?.open && !ceremony.current?.open && g && !g.over && !g.draft) {
+      if (!document.hidden && !overlay.current?.open && !book.current?.open && !ceremony.current?.open && g && !g.over && !g.draft) {
         if (!stickRef.current.pointer) {
           let x = 0;
           let y = 0;
@@ -3367,13 +3428,13 @@ export function RogueGame() {
         const trialChanged=next.trial?.stage!==g.trial?.stage;
         if(trialChanged){
           release();
-          setGearOpen(false);
+          
           previousPlayerSample=null;
           playerMotionUntil=0;
           if(next.trial?.stage==="won")setCatUnlocked(true);
         }
         if(g.fork?.travel&&!next.fork){
-          down.clear();setGearOpen(false);
+          down.clear();
           if(next.zone==="town"){
             const saved=saveProgress(next);
             setSaveFailed(!saved);
@@ -3382,7 +3443,7 @@ export function RogueGame() {
           if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
             canvasRef.current?.animate([{filter:"brightness(0)"},{filter:"brightness(1)"}],{duration:310,easing:"ease-out"});
         }
-        if(next.draft||(!g.rest&&next.rest)){down.clear();setGearOpen(false);}
+        if(next.draft||(!g.rest&&next.rest)){down.clear();}
         gameRef.current = next;
         const canvas = canvasRef.current;
         if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0,feedback.current.fullFx,lodge.current);
@@ -3457,7 +3518,7 @@ export function RogueGame() {
   const onStairs = game && p ? game.tiles[tileIndex(p.x, p.y)] === 2 : false;
 
   return (
-    <div className="rogue flex min-h-dvh flex-col bg-bg text-fg lg:flex-row">
+    <div className="rogue expedition bg-bg text-fg">
       {game?.lootFx&&game.zone==="town"&&<LootReveal key={game.lootFx.item.id} it={game.lootFx.item} lang={lang}/>}
       <style>{`@keyframes relicOpen{0%{opacity:0;transform:translateY(14px)}12%,85%{opacity:1;transform:none}100%{opacity:0}}
       @keyframes crownRise{0%{transform:scale(.2) rotate(-25deg);filter:brightness(4)}65%{transform:scale(1.16);filter:brightness(1.7)}100%{transform:none;filter:none}}
@@ -3513,23 +3574,15 @@ export function RogueGame() {
       <dialog ref={ceremony} className="rogue-modal" aria-label={lang==="zh"?"融合仪式":"Fusion ritual"} onClose={()=>setReveal(null)}>
         {reveal&&<Rite data={reveal} zh={lang==="zh"} done={()=>ceremony.current?.close()}/>}
       </dialog>
-      <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3 lg:hidden">
-        <div>
-          <p className="font-display text-xl leading-none">Rogue</p>
-          <p className="text-xs text-muted">
-            {p ? actorLabel(p, lang) : copy.tag} · {game?.zone === "town" ? (lang === "zh" ? "城镇" : "Town") : lang === "zh" ? `第 ${game?.wave ?? 1} 波` : `wave ${game?.wave ?? 1}`}
-          </p>
-        </div>
-        <LangSwitch lang={lang} onPick={pickLang} />
-      </header>
 
-      <div className="stage relative min-h-[42vh] flex-1 lg:min-h-dvh">
+
+      <div className="stage relative">
         {started && saveFailed && <p role="alert" className="pointer-events-none absolute inset-x-0 top-2 z-50 bg-black/90 p-2 text-center text-amber-200">
           {lang === "zh" ? "保存失败，请检查浏览器存储空间。游戏会自动重试。" : "Save failed. Check browser storage. Retrying automatically."}
         </p>}
         <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" /> 
         {game?.trial&&<div className="absolute inset-x-0 bottom-1 z-40 flex justify-center gap-2 text-sm text-white">
-          <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"} · Esc</button>
+          <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"}</button>
           {["run","duel"].includes(game.trial.stage)&&<button className="touch-none rounded bg-violet-700 px-4 py-2" onPointerDown={()=>{stickRef.current.dodge=true}}>{lang==="zh"?"跳跃":"Jump"} · Space</button>}
           {["ready","result","won"].includes(game.trial.stage)&&<button className="rounded bg-violet-700 px-3 py-2" onClick={()=>{endlessStar.current=true}}>{lang==="zh"?"无尽跑酷":"Endless"} · R</button>}
           {game.trial.stage!=="run"&&<button className="rounded bg-amber-200 px-4 py-2 text-black" onClick={()=>{stickRef.current.interact=true}}>{game.trial.stage==="ready"?(lang==="zh"?"挑战":"Duel"):game.trial.stage==="result"?(lang==="zh"?"返回":"Back"):game.trial.stage==="duel"?(lang==="zh"?"攻击":"Hit"):(lang==="zh"?"互动":"Action")} · E</button>}
@@ -3554,68 +3607,43 @@ export function RogueGame() {
             <OrbStrip game={game} zh={lang==="zh"} open={()=>openBook(pairs.some((_,i)=>canFuse(game,i))?7:6)}/>
           </div>
         )}
-        {!started && (
-          <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-[#080604]/78 p-3 backdrop-blur-sm sm:p-6">
-            <div className="rogue-title-screen pixel-panel panel grid w-full max-w-6xl gap-0 overflow-hidden border border-line bg-surface lg:grid-cols-[0.88fr_1.12fr]">
-              <section className="title-hero relative flex min-h-[260px] flex-col justify-between overflow-hidden p-6 sm:p-8">
-                <div className="relative z-10 flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-[0.38em] text-[#d9ad70]">{lang === "zh" ? "余烬之下 · 地牢传说" : "LEGENDS BENEATH THE EMBERS"}</p>
-                    <button type="button" onClick={tapSecretTitle} className="pixel-title mt-2 block font-display text-5xl leading-none tracking-[0.12em] sm:text-6xl" aria-label="Rogue title" title={lang === "zh" ? "旧标题似乎藏着秘密……" : "The old title seems to hide a secret…"}>ROGUE</button>
-                    <p className="mt-3 max-w-sm text-xs leading-6 text-[#c4b39a]">{lang === "zh" ? "深入被遗忘的地库，在余烬与阴影之间书写你的传说。" : "Descend into a forgotten vault. Carve your legend between ember and shadow."}</p>
-                  </div>
-                  <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
-                  <LangSwitch lang={lang} onPick={pickLang} />
-                </div>
-                <div className="title-character relative z-10 flex flex-1 items-center justify-center py-4">
-                  <div className="title-character-glow" />
-                  <HeroPortrait id={klass}/>
-                </div>
-                <div className="relative z-10 flex items-end justify-between gap-3">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-[0.25em] text-[#d9ad70]">{lang === "zh" ? "当前英雄" : "SELECTED HERO"}</p>
-                    <p className="mt-1 font-display text-3xl leading-none text-[#f1dfc1]">{className(klass, lang)}</p>
-                    <p className="mt-2 max-w-xs text-xs leading-5 text-[#b9a58b]">{classBlurb(klass, lang)}</p>
-                  </div>
-                  <span className="mb-1 rounded-full border border-[#d9ad70]/35 bg-black/25 px-3 py-1 text-[10px] tracking-[0.18em] text-[#d9ad70]">{klass === "fatfish" || klass==="hajimi" ? "SECRET" : "ADVENTURER"}</span>
-                </div>
-                {fishUnlocked && <p className="relative z-10 mt-3 text-xs font-semibold text-sky-300">{lang === "zh" ? "彩蛋已解锁：大肥鱼！" : "Easter egg unlocked: Big Fat Fish!"}</p>}
-                <div className="title-ornament" />
-              </section>
-              <section className="title-selection p-5 sm:p-8">
-                <div className="flex items-end justify-between gap-3">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-[0.3em] text-[#d9ad70]">{lang === "zh" ? "集结你的队伍" : "ASSEMBLE YOUR HERO"}</p>
-                    <h2 className="mt-2 font-display text-3xl leading-none text-[#f1dfc1]">{lang === "zh" ? "选择职业" : "Choose your class"}</h2>
-                  </div>
-                  <span className="text-xs text-muted">{CLASSES.filter((c) => c.id==="hajimi"?catUnlocked:c.id !== "fatfish" || fishUnlocked).length} {lang === "zh" ? "位英雄" : "HEROES"}</span>
-                </div>
-                <p className="mt-3 text-xs leading-5 text-muted">{copy.pick}</p>
-                <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {!started&&<div className="haven">
+          <div className="haven-tools"><button onClick={()=>openBook()}>{zh?"祝福图鉴":"Codex"} · B</button><LangSwitch lang={lang} onPick={pickLang}/></div>
+          {!choosing?<section className="landing">
+            <div className="kicker">✦　{zh?"暮港传说":"THE EMBER HARBOR"}　✦</div>
+            <button onClick={tapSecretTitle} aria-label="Rogue" className="wordmark">ROGUE</button>
+            <div className="filigree">◆</div>
+            <div className="landing-actions">
+              {hasSave&&<button className="gilt" onClick={resume}>{zh?"继续冒险":"Continue"}</button>}
+              <button className={hasSave?"":"gilt"} onClick={()=>setChoosing(true)}>{zh?"新的旅程":"New adventure"}</button>
+              {fishUnlocked&&<small>{zh?"大肥鱼已解锁":"Big Fat Fish unlocked"}</small>}
+            </div>
+          </section>:<section className="roster">
+            <div className="effigy">
+              <div className="kicker">{zh?"冒险者档案":"HERO PROFILE"}</div>
+              <HeroPortrait id={klass}/>
+              <h2>{className(klass,lang)}</h2>
+              <p>{classBlurb(klass,lang)}</p>
+            </div>
+            <div className="choices">
+              <button onClick={()=>{setChoosing(false);setReplaceSave(false)}}>‹　{zh?"主界面":"Main menu"}</button>
+              <h2>{zh?"选择冒险者":"Choose your hero"}</h2>
+              <div className="portraits">
                   {CLASSES.filter((c) => c.id==="hajimi"?catUnlocked:c.id !== "fatfish" || fishUnlocked).map((c) => (
-                    <button key={c.id} type="button" onClick={() => setKlass(c.id)} className={`hero-class-card ${klass === c.id ? "is-selected" : ""}`}>
+                    <button key={c.id} type="button" onClick={() => {setKlass(c.id);setReplaceSave(false)}} aria-pressed={klass===c.id} className={`portrait ${klass === c.id ? "is-selected" : ""}`}>
                       <ClassBadge id={c.id} />
                       <span className="mt-2 block font-display text-lg leading-none text-[#ead8ba]">{className(c.id, lang)}</span>
-                      <span className="mt-1 block text-[10px] leading-4 text-[#a9967c]">{c.id === "fatfish" ? (lang === "zh" ? "秘藏角色 · 铁盆重击" : "Secret · Basin Crash") : classBlurb(c.id, lang)}</span>
-                      <span className="hero-class-check">{klass === c.id ? "✓" : "＋"}</span>
                     </button>
                   ))}
                 </div>
-                <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                  {hasSave && <button type="button" onClick={resume} className="title-secondary-action h-12">{lang === "zh" ? "继续冒险" : "Continue adventure"}</button>}
-                  <button type="button" onClick={() => begin(klass)} className="title-primary-action h-12 sm:col-span-2">
-                    {hasSave ? (lang === "zh" ? "使用此角色重新开始" : "Start a new run") : (lang === "zh" ? `开始冒险 · ${className(klass, lang)}` : `Begin adventure · ${className(klass, lang)}`)}
-                  </button>
-                </div>
-                <details className="mt-4">
-                  <summary className="cursor-pointer text-xs text-[#b9a58b]">{lang === "zh" ? "余烬升级 · 永久成长" : "Ember upgrades · Permanent growth"}</summary>
-                  <EmberShop lang={lang} meta={meta} onBuy={(id) => setMeta(buyMeta(id))} />
-                </details>
-                <p className="mt-4 border-t border-[#d9ad70]/15 pt-3 text-[10px] leading-5 text-[#8e7c66]">{lang === "zh" ? "WASD / 方向键移动 · 空格闪避 · Q / R 使用快捷药剂" : "WASD / Arrow keys to move · Space to dodge · Q / R to use quick items"}</p>
-              </section>
+
+              {replaceSave&&<p role="alert">{zh?"新旅程会覆盖当前角色存档，永久强化和家园保留。":"Starting over replaces this hero save. Shrine upgrades and home are kept."}</p>}
+              <button className="gilt" onClick={()=>{if(hasSave&&!replaceSave)setReplaceSave(true);else begin(klass)}}>
+                {replaceSave?(zh?"确认重新开始":"Confirm restart"):(zh?"进入海港":"Enter harbor")}
+              </button>
             </div>
-          </div>
-        )}
+          </section>}
+        </div>}
         {foe && p && (
           <div className="absolute inset-0 flex items-center justify-center bg-bg/80 p-4">
             <div className="w-full max-w-md rounded-card border border-line bg-surface p-5">
@@ -3666,7 +3694,7 @@ export function RogueGame() {
         {game&&p&&activeFight&&(
           <button type="button" onClick={()=>{stickRef.current.awaken=true;}} disabled={game.awake?!!game.spent:(game.charge??0)<100}
             title={game.awake?ultimates[p.classId][lang==="zh"?2:3]:awakenings[p.classId][lang==="zh"?2:3]}
-            className="absolute left-3 bottom-3 rounded-lg border bg-black/85 px-3 py-2 text-left text-xs font-bold tabular-nums"
+            className="awaken-btn absolute left-3 bottom-3 rounded-lg border bg-black/85 px-3 py-2 text-left text-xs font-bold tabular-nums"
             style={{color:urgent?"#ffbc70":awakenings[p.classId][4],borderColor:"currentColor",boxShadow:urgent||(game.charge??0)>=100?"0 0 12px currentColor":"none"}}>
             {game.awake?(game.spent?(lang==="zh"?"终极已释放":"Ultimate used"):ultimateName(game,p)+" [F]")+" · "+(Math.ceil(game.awake*10)/10).toFixed(1)+"s"
              :(game.charge??0)>=100?(lang==="zh"?"觉醒就绪 · 按 F":"Awaken ready · F"):awakenings[p.classId][lang==="zh"?0:1]+" · "+(game.charge??0)+"/100"}
@@ -3820,7 +3848,7 @@ export function RogueGame() {
                       <button type="button" disabled={game.gold < 0 || p.stamina < 2} className="h-11 w-full rounded-card bg-ember font-medium text-bg disabled:opacity-40" onClick={() => {
                         setFishingStage("waiting"); setFishingMessage("");
                         apply((g) => ({ ...g, messages: [lang === "zh" ? "鱼线划过夜色，落入潮汐。" : "The line arcs into the moonlit tide.", ...g.messages].slice(0, 8) }));
-                        window.setTimeout(() => setFishingStage((stage) => stage === "waiting" ? "bite" : stage), 1400 + Math.floor(Math.random() * 1500));
+                        timers.current.push(window.setTimeout(() => setFishingStage((stage) => stage === "waiting" ? "bite" : stage), 1400 + Math.floor(Math.random() * 1500)));
                       }}>
                         {lang === "zh" ? "抛竿 · 2 体力" : "Cast line · 2 stamina"}
                       </button>
@@ -3847,6 +3875,18 @@ export function RogueGame() {
                 )}
                 {game.focus === "hearth" && (
                   <div className="mt-3 space-y-2">
+                    <details className="shrine">
+                      <summary>
+                        <svg width="46" height="56" viewBox="0 0 46 56" aria-hidden="true">
+                          <path fill="#b39a80" d="M4 53v-5h4v-5h30v5h4v5M9 41l5-23 3-10 6-5 7 6 5 12 3 20Z"/>
+                          <path fill="#423548" d="M13 41l5-19-2-6 7-9 7 9-2 6 5 19M8 25l14 7 16-8-3 9-12 5-12-6Z"/>
+                          <path fill="#ffad52" d="M22 30q-7-3-2-10l1 4 4-10q7 12-1 16Z"/>
+                        </svg>
+                        <span>{zh?"供奉余烬雕像":"Ember shrine"}<small>{zh?"永久强化":"Permanent upgrades"} · {meta.embers} {zh?"余烬":"embers"}</small></span>
+                        <span>＋</span>
+                      </summary>
+                      <EmberShop lang={lang} meta={meta} onBuy={worship}/>
+                    </details>
                     {p&&<HearthGallery home={home} zh={lang==="zh"} labels={[weaponLabel(p.weapon,"zh"),weaponLabel(p.weapon,"en")]} update={setHome}/>}
                     <p className="text-xs text-muted">{lang === "zh" ? `站在炉边会回血。家园等级 ${home.homeLevel}/3 · 宠物羁绊 ${home.petBond}/10。` : `The hearth restores health. Home level ${home.homeLevel}/3 · pet bond ${home.petBond}/10.`}</p>
                     <p className="text-[11px] text-muted">{lang === "zh" ? `冒险记录：击败 ${home.totalKills} · 首领 ${home.bossKills} · 最深波次 ${home.bestWave}` : `Records: ${home.totalKills} foes · ${home.bossKills} bosses · best wave ${home.bestWave}`}</p>
@@ -3893,7 +3933,7 @@ export function RogueGame() {
                     <button type="button" disabled={caseOpening || game.gold < (caseTier === 1 ? 35 : 60)} className="h-11 w-full rounded-card bg-ember font-semibold text-bg disabled:opacity-40" onClick={() => {
                       setCaseOpening(true); setCaseReveal(false);
                       apply((g) => openCrate(g, caseTier));
-                      window.setTimeout(() => { setCaseOpening(false); setCaseReveal(true); }, 1900);
+                      timers.current.push(window.setTimeout(() => { setCaseOpening(false); setCaseReveal(true); }, 1900));
                     }}>{caseOpening ? (lang === "zh" ? "正在开启…" : "OPENING…") : (lang === "zh" ? "开启箱子" : "OPEN CASE")}</button>
                     <div className="flex gap-2">
                       <button type="button" className="h-10 flex-1 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => wager(g, 20))}>{lang === "zh" ? "骰子押注 20G" : "Dice bet · 20G"}</button>
@@ -3989,16 +4029,13 @@ export function RogueGame() {
                 {copy.deepest} {game.best}
                 {game.embersGained > 0 ? (lang === "zh" ? ` · 余烬 +${game.embersGained}` : ` · embers +${game.embersGained}`) : ""}
               </p>
-              <EmberShop lang={lang} meta={meta} onBuy={(id) => setMeta(buyMeta(id))} />
+
               <button type="button" onClick={() => begin(klass)} className="mt-5 h-12 w-full rounded-card bg-ember font-medium text-bg">
                 {copy.again}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setStarted(false);
-                  setGame(null);
-                }}
+                onClick={returnTitle}
                 className="mt-2 h-12 w-full rounded-card border border-line bg-surface-2 font-medium text-fg"
               >
                 {copy.another}
@@ -4008,16 +4045,126 @@ export function RogueGame() {
         )}
       </div>
 
-      <aside className="sheet flex max-h-[52vh] flex-col gap-3 overflow-auto border-t border-line bg-surface p-4 lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l">
-        <div className="hidden lg:block">
-          <div className="flex items-start justify-between gap-3">
-            <p className="font-display text-3xl leading-none">Rogue</p>
-            <LangSwitch lang={lang} onPick={pickLang} />
-          </div>
-          <p className="mt-1 text-xs text-muted">{p ? `${actorLabel(p, lang)} · ${weaponLabel(p.weapon, lang)}` : copy.vault}</p>
+      {started&&game&&p&&!game.over&&<>
+        <nav className="hud-nav">
+          <button onClick={()=>showPanel("pack")}>{zh?"装备":"Gear"} <kbd>Tab</kbd></button>
+          <button onClick={()=>showPanel("pause")}>{zh?"菜单":"Menu"} <kbd>Esc</kbd></button>
+        </nav>
+        {!game.focus&&!game.shopOpen&&!game.rest&&!game.talking&&!game.fork&&<div className="touch-controls">
+        <div className="flex items-center gap-3 lg:hidden">
+          <div
+            className="stick relative h-28 w-28 touch-none rounded-full bg-surface-2"
+            onPointerDown={(e) => {
+              (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+              stickRef.current.pointer = true;
+            }}
+            onPointerMove={(e) => {
+              if (!stickRef.current.pointer) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = (e.clientX - rect.left - rect.width / 2) / (rect.width / 2);
+              const y = (e.clientY - rect.top - rect.height / 2) / (rect.height / 2);
+              const len = Math.hypot(x, y) || 1;
+              const cap = Math.min(1, len);
+              stickRef.current.x = (x / len) * cap;
+              stickRef.current.y = (y / len) * cap;
+            }}
+            onPointerUp={() => {
+              stickRef.current.pointer = false;
+              stickRef.current.x = 0;
+              stickRef.current.y = 0;
+            }}
+            onPointerCancel={() => {
+              stickRef.current.pointer = false;
+              stickRef.current.x = 0;
+              stickRef.current.y = 0;
+            }}
+          />
+          <button type="button" className="btn-ember h-14 flex-1 rounded-card bg-ember font-medium text-bg" onClick={() => (stickRef.current.dodge = true)}>
+            {lang === "zh" ? "闪避" : "Dodge"}
+          </button>
         </div>
-        {p && (
-          <>
+
+          {!game.trial&&<div className="touch-actions">
+            <button onClick={()=>stickRef.current.interact=true}>{zh?"互动":"Use"}</button>
+            {p.skills.map((skill,i)=><button key={skill} onClick={()=>cast(skill)}>{i+1} · {skillName(skill,lang)}</button>)}
+            {["hajimi","fatfish"].includes(p.classId)&&<button onClick={()=>stickRef.current.toggleMode=true}>{zh?"切换形态":"Shift"}</button>}
+          </div>}
+        </div>}
+      </>}
+      <dialog className="folio" ref={overlay} data-panel={panel} aria-label={panel==="pack"?(zh?"装备":"Equipment"):(zh?"暂停":"Paused")}
+        onClose={()=>{setDragging(false);setBag(null)}}>
+        {game&&p&&<>
+          <div className="folio-head">
+            <h2>{panel==="pack"?(zh?"角色与背包":"Character & inventory"):(zh?"游戏暂停":"Paused")}</h2>
+            <button onClick={()=>overlay.current?.close()}>{zh?"关闭":"Close"} ×</button>
+          </div>
+          {panel==="pause"?<div className="pause-body">
+            <button className="gilt" onClick={()=>overlay.current?.close()}>{zh?"继续游戏":"Resume"}</button>
+            <div className="flex items-center justify-between"><span>{zh?"语言":"Language"}</span><LangSwitch lang={lang} onPick={pickLang}/></div>
+        <div className="flex gap-2 text-xs">
+          {(["sound","shake","fullFx"] as const).map(key => (
+            <button type="button" key={key} aria-pressed={settings[key]} onClick={()=>toggleFeedback(key)}
+              className="flex-1 rounded border border-line px-2 py-2 text-fg">
+              {key==="fullFx"?(lang==="zh"?"完整特效":"Full FX"):key==="sound" ? (lang==="zh"?"打击音":"Hit sounds") : (lang==="zh"?"震屏":"Shake")}
+              {" · "}{settings[key] ? (lang==="zh"?"开":"On") : (lang==="zh"?"关":"Off")}
+            </button>
+          ))}
+        </div>
+
+            <details><summary>{zh?"游戏教学":"How to play"}</summary>
+              <p>{zh?"WASD 或方向键移动，靠近敌人自动攻击。E 互动，空格闪避，1 / 2 施放技能，Q / R 使用道具，V 切换特殊形态。":"Move with WASD or arrows. Attack automatically in range. E interacts, Space dodges, 1 / 2 cast skills, Q / R use items, V changes special forms."}</p>
+              <p>{zh?"Tab 打开背包，拖装备到角色身上。红条为生命，蓝条为法力，体力消耗时出现橙条。到炉火小屋供奉雕像可永久强化。":"Tab opens your pack. Drag gear onto the hero. Red shows life, blue shows mana and amber appears as stamina drains. Offer embers at the hearth shrine for permanent upgrades."}</p>
+        {game?.zone==="dungeon"&&p&&<p className="text-xs" style={{color:awakenings[p.classId][4]}}>
+          {lang==="zh"?"普攻、施法、完美闪避蓄能。满 100 按 F 或点击能量条，觉醒 6 秒。":"Charge with basic hits, casts and perfect dodges. At 100, press F or tap the gauge for 6s. "}
+          {awakenings[p.classId][lang==="zh"?2:3]}
+          <span className="block">{lang==="zh"?"觉醒期间再按 F 一次 · ":"Press F again while awake · "}{ultimateName(game,p)} · {ultimates[p.classId][lang==="zh"?2:3]}</span>
+          {game.evolution&&<span>{ultimates[p.classId][(game.evolution==="power"?4:6)+(lang==="zh"?0:1)]}</span>}
+          {game.mastery==="burst"?(lang==="zh"?" · 爆发":" · Burst"):game.mastery==="tempo"?(lang==="zh"?" · 循环":" · Cycle"):""}
+          {game.evolution==="power"?(lang==="zh"?" · 强袭":" · Power"):game.evolution==="flow"?(lang==="zh"?" · 回流":" · Flow"):""}
+        </p>}
+        {game?.zone==="dungeon" && <p className="text-xs text-muted">
+          {lang==="zh"?"连续普攻命中填满角色下方的连击条，触发重击。受击会中断连招。闪避起步时避开攻击可触发慢动作。":"Land consecutive basic hits to fill the finisher bar. Taking a hit breaks the chain. Dodge just before impact for slow motion."}
+        </p>}
+        <p className="text-xs text-muted">
+          {game?.zone === "town"
+            ? lang === "zh"
+              ? "房屋床边可以回血。商人在东屋。南边楼梯进入地牢。"
+              : "The west hearth heals. The merchant is in the east house. South stairs enter the dungeon."
+            : lang === "zh"
+              ? `已坚持 ${Math.floor(game?.clock ?? 0)} 秒。红色箭头提示敌人，金色标记预告增援。每五波可撤离。`
+              : `Endured ${Math.floor(game?.clock ?? 0)}s. Red arrows track foes. Gold marks reinforcements. Extract every five waves.`}
+        </p>
+
+            </details>
+        <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
+
+            <details><summary>{zh?"冒险记录":"Adventure log"}</summary>
+        <div className="min-h-16">
+          <p className="text-xs uppercase tracking-wide text-muted">{copy.log}</p>
+          <ul className="mt-1 space-y-1 text-sm leading-snug">
+            {(game?.messages ?? [copy.idle]).map((m, i) => (
+              <li key={`${i}-${m}`} className={i === 0 ? "text-fg" : "text-muted"}>
+                {m}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+            </details>
+            {game.trial&&<button onClick={()=>{overlay.current?.close();exitStar.current=true}}>{zh?"退出试炼回港":"Leave trial"}</button>}
+            <button className="leave-run" onClick={returnTitle}>{zh?"保存并返回主界面":"Save and return to title"}</button>
+            <small>{zh?"继续时将带着当前装备和背包回到城镇，不保留战斗位置。":"Continue in town with your gear and inventory. Combat position is not saved."}</small>
+            {saveFailed&&<p role="alert">{zh?"保存失败，请检查浏览器存储空间后重试。":"Save failed. Check browser storage and retry."}</p>}
+          </div>:<div className="loadout">
+            <section className={dragging?"paperdoll highlight":"paperdoll"}
+              onDragOver={e=>{if(dragging){e.preventDefault();e.dataTransfer.dropEffect="move"}}}
+              onDrop={e=>{
+                e.preventDefault();setDragging(false);
+                const raw=e.dataTransfer.getData("application/x-rogue-slot");
+                if(!dragging||!/^\d+$/.test(raw))return;
+                apply(g=>equipFromBag(g,Number(raw)));setBag(null);
+              }}>
+              <div className="effigy"><HeroPortrait id={p.classId}/><strong>{className(p.classId,lang)}</strong></div>
             {game?.pet&&<p className="text-xs text-amber-200">{PETS.find(a=>a.id===game.pet)?.[lang==="zh"?"zh":"en"]} · Lv.{petLevel(game.petXp??0)} · {lang==="zh"?"羁绊":"Bond"} {game.petBond??0}/10 {game.awake?(lang==="zh"?"✦ 共鸣":"✦ Linked"):""}</p>}
             <Bar label={copy.life} value={p.hp} max={p.maxHp} tone="blood" />
             <Bar label={copy.stamina} value={p.stamina} max={p.maxStamina} tone="ember" />
@@ -4025,36 +4172,6 @@ export function RogueGame() {
             <p className="text-xs text-muted">
               {copy.atk} {power(p)} · {copy.armor} {guardOf(p)} · {game?.gold ?? 0} {copy.gold} · {lang === "zh" ? "余烬" : "embers"} {meta.embers} · {game?.zone === "town" ? (lang === "zh" ? "城镇" : "Town") : lang === "zh" ? `第 ${game?.wave ?? 1} 波` : `wave ${game?.wave ?? 1}`}
             </p>
-            {game?.zone === "dungeon" && (
-              <div className="grid grid-cols-2 gap-2">
-                {([0, 1] as const).map((slot) => {
-                  const index = game.quick[slot];
-                  const it = index != null ? game.pocket[index] : null;
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      disabled={!it}
-                      className="h-12 rounded-card bg-ember/20 px-2 text-left text-xs disabled:opacity-40"
-                      onClick={() => index != null && apply((g) => usePocket(g, index))}
-                    >
-                      <span className="block text-sm text-fg">{slot === 0 ? "Q" : "R"}</span>
-                      <span className="text-muted">{it ? itemLabel(it, lang) : lang === "zh" ? "空" : "empty"}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            <div>
-              <div className="flex items-center justify-between">
-                <p className="text-xs uppercase tracking-wide text-muted">{lang === "zh" ? "装备" : "Gear"}</p>
-                <button type="button" className="text-xs text-muted" onClick={() => setGearOpen((open) => !open)}>
-                  Tab
-                </button>
-              </div>
-              <GearBook lang={lang}/>
-              {activeSet(p)>=0&&<p className="mt-2 text-xs text-amber-200">{setText(activeSet(p),lang)}</p>}
-              {gearOpen && (
                 <div className="mt-1 grid gap-1">
                   <div className="flex items-center gap-2"><WeaponBadge weapon={p.weapon}/><p className="text-xs text-muted">{lang === "zh" ? `武器 ${weaponLabel(p.weapon, lang)}` : `Weapon ${weaponLabel(p.weapon, lang)}`}</p></div>
                   <p className="text-xs text-teal-200">{weaponTraits(p.weapon,lang)}</p>
@@ -4065,16 +4182,26 @@ export function RogueGame() {
                     {p.charm&&<GearIcon cell={15} color={gearColors[p.charm.rarity]} size={26}/>} {lang === "zh" ? "饰品" : "Charm"} {p.charm ? (lang === "zh" ? p.charm.nameZh : p.charm.nameEn) : lang === "zh" ? "空" : "empty"}
                   </button>
                 </div>
-              )}
-            </div>
+              {activeSet(p)>=0&&<p className="mt-2 text-xs text-amber-200">{setText(activeSet(p),lang)}</p>}
+
+            </section>
+            <section className="pack-side">
+              <p>{zh?"把装备拖到左侧角色，或点击物品查看操作。":"Drag gear onto your hero or select an item for actions."}</p>
             <div>
-              <p className="text-xs uppercase tracking-wide text-muted">{lang === "zh" ? "口袋" : "Pocket"}</p>
+              <p className="text-xs uppercase tracking-wide text-muted">{lang === "zh" ? "背包" : "Backpack"}</p>
               <div className="mt-1 grid grid-cols-4 gap-1">
                 {game?.pocket.map((it, index) => (
                   <button
+                    draggable={!!it&&["weapon","armor","charm"].includes(it.kind)}
+                    onDragStart={e=>{
+                      e.dataTransfer.effectAllowed="move";
+                      e.dataTransfer.setData("application/x-rogue-slot",String(index));
+                      setDragging(true);
+                    }}
+                    onDragEnd={()=>setDragging(false)}
                     key={it?.id ?? `empty-${index}`}
                     type="button"
-                    onClick={() => setBag(bag === index ? null : index)}
+                    aria-pressed={bag===index} onClick={() => setBag(bag === index ? null : index)}
                     className={`slot min-h-12 break-words rounded-card px-1 py-1 text-left text-[10px] leading-tight ${bag === index ? "is-on bg-ember text-bg" : "bg-surface-2 text-fg"}`}
                   >
                     {it&&["weapon","armor","charm"].includes(it.kind)&&<span className="mb-1 flex justify-center"><ItemIcon it={it}/></span>}
@@ -4147,113 +4274,125 @@ export function RogueGame() {
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2">
-              {p.skills.map((skill) => (
-                <button
-                  key={skill}
-                  type="button"
-                  onClick={() => cast(skill)}
-                  className="h-12 rounded-card bg-surface-2 px-2 text-left text-xs"
-                >
-                  <span className="block text-sm text-fg">{p.classId==="hajimi"&&skill==="cleave"?(lang==="zh"?"星爆减速":"Nova Slow"):p.classId === "fatfish" && skill === "rage" ? (lang === "zh" ? "铁盆奥义" : "Basin Crash") : skillName(skill, lang)}</span>
-                  <span className="text-muted">
-                    {SKILL_INFO[skill].cost} {SKILL_INFO[skill].pool === "mana" ? copy.mana : copy.stam}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {game&&p?.classId==="hajimi"&&!game.trial&&<button className="rounded-card border border-purple-400 p-3 text-purple-200" onClick={()=>{stickRef.current.toggleMode=true}}>
-          {lang==="zh"?(game.starMode?"远程 · 彗星":"近战 · 星爪")+"　切换形态 V":(game.starMode?"Comet":"Claws")+" · Switch V"}
-        </button>}
-        {game && game.actors.find((a) => a.id === game.playerId)?.classId === "fatfish" && (
-          <div className="flex items-center justify-between rounded-card border border-[#8299b5]/40 bg-[#182333]/70 px-3 py-2">
-            <div>
-              <p className="text-xs font-semibold text-[#dce8f5]">{lang === "zh" ? "大肥鱼形态" : "BIG FAT FISH FORM"}</p>
-              <p className="text-[11px] text-[#a9bed5]">{game.fatfishMode === "ranged" ? (lang === "zh" ? "远程 · 铁盆投掷" : "Ranged · Basin Toss") : (lang === "zh" ? "近战 · 铁盆重击" : "Melee · Basin Smash")}</p>
-            </div>
-            <button type="button" onClick={() => apply((g) => ({ ...g, fatfishMode: g.fatfishMode === "ranged" ? "melee" : "ranged", messages: [g.fatfishMode === "ranged" ? "大肥鱼切换回铁盆近战形态！" : "大肥鱼切换为铁盆投掷形态！", ...g.messages].slice(0,8) }))} className="rounded border border-[#b5c8dc]/50 px-3 py-1.5 text-xs text-[#e1edf8]">
-              {lang === "zh" ? "切换形态 · V" : "Switch form · V"}
-            </button>
-          </div>
-        )}
-        <div className="min-h-16">
-          <p className="text-xs uppercase tracking-wide text-muted">{copy.log}</p>
-          <ul className="mt-1 space-y-1 text-sm leading-snug">
-            {(game?.messages ?? [copy.idle]).map((m, i) => (
-              <li key={`${i}-${m}`} className={i === 0 ? "text-fg" : "text-muted"}>
-                {m}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="flex items-center gap-3 lg:hidden">
-          <div
-            className="stick relative h-28 w-28 touch-none rounded-full bg-surface-2"
-            onPointerDown={(e) => {
-              (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-              stickRef.current.pointer = true;
-            }}
-            onPointerMove={(e) => {
-              if (!stickRef.current.pointer) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = (e.clientX - rect.left - rect.width / 2) / (rect.width / 2);
-              const y = (e.clientY - rect.top - rect.height / 2) / (rect.height / 2);
-              const len = Math.hypot(x, y) || 1;
-              const cap = Math.min(1, len);
-              stickRef.current.x = (x / len) * cap;
-              stickRef.current.y = (y / len) * cap;
-            }}
-            onPointerUp={() => {
-              stickRef.current.pointer = false;
-              stickRef.current.x = 0;
-              stickRef.current.y = 0;
-            }}
-            onPointerCancel={() => {
-              stickRef.current.pointer = false;
-              stickRef.current.x = 0;
-              stickRef.current.y = 0;
-            }}
-          />
-          <button type="button" className="btn-ember h-14 flex-1 rounded-card bg-ember font-medium text-bg" onClick={() => (stickRef.current.dodge = true)}>
-            {lang === "zh" ? "闪避" : "Dodge"}
-          </button>
-        </div>
-        <button type="button" className="btn-ember hidden h-12 rounded-card bg-ember font-medium text-bg lg:block" onClick={() => (stickRef.current.dodge = true)}>
-          {lang === "zh" ? "闪避（空格）" : "Dodge (Space)"}
-        </button>
-        <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
-        <div className="flex gap-2 text-xs">
-          {(["sound","shake","fullFx"] as const).map(key => (
-            <button type="button" key={key} aria-pressed={settings[key]} onClick={()=>toggleFeedback(key)}
-              className="flex-1 rounded border border-line px-2 py-2 text-fg">
-              {key==="fullFx"?(lang==="zh"?"完整特效":"Full FX"):key==="sound" ? (lang==="zh"?"打击音":"Hit sounds") : (lang==="zh"?"震屏":"Shake")}
-              {" · "}{settings[key] ? (lang==="zh"?"开":"On") : (lang==="zh"?"关":"Off")}
-            </button>
-          ))}
-        </div>
-        {game?.zone==="dungeon"&&p&&<p className="text-xs" style={{color:awakenings[p.classId][4]}}>
-          {lang==="zh"?"普攻、施法、完美闪避蓄能。满 100 按 F 或点击能量条，觉醒 6 秒。":"Charge with basic hits, casts and perfect dodges. At 100, press F or tap the gauge for 6s. "}
-          {awakenings[p.classId][lang==="zh"?2:3]}
-          <span className="block">{lang==="zh"?"觉醒期间再按 F 一次 · ":"Press F again while awake · "}{ultimateName(game,p)} · {ultimates[p.classId][lang==="zh"?2:3]}</span>
-          {game.evolution&&<span>{ultimates[p.classId][(game.evolution==="power"?4:6)+(lang==="zh"?0:1)]}</span>}
-          {game.mastery==="burst"?(lang==="zh"?" · 爆发":" · Burst"):game.mastery==="tempo"?(lang==="zh"?" · 循环":" · Cycle"):""}
-          {game.evolution==="power"?(lang==="zh"?" · 强袭":" · Power"):game.evolution==="flow"?(lang==="zh"?" · 回流":" · Flow"):""}
-        </p>}
-        {game?.zone==="dungeon" && <p className="text-xs text-muted">
-          {lang==="zh"?"连续普攻命中填满角色下方的连击条，触发重击。受击会中断连招。闪避起步时避开攻击可触发慢动作。":"Land consecutive basic hits to fill the finisher bar. Taking a hit breaks the chain. Dodge just before impact for slow motion."}
-        </p>}
-        <p className="text-xs text-muted">
-          {game?.zone === "town"
-            ? lang === "zh"
-              ? "房屋床边可以回血。商人在东屋。南边楼梯进入地牢。"
-              : "The west hearth heals. The merchant is in the east house. South stairs enter the dungeon."
-            : lang === "zh"
-              ? `已坚持 ${Math.floor(game?.clock ?? 0)} 秒。红色箭头提示敌人，金色标记预告增援。每五波可撤离。`
-              : `Endured ${Math.floor(game?.clock ?? 0)}s. Red arrows track foes. Gold marks reinforcements. Extract every five waves.`}
-        </p>
-      </aside>
+              <GearBook lang={lang}/>
+            {game?.zone === "dungeon" && (
+              <div className="grid grid-cols-2 gap-2">
+                {([0, 1] as const).map((slot) => {
+                  const index = game.quick[slot];
+                  const it = index != null ? game.pocket[index] : null;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      disabled={!it}
+                      className="h-12 rounded-card bg-ember/20 px-2 text-left text-xs disabled:opacity-40"
+                      onClick={() => index != null && apply((g) => usePocket(g, index))}
+                    >
+                      <span className="block text-sm text-fg">{slot === 0 ? "Q" : "R"}</span>
+                      <span className="text-muted">{it ? itemLabel(it, lang) : lang === "zh" ? "空" : "empty"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+              <details><summary>{zh?"技能与消耗":"Skill costs"}</summary>
+                {p.skills.map((skill,i)=><p key={skill}>{i+1} · {skillName(skill,lang)}　{SKILL_INFO[skill].cost} {SKILL_INFO[skill].pool==="mana"?copy.mana:copy.stam}</p>)}
+              </details>
+              {p.classId==="fatfish"&&<p>V · {game.fatfishMode==="ranged"?(zh?"远程":"Ranged"):(zh?"近战":"Melee")}</p>}
+              {p.classId==="hajimi"&&<p>V · {game.starMode?(zh?"彗星":"Comet"):(zh?"星爪":"Star claw")}</p>}
+              <p aria-live="polite">{game.messages[0]}</p>
+            </section>
+          </div>}
+        </>}
+      </dialog>
+      <style>{`.expedition,.expedition>.stage{width:100%;height:100dvh;min-height:0;overflow:hidden}
+.expedition{position:relative;display:block;--gold:#efcb8a;--rim:1px solid #e4bb783b}
+.expedition>.stage>canvas{display:block}
+.haven{position:absolute;inset:0;display:flex;overflow:auto;padding:84px 5vw 44px;isolation:isolate;background:#101223;color:#faebce}
+.haven:before,.haven:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
+.haven:before{background:url(/spring-harbor.webp) center/cover;filter:saturate(.72) brightness(.85)}
+.haven:after{background:linear-gradient(90deg,#080918f5,#0c1020cc 32%,#16122629 80%),linear-gradient(0deg,#080912e0,transparent 55%,#0809137a)}
+.haven-tools,.hud-nav{position:absolute;right:3vw;top:22px;display:flex;align-items:center;gap:14px;font-size:13px}
+.haven-tools>button,.hud-nav button,.folio-head button,.pause-body>button:not(.gilt),.pause-body summary,.pack-side summary{background:#121321e8;color:#eedbb9;padding:9px 14px;border:var(--rim);border-radius:7px;cursor:pointer}
+.landing{margin:auto 0 auto 5vw;text-align:center;width:min(39vw,540px);text-shadow:0 3px 12px #080814}
+.kicker{font:600 12px Georgia,serif;letter-spacing:.3em;color:var(--gold)}
+.wordmark{font:normal min(9.7vw,132px)/1.17 Georgia,serif;letter-spacing:-.05em;color:#fff0c6;text-shadow:0 2px #9d653f,0 6px 24px #070411;cursor:pointer}
+.filigree{display:flex;align-items:center;justify-content:center;gap:14px;margin:12px auto 38px;color:var(--gold);font-size:12px}
+.filigree:before,.filigree:after{content:"";height:1px;width:35%;background:linear-gradient(90deg,transparent,#efd496)}
+.filigree:after{transform:rotate(180deg)}
+.landing-actions{display:grid;gap:12px;max-width:290px;margin:auto}
+.landing-actions button,.expedition button.gilt{background:#101321de;color:#fae4b6;border:1px solid #ecca8977;border-radius:7px;min-height:50px;font-size:16px;letter-spacing:.09em;cursor:pointer}
+.expedition button.gilt{background:linear-gradient(#ffdf9e,#dca057);color:#291a14;font-weight:bold;text-shadow:none;box-shadow:inset 0 0 0 3px #6b401832,0 5px 23px #0a061555}
+.expedition button:enabled:hover{filter:brightness(1.18);border-color:#ebc884}
+.roster,.folio{margin:auto;border:1px solid #b596636b;background:linear-gradient(125deg,#232339,#10121f 68%);border-radius:18px;color:#f7e6c6;box-shadow:0 22px 90px #05020ad6}
+.roster{display:grid;width:min(930px,100%);grid-template-columns:36% 1fr;overflow:hidden;flex-shrink:0}
+.effigy{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at center,#b0784038,transparent 68%),#131422;padding:22px}
+.effigy canvas.title-character-art{position:static;width:min(100%,238px);height:auto;transform:none;filter:drop-shadow(0 5px 14px #eba6464d)}
+.choices{padding:26px;display:grid;gap:16px}
+.choices>button:first-child{text-align:left;font-size:13px;color:var(--gold)}
+.roster h2,.folio h2{font:600 25px Georgia,serif}
+.roster p,.pause-body small,.pack-side>p,.shrine small{font-size:13px;color:#c4b9aa;line-height:1.7}
+.portraits{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.portrait{display:grid;justify-items:center;align-content:center;min-height:112px;border:var(--rim);border-radius:10px;background:#0e101c}
+.portrait.is-selected,.highlight{border-color:var(--gold);box-shadow:inset 0 0 24px #efad4030;outline:1px solid var(--gold)}
+.portrait .class-portrait-badge{width:64px;height:64px}
+.hud-nav{z-index:45;top:10px;left:50%;right:auto;transform:translateX(-50%);gap:5px;white-space:nowrap}
+.hud-nav button{font-size:12px;padding:7px 11px;background:#10121cda}
+.hud-nav kbd{color:var(--gold);margin-left:3px}
+.folio{padding:0;width:min(94vw,900px);max-height:90dvh;overflow:auto;color-scheme:dark;--muted:#c6b9ac;--surface-2:#282637;--line:#e5c89233}
+.folio[data-panel=pause]{width:min(94vw,440px)}
+.folio::backdrop{background:#030411ae;backdrop-filter:blur(5px)}
+.folio-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;background:#191a2b;border-bottom:var(--rim);position:sticky;top:0;z-index:2}
+.folio-head h2{font-size:20px}
+.folio-head button{font-size:13px}
+.pause-body,.paperdoll,.pack-side{display:flex;flex-direction:column;gap:12px;padding:20px;font-size:14px}
+.pause-body details p,.pack-side details p{margin:10px 0;line-height:1.65}
+.pause-body button.leave-run{color:#ffba98;border-color:#ef966b69}
+.loadout{display:grid;grid-template-columns:38% 1fr}
+.paperdoll{background:#0b0d1866;border-right:var(--rim);gap:8px}
+.paperdoll .effigy{padding:5px;border-radius:10px}
+.paperdoll .effigy canvas.title-character-art{width:142px}
+.pack-side .slot,.pack-side button,.paperdoll button{border:var(--rim);background:#242437;height:auto;min-height:40px}
+.pack-side .slot{min-height:68px;text-align:center;font-size:12px}
+.pack-side .slot[draggable=true]{cursor:grab;background:linear-gradient(#343147,#1c1a2b)}
+.pack-side .slot:focus{outline:1px solid var(--gold)}
+.shrine{background:radial-gradient(circle at 10% 20%,#78401f60,transparent 55%),#1d1723;padding:10px;border:var(--rim);border-radius:10px}
+.shrine summary{display:flex;align-items:center;gap:12px;color:var(--gold);cursor:pointer}
+.shrine small{display:block}
+.shrine summary span:last-child{margin-left:auto}
+.touch-controls{display:none}
+@media(max-width:1023px),(pointer:coarse){
+.touch-controls{display:flex;align-items:end;justify-content:space-between;position:absolute;inset:auto 10px 56px;pointer-events:none;gap:10px}
+.touch-controls>div{display:flex;pointer-events:auto}
+.touch-controls .stick{width:84px;height:84px;background:radial-gradient(#edc79388 18%,#1615277a 20%);border:var(--rim)}
+.touch-controls button{padding:8px;font-size:12px;border-radius:8px;background:#141325cc;border:var(--rim);color:#fff1d0}
+.touch-actions{gap:4px;max-width:52%;justify-content:end;flex-wrap:wrap}
+}
+@media(max-width:740px){
+.haven{padding:70px 12px 24px}
+.haven:after{background:linear-gradient(#08091875,#080918ab 40%,#080918ec)}
+.landing{width:100%;margin:auto}
+.wordmark{font-size:20vw}
+.roster{display:block}
+.roster .effigy{padding:10px}
+.roster .effigy canvas.title-character-art{width:100px}
+.choices{padding:15px;gap:10px}
+.portrait{min-height:92px}
+.portrait .class-portrait-badge{width:44px;height:44px}
+.loadout{grid-template-columns:42% 58%}
+.paperdoll,.pack-side{padding:9px;min-width:0;overflow-wrap:anywhere}
+.pack-side .grid-cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.paperdoll .effigy canvas.title-character-art{width:90px}
+.hud-nav{top:auto;bottom:7px;left:auto;right:6px;transform:none}
+.hud-nav kbd{display:none}
+.expedition:has(.touch-controls) .hud-nav{bottom:6px}
+.expedition:has(.stage .pointer-events-auto) .hud-nav{top:6px;bottom:auto;right:6px}
+}
+.portrait .class-portrait-badge{display:block;background-repeat:no-repeat;background-size:300% 200%;border-radius:50%;border:1px solid #dbb07580}
+.pack-side button.ring-1,.pack-side button[aria-pressed=true]{outline:1px solid var(--gold)}
+@media(max-width:740px){.expedition:has(.stage .z-40) .hud-nav{top:6px;bottom:auto}}
+`}</style>
     </div>
   );
 }

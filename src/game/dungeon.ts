@@ -679,7 +679,30 @@ export function buyMeta(id: MetaId): MetaState {
   meta.embers -= cost;
   meta.ranks[id] = rank + 1;
   saveMeta(meta);
-  return meta;
+  return loadMeta();
+}
+
+// Only apply the purchased rank. Saved actors already include earlier bonuses.
+export function offerEmbers(g:Game,id:MetaId):Game {
+  if(g.zone!=="town"||g.focus!=="hearth"||g.over)return g;
+  const before=loadMeta().ranks[id];
+  if(buyMeta(id).ranks[id]!==before+1)return g;
+  const next=clone(g), hero=player(next);
+  switch(id){
+    case "vitality": hero.maxHp+=4; hero.hp+=4; break;
+    case "breath": hero.maxStamina++; hero.stamina++; break;
+    case "spark": hero.maxMana++; hero.mana++; break;
+    case "edge": hero.atk++; break;
+    case "grit": hero.def++; break;
+    // Purse affects starting gold. Dodge recovery reads the saved rank live.
+  }
+  return next;
+}
+
+export function equipFromBag(g:Game,index:number):Game {
+  const item=g.pocket[index];
+  if(!item||g.over||!["weapon","armor","charm"].includes(item.kind))return g;
+  return usePocket(g,index);
 }
 
 function grantEmbers(n: number) {

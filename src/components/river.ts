@@ -185,16 +185,20 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   const [shift,liftY,pitch]=pose(rig,t);
   const weight=fight?ease(age/.36):0;
   const [dx,dy,twist]=flourish(rig.hero,lift,flight?flick*(1-air):0,tug);
-  const x=159+dx+shift*weight-92*lift+15*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
-  const y=302+dy+liftY*weight-46*lift-45*tug-45*jump+sin(t*2.2)*3;
-  const angle=-.94+twist-lift*.81+(flight?.34*flick*(1-air):0)-tug*.34+pitch*weight-jump*.26;
-  const bend=(fight?tension*97+sin(t*15)*4:bite?74:hook?80:28)+lift*37;
-  const span=Math.min(320,(y+bend-14)/Math.max(.1,-sin(angle)));
+  const follow=flight?flick*(1-air):0;
+  const x=132+dx+shift*weight-52*lift+12*follow-23*tug+sin(t*2)*2;
+  const y=317+dy+liftY*weight-29*lift-32*tug-33*jump+sin(t*2.2)*3;
+  // A longer blank points out over the water. Only foreshorten during the
+  // overhead cast, hook set and final lift, never when paying out line.
+  const span=530-227*lift-74*tug-98*jump;
+  const bend=(fight?32+tension*109+sin(t*15)*4:bite?102:hook?90:30)+lift*34;
+  const aim=-.545+twist-lift*.96+follow*.18-tug*.24+pitch*weight*.66-jump*.19;
+  const angle=Math.max(-1.50,aim,-Math.asin(Math.min(1,(y+bend-21)/span)));
   const tx=x+span*cos(angle),ty=y+span*sin(angle)+bend;
   const wet=phase==="wait"||bite||hook||fight;
-  const target=538-(fight||won?progress*173:0)+(fight?sin(t*3)*18:sin(t)*5);
-  const bx=flight?tx+(target-tx)*air-48*lift+31*sin(air*Math.PI):wet||won?target+jump*36:tx+9*sin(t*1.6);
-  const by=flight?ty+(1-air)*77+(276-ty)*air-149*sin(air*Math.PI):
+  const target=643-(fight||won?progress*204:0)+(fight?sin(t*3)*18:sin(t)*5);
+  const bx=flight?tx+(target-tx)*air-27*lift+31*sin(air*Math.PI):wet||won?target+jump*36:tx+9*sin(t*1.6);
+  const by=flight?ty+(1-air)*77+(276-ty)*air-122*sin(air*Math.PI):
     wet||won?275+sin(t*4)*3+(bite?19:0)+progress*36-jump*150-93*sin(jump*Math.PI):ty+77;
   if(wet||won){
     const fy=won?310:by;
@@ -228,7 +232,7 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   }
   function station(u:number){
     const theta=Math.atan2(span*sin(angle)+bend*2*u,span*cos(angle));
-    return {px:x+span*cos(angle)*u,py:y+span*sin(angle)*u+bend*u*u,theta,w:8.5-6*u};
+    return {px:x+span*cos(angle)*u,py:y+span*sin(angle)*u+bend*u*u,theta,w:8.1-6.5*u};
   }
   function strip(a:number,b:number,top:number,base:number,col:string){
     c.fillStyle=col;c.beginPath();
@@ -241,13 +245,13 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     }
     c.closePath();c.fill();
   }
-  strip(.18,1,-1.2,1.2,ink);
-  strip(.18,1,-.94,.91,enamel);
-  strip(.18,1,.25,.88,"#071627a0");
-  strip(.18,1,-.7,-.5,"#ffdb8b");
-  strip(.18,1,-.39,-.16,"#dbfff59e");
-  const guides=[.405,.60,.765,.90,1];
-  for(const u of [.46,.485,.51,.535,.56,.655,.68,.705]){
+  strip(.10,1,-1.2,1.2,ink);
+  strip(.10,1,-.94,.91,enamel);
+  strip(.10,1,.25,.88,"#071627a0");
+  strip(.10,1,-.7,-.5,"#ffdb8b");
+  strip(.10,1,-.39,-.16,"#dbfff59e");
+  const guides=[.31,.465,.605,.73,.84,.93,1];
+  for(const u of [.245,.26,.275,.36,.375,.39,.405,.42,.52,.535,.55,.66,.675]){
     const {px,py,theta,w}=station(u);
     c.save();c.translate(px,py);c.rotate(theta);
     shape("#4d2133",-4,-w,0,-w,5,w,1,w);
@@ -288,17 +292,18 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
         (fight?3.5:2.8)*sin(u*Math.PI));
     }
   }
-  for(const u of [.337,...guides]){
+  const collar=.21;
+  for(const u of [collar,...guides]){
     const {px,py,theta,w}=station(u),r=w+1.6;
     c.save();c.translate(px,py);c.rotate(theta);
-    const len=u===.337?12:3+w*.7;
+    const len=u===collar?12:3+w*.7;
     bar(-len,-r-1,len*2,2*r+2,ink);
     bar(1-len,-r,2*len-2,2*r,"#914623");
     bar(1-len,-r,2*len-2,r*.85,gold);
     bar(1-len,1-r,2*len-2,1.4,"#fffcca");
     for(const dx of [2-len,len-3])bar(dx,-r,1.4,r*2,"#ffd676");
-    if(u<.6){
-      const d=u===.337?17:8;
+    if(u<.47){
+      const d=u===collar?17:8;
       if(d>10){
         for(const side of [-1,1]){
           c.save();c.scale(1,side);

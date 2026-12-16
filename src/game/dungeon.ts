@@ -1,5 +1,5 @@
 import { readSlot, writeSlot } from "./storage";
-import { petLevel, petVisible, harvestPlot, homeUpgradeCost, loadHome, PETS, placeAt, plantPlot, recordKill, rememberEcho, rollFish, setFavor, setPet, takeFavor, upgradeHome, waterPlot, type Favor, type PetId, type PlaceId } from "./home";
+import { petLevel, petVisible, harvestPlot, homeUpgradeCost, loadHome, PETS, placeAt, plantPlot, recordKill, rememberEcho, setFavor, setPet, takeFavor, upgradeHome, waterPlot, type Favor, type PetId, type PlaceId } from "./home";
 
 export const MAP_W = 34;
 export const MAP_H = 22;
@@ -60,7 +60,7 @@ export type Item =
   | { id: string; kind: "armor"; armor: Armor }
   | { id: string; kind: "charm"; charm: Charm }
   | { id: string; kind: "book"; skill: SkillId }
-  | { id: string; kind: "fish"; nameZh: string; nameEn: string; heal: number; price: number }
+  | { id: string; kind: "fish"; weight?:number; nameZh: string; nameEn: string; heal: number; price: number }
   | { id: string; kind: "sealed"; cacheRoll?:number; relic?:boolean; tier: number };
 
 export type Shot = { sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
@@ -2158,7 +2158,7 @@ function clearQuick(g: Game, index: number) {
 
 export function itemLabel(it: Item, lang: Lang) {
   if (it.kind === "potion") return lang === "zh" ? `药水 +${it.heal}` : `potion +${it.heal}`;
-  if (it.kind === "fish") return lang === "zh" ? it.nameZh : it.nameEn;
+  if (it.kind === "fish") return (lang === "zh" ? it.nameZh : it.nameEn)+(it.weight?" · "+it.weight+" kg":"");
   if(it.kind==="sealed"&&it.relic)return regions[regionIndex(it.tier)][lang==="zh"?7:8]+(lang==="zh"?"秘匣":" Cache");
   if (it.kind === "sealed") return lang === "zh" ? `未开宝箱 ${it.tier}` : `sealed chest ${it.tier}`;
   if (it.kind === "tonic") return lang === "zh" ? "凝神药" : "tonic";
@@ -2321,23 +2321,19 @@ export function tendPlot(g: Game, index: number, mode: "plant" | "water" | "harv
   return next;
 }
 
-export function castLine(g: Game, quality = 0): Game {
-  const next = clone(g);
-  const p = player(next);
-  if (next.focus !== "dock") return next;
-  if (p.stamina < 2) {
-    L(next, "Too tired to cast.", "太累了，抛不动竿。");
-    return next;
+export function dockAction(g:Game,price:number,energy:number,
+  fish?:Omit<Extract<Item,{kind:"fish"}>,"id"|"kind">,bonus=0){
+  if(g.focus!=="dock"||g.zone!=="town"||g.over||price<0||energy<0||
+    g.gold<price||player(g).stamina<energy)return g;
+  const next=clone(g);
+  next.gold-=price;
+  player(next).stamina-=energy;
+  if(fish){
+    const stored=giveItem(next,freshItem(next,{id:"",kind:"fish",...fish}));
+    next.gold+=bonus+(stored?0:fish.price);
+    L(next,stored?"Caught "+fish.nameEn:"Bag full · sold for "+fish.price+" G",
+      stored?"钓到了"+fish.nameZh:"背包已满，自动售出 "+fish.price+" 金币");
   }
-  p.stamina -= 2;
-  const skill = Math.max(0, Math.min(3, quality));
-  if (Math.random() < Math.max(0.03, 0.24 - skill * 0.065)) {
-    L(next, "The fish slips away. The line comes back empty.", "鱼儿挣脱了，鱼线空空地收了回来。");
-    return next;
-  }
-  const fish = rollFish(skill);
-  pocketOrGold(next, { id: "", kind: "fish", ...fish });
-  L(next, `Perfect catch! You land a ${fish.nameEn}.`, `漂亮！你钓到了${fish.nameZh}。`);
   return next;
 }
 

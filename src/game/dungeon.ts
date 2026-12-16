@@ -245,7 +245,7 @@ export type Game = {
   eruptions?:{x:number;y:number;r:number;sigil:number;until:number}[];
   redrawn?:boolean; fullChest?:number;
   arena?:number; draft?:number[]; runes?:number[];
-  falls?:{kind:Kind;x:number;y:number;left:boolean;elite:boolean;start:number}[];
+  falls?:{coins:number;kind:Kind;x:number;y:number;left:boolean;elite:boolean;start:number}[];
   contract?:{target:number|null;until:number;paid?:boolean};
   chain?:number; chainUntil?:number;
   floor: number;
@@ -1243,19 +1243,6 @@ function hurtByHazard(g: Game, p: Actor, dmg: number) {
   }
 }
 
-function dropSealed(g: Game, x: number, y: number) {
-  g.actors.push({
-    ...makeHero("knight", g.nextId++, x, y),
-    kind: "chest",
-    name: "sealed chest",
-    hp: 1,
-    maxHp: 1,
-    atk: 0,
-    def: 0,
-    xp: g.wave,
-  });
-}
-
 function stashChest(g: Game, chest: Actor) {
   const tier = Math.max(1, Math.round(chest.xp) || g.wave);
   if (!giveItem(g, freshItem(g, { id: "", kind: "sealed", tier, cacheRoll:chest.cacheRoll, relic:chest.name==="guardian chest" }))) {
@@ -1533,12 +1520,13 @@ function xpFor(rank: Rank, kind: Kind) {
 function killReward(g: Game, target: Actor) {
   g.chain=(g.chainUntil??0)>g.clock?(g.chain??0)+1:1;
   g.chainUntil=g.clock+3;
+  const coins = (goldFor(target.rank, g.floor)+Math.min(8,g.chain-1))*(g.runes?.includes(23)?2:1) + (g.pet==="rat"?3+Math.floor(loadHome().petBond/3):0);
   if(target.rank.includes("boss")){
     g.execution={phase:target.phase??1,x:target.x,y:target.y,left:player(g).x<target.x,remaining:.62};
     g.guardianEntry=undefined;
     g.hazards=g.hazards.filter(h=>!h.fractured);
   }else{
-    g.falls=[...(g.falls??[]).slice(-15),{kind:target.kind,x:target.x,y:target.y,left:player(g).x<target.x,elite:target.rank==="elite",start:g.clock}];
+    g.falls=[...(g.falls??[]).slice(-15),{coins,kind:target.kind,x:target.x,y:target.y,left:player(g).x<target.x,elite:target.rank==="elite",start:g.clock}];
   }
   const job=g.contract;
   if(job&&!job.paid&&job.until>g.clock&&(job.target===null?g.chain>=3:job.target===target.id)){
@@ -1546,7 +1534,7 @@ function killReward(g: Game, target: Actor) {
     g.contract={...job,paid:true,until:g.clock+1.6};
     L(g,"Contract fulfilled · +18 gold","委托完成 · +18 金币");
   }
-  const coins = (goldFor(target.rank, g.floor)+Math.min(8,g.chain-1))*(g.runes?.includes(23)?2:1);
+
   const hero=player(g);
   const set=activeSet(hero),legend=legendary(hero);
   if(hero.alive){
@@ -1569,16 +1557,15 @@ function killReward(g: Game, target: Actor) {
   const who = actorLabel(target, g.lang);
   recordKill(target.rank === "boss" || target.rank === "elite-boss", g.wave);
   L(g, `${who} falls. +${coins} gold.`, `${who}倒下了。+${coins} 金币。`);
-  const bond = loadHome().petBond;
-  g.gold += coins + (g.pet === "rat" ? 3 + Math.floor(bond / 3) : 0);
+  g.gold += coins;
   if (target.affix === "volatile") {
     g.hazards.push({ x: target.x, y: target.y, r: 1.35, kind: "vent", life: 0.9, arm: 0.52, tick: 0.5 });
     L(g, "The volatile foe leaves a delayed blast. Move away!", "爆裂敌人留下延迟爆炸，快离开！");
   }
   gainXp(g, xpFor(target.rank, target.kind));
-  if (target.rank !== "normal" || Math.random() < 0.45) {
-    g.actors.push({ ...makeHero("knight", g.nextId++, target.x, target.y), kind: "chest", cacheRoll:target.rank.includes("boss")?Math.random():undefined, name: target.rank.includes("boss")?"guardian chest":"sealed chest", hp: 1, maxHp: 1, atk: 0, def: 0, xp: g.wave });
-    L(g, "A sealed chest drops. Gear is inside.", "掉了一只箱子。装备在箱子里。");
+  if (target.rank.includes("boss")) {
+    g.actors.push({ ...makeHero("knight", g.nextId++, target.x, target.y), kind: "chest", cacheRoll:Math.random(), name:"guardian chest", hp: 1, maxHp: 1, atk: 0, def: 0, xp: g.wave });
+    L(g, "Guardian cache dropped. Open at the hearth.", "首领秘匣掉落，回家在炉火旁开启。");
   }
 }
 
@@ -2963,11 +2950,11 @@ type Fork={gates:Passage[];near?:Passage;time:number;travel?:{gate:Passage;t:num
 export const passageNames={
   deeper:["深入遗迹","Descend","前往下一区域","Enter next region"],
   home:["撤离回港","Return","带着装备和背包回家","Leave with gear"],
-  elite:["精英巢穴","Elite den","额外精英 · 清场得宝箱","Extra elite · Clear for chest"],
+  elite:["精英巢穴","Elite den","额外精英 · 清场 +35 金币","Extra elite · Clear for 35 gold"],
   vault:["沉金宝库","Vault","进入获得 30 金币","Gain 30 gold"],
   altar:["诅咒祭坛","Blood altar","献祭最多 10 生命 · 获得 75 金币","Pay up to 10 HP for 75 gold"],
   spring:["命运泉","Fortune","随机恢复生命或获得金币","Random healing or gold"],
-  cache:["隐秘石室","Secret","隐藏宝箱 · 恢复 8 生命","Chest and 8 HP"]
+  cache:["隐秘石室","Secret","20 金币 · 恢复 8 生命","20 gold and 8 HP"]
 } as const;
 
 function crossroads(g:Game):Fork{
@@ -3040,7 +3027,7 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
     }
     case "altar":p.hp=Math.max(1,p.hp-10);g.gold+=75;break;
     case "vault":g.gold+=30;break;
-    case "cache":dropSealed(g,p.x+.75,p.y);p.hp=Math.min(p.maxHp,p.hp+8);break;
+    case "cache":g.gold+=20;p.hp=Math.min(p.maxHp,p.hp+8);break;
     case "spring":
       if(p.hp<p.maxHp&&Math.random()<.5){p.hp=Math.min(p.maxHp,p.hp+18);reward="+18 HP";}
       else{g.gold+=40;reward=zh?"+40 金币":"+40 gold";}
@@ -3781,7 +3768,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     p.stamina=p.maxStamina;
     next.swing=undefined;next.attackCd=0;next.combo=undefined;
     next.dodgeCd=next.dodgeBuffer=next.dash=next.perfectLeft=0;
-    if(next.elitePrize){dropSealed(next,p.x,p.y);next.elitePrize=false;}
+    if(next.elitePrize){next.gold+=35;L(next,"Elite den cleared · +35 gold","精英巢穴清场 · +35 金币");next.elitePrize=false;}
     if (next.wave % 5 === 0) {
       next.rest = !next.execution;
       next.shots = [];
@@ -3789,7 +3776,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       next.basinImpacts = [];
       next.hazards = [];
       if(next.execution)return next;
-      dropSealed(next, p.x + 0.9, p.y);
+
       L(next, "Five waves done. Continue, or carry the chests home.", "整备结束后，北门深入，南侧台阶带装备撤离。");
     } else {
       next.fork=crossroads(next);

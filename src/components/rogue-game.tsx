@@ -266,7 +266,7 @@ const COPY = {
   en: {
     tag: "Vault",
     floor: "floor",
-    pick: "Pick a fighter. Chests hide potions, weapons, and skill books.",
+    pick: "Pick a fighter. Foes drop gold, bosses drop caches.",
     descendAs: "Enter town as",
     battle: "Battle",
     armor: "armor",
@@ -302,7 +302,7 @@ const COPY = {
   zh: {
     tag: "地库",
     floor: "层",
-    pick: "选择角色。宝箱里有药水、武器和技能书。",
+    pick: "选择角色。小怪掉金币，首领掉秘匣。",
     descendAs: "进入城镇",
     battle: "战斗",
     armor: "护甲",
@@ -2091,6 +2091,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     ctx.save();ctx.globalAlpha=Math.min(1,(1-t)*1.65);
     monsterFrame(ctx,f.kind,t<.29?4:5,ox+(f.x+.5+(f.left?1:-1)*Math.min(.16,t*.6))*tile,
       oy+(f.y+.82)*tile,tile*(f.elite?1.27:f.kind==="rat"?.87:1.06),f.left);
+    if(f.coins){
+      ctx.translate(ox+(f.x+.5)*tile,oy+(f.y+.28-.6*t-.22*Math.sin(t*Math.PI))*tile);
+      ctx.fillStyle="#ffbd36";ctx.strokeStyle="#522710";ctx.lineWidth=2;
+      ctx.beginPath();ctx.ellipse(-9,0,2+3*Math.abs(Math.cos(t*8)),6,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle="#fff2a3";ctx.fillRect(-10,-4,2,4);
+      ctx.textAlign="left";ctx.font="bold 13px system-ui";ctx.lineWidth=3;
+      ctx.strokeText("+"+f.coins,0,4);ctx.fillText("+"+f.coins,0,4);
+    }
     ctx.restore();
   }
   if(g.fork)paintPassages(ctx,g,ox,oy,tile,w,h);

@@ -250,3 +250,15 @@ export function furnish(action: HouseAction, display = ["",""], now = Date.now()
   } else return h;
   return saveHome(h) ? h : loadHome();
 }
+
+export function harborForecast(now = Date.now()) {
+  const current = harborTime(now);
+  const nextSlot = (Math.floor(now / 120000) + 1) * 120000;
+  const until = (offset:number) => Math.ceil((nextSlot + offset * 120000 - now) / 1000);
+  return {
+    ...current,
+    rainIn: current.rain ? 0 : until(harborTime(nextSlot).rain ? 0 : 1),
+    nightIn: current.phase === 3 ? 0 : until(2 - current.phase),
+    changesIn: until(0)
+  };
+}

@@ -1,7 +1,7 @@
 import { playImpact } from "../game/feedback";
 import { safeCell } from "../game/frames";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { harborTime, furnish, petLevel, petVisible, homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
+import { harborForecast, harborTime, furnish, petLevel, petVisible, homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
   CLASSES, catProgress,
   passageNames, route, residents, villageDeal,
@@ -1181,16 +1181,22 @@ function paintCompanion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:
   c.restore();
 }
 function HearthGallery({home:h,zh,labels,update}:{home:Home;zh:boolean;labels:string[];update:(h:Home)=>void}){
-  const [time,setTime]=useState(()=>harborTime());
+  const [time,setTime]=useState(()=>harborForecast());
   useEffect(()=>{
-    const timer=window.setInterval(()=>setTime(harborTime()),3000);
+    const timer=window.setInterval(()=>setTime(harborForecast()),1000);
     return ()=>window.clearInterval(timer);
   },[]);
+  const clock=(seconds:number)=>Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
   const pet=h.pet?h.companions[h.pet]:null;
   const button="rounded-lg border border-amber-300/40 px-2 py-2 disabled:opacity-50";
   return <section className="space-y-2 rounded-xl border border-amber-300/30 bg-[#171524] p-3 text-xs text-amber-100">
     <div className="flex justify-between"><strong>{zh?"海湾小屋":"Harbor cottage"}</strong>
       <span>{(zh?["清晨","白昼","黄昏","深夜"]:["Dawn","Day","Dusk","Night"])[time.phase]} · {time.rain?(zh?"雨 · 浇水 +2":"Rain · Water +2"):(zh?"晴":"Clear")}</span></div>
+    <div className="flex flex-wrap gap-x-4 gap-y-1 rounded bg-sky-950/60 p-2 tabular-nums text-sky-100">
+      <span>{time.rain?(zh?"雨停":"Rain ends"):(zh?"降雨":"Rain starts")} · {clock(time.rainIn||time.changesIn)}</span>
+      {!h.star&&<span>{time.nightIn?(zh?"入夜":"Nightfall"):(zh?"守灯人离开":"Keeper leaves")} · {clock(time.nightIn||time.changesIn)}</span>}
+    </div>
+    {!h.star&&<p>{zh?"星灯任务":"Star lantern"} · {zh?"小屋":"Cottage"} {h.homeLevel}/3 · {zh?"奖章":"Trophy"} {h.trophies?1:0}/1 · {zh?"回声果":"Fruit"} {Math.min(2,h.produce)}/2</p>}
     <p>{zh?"战利品墙 · 各区域首领":"Trophies · Regional bosses"}</p>
     <div className="grid grid-cols-4 gap-1">{regions.map((r,i)=>
       <span className="rounded bg-black/30 p-1 text-center" key={i} style={{color:h.trophies&(1<<i)?r[4]:"#9893a6"}}>

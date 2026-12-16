@@ -29,8 +29,16 @@ for(const {id} of CLASSES){
  assert.equal(g.trial.stage,"duel");
  Object.assign(g.trial,{hp:1,mark:.22,cycle:1.11,height:.19,vy:1,cool:.28,moving:true});
  step();
- assert.equal(g.trial.stage,"defeat");
+ assert.equal(g.trial.stage,"ready");
  const height=g.trial.height;
+ assert.equal(g.trial.hp,3);assert.equal(g.trial.cool,0);
+ const spawn=g.trial.x;
+ step({x:-1});assert.ok(g.trial.x<spawn&&g.trial.left);
+ step({x:1});assert.ok(!g.trial.left);
+ step({interact:true});assert.equal(g.trial.stage,"duel");
+ Object.assign(g.trial,{hp:1,shot:g.trial.x,cycle:.7});
+ step({interact:true});assert.equal(g.trial.stage,"ready");
+ assert.equal(tick(g,{endless:true}).trial.endless,true);
  step({exitTrial:true});
  assert.ok(!g.trial&&g.zone==="town");
  const x=g.actors[0].x,t=g.clock;

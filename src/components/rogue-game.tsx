@@ -1732,7 +1732,6 @@ function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
       talk:talks[a.line]!,lost:line("星轨中断 · E 重试","Trail lost · E to retry"),
       ready:line("星轨已通关 · E 挑战哈基米　R 无尽跑酷","E · Duel Hajimi     R · Endless run"),
       result:line("无尽星轨 · ","Endless · ")+a.score+line(" 分　纪录 "," pts · Best ")+a.best+"   +"+a.reward+line(" 金币"," gold"),
-      defeat:line("挑战失败 · E 重试　Esc 回港","E to retry · Esc to return"),
       won:line("哈基米已解锁！回港后可在换角大厅使用","Hajimi unlocked! Visit the Guild to switch.")
     };
     text(caption[a.stage]!,h*.14,19);
@@ -3098,8 +3097,8 @@ export function RogueGame() {
         {game?.trial&&<div className="absolute inset-x-0 bottom-1 z-40 flex justify-center gap-2 text-sm text-white">
           <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"} · Esc</button>
           {["run","duel"].includes(game.trial.stage)&&<button className="touch-none rounded bg-violet-700 px-4 py-2" onPointerDown={()=>{stickRef.current.dodge=true}}>{lang==="zh"?"跳跃":"Jump"} · Space</button>}
-          {["ready","result","won","defeat"].includes(game.trial.stage)&&<button className="rounded bg-violet-700 px-3 py-2" onClick={()=>{endlessStar.current=true}}>{lang==="zh"?"无尽跑酷":"Endless"} · R</button>}
-          {game.trial.stage!=="run"&&<button className="rounded bg-amber-200 px-4 py-2 text-black" onClick={()=>{stickRef.current.interact=true}}>{game.trial.stage==="defeat"?(lang==="zh"?"重试":"Retry"):game.trial.stage==="ready"?(lang==="zh"?"挑战":"Duel"):game.trial.stage==="result"?(lang==="zh"?"返回":"Back"):game.trial.stage==="duel"?(lang==="zh"?"攻击":"Hit"):(lang==="zh"?"互动":"Action")} · E</button>}
+          {["ready","result","won"].includes(game.trial.stage)&&<button className="rounded bg-violet-700 px-3 py-2" onClick={()=>{endlessStar.current=true}}>{lang==="zh"?"无尽跑酷":"Endless"} · R</button>}
+          {game.trial.stage!=="run"&&<button className="rounded bg-amber-200 px-4 py-2 text-black" onClick={()=>{stickRef.current.interact=true}}>{game.trial.stage==="ready"?(lang==="zh"?"挑战":"Duel"):game.trial.stage==="result"?(lang==="zh"?"返回":"Back"):game.trial.stage==="duel"?(lang==="zh"?"攻击":"Hit"):(lang==="zh"?"互动":"Action")} · E</button>}
         </div>}
         {game?.room && !game.focus && !game.shopOpen && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2">

@@ -32,7 +32,7 @@ while(g.trial.stage==="run"){
 assert.equal(g.trial.stage,"ready");assert.equal(catProgress(),1);
 press();
 for(let i=0;i<1500&&g.trial.stage==="duel";i++)step();
-assert.equal(g.trial.stage,"defeat");press();
+assert.equal(g.trial.stage,"ready");assert.equal(catProgress(),1);press();
 for(let i=0;i<1800&&g.trial.stage==="duel";i++){const a=g.trial;step({x:a.cycle>.55&&a.cycle<1.14?(a.mark>.55?-1:1):1,dodge:a.cycle>.22&&a.cycle<.31,interact:i%27===0});}
 assert.equal(g.trial.stage,"won");assert.equal(catProgress(),2);
 press();assert.ok(!g.trial);

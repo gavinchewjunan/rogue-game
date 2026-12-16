@@ -2952,7 +2952,7 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
   return g;
 }
 
-type TrialStage="result"|"shrine"|"talk"|"run"|"lost"|"ready"|"duel"|"defeat"|"won";
+type TrialStage="result"|"shrine"|"talk"|"run"|"lost"|"ready"|"duel"|"won";
 type Trial={left:boolean;score:number;best:number;reward:number;endless:boolean;crystals:Crystal[];stage:TrialStage;x:number;line:number;time:number;height:number;vy:number;hp:number;boss:number;cool:number;inv:number;mark:number;cycle:number;shot:number;distance:number;moving:boolean};
 const catKey="rogue-star-cat-v1";
 let catMemory=0;
@@ -3016,13 +3016,18 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
     g.swing=undefined;g.castFx=undefined;
     return g;
   }
-  if(a.stage==="shrine"){
+  if(a.stage==="shrine"||a.stage==="ready"){
     // Match the harbor's 3.55 tiles/s across a 19-tile view.
     const direction=Math.abs(input.x)>.12?Math.sign(input.x):0;
     const previous=a.x;
     if(direction)a.left=direction<0;
     a.x=Math.min(.89,Math.max(.08,a.x+direction*dt*(3.55/19)));
     a.moving=a.x!==previous;
+    if(a.stage==="ready"){
+      if(input.endless)g.trial=trial("run",true);
+      else if(action)g.trial=trial("duel");
+      return g;
+    }
     if(action&&Math.abs(a.x-.65)<.17){a.moving=false;a.stage=catProgress()>=1?"ready":"talk";a.line=0;}
     return g;
   }
@@ -3030,12 +3035,12 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
     if(action&&++a.line===3)g.trial=trial(catProgress()>=1?"ready":"run");
     return g;
   }
-  if((a.stage==="ready"||a.stage==="result"||a.stage==="defeat"||a.stage==="won")&&input.endless&&catProgress()>=1){
+  if((a.stage==="result"||a.stage==="won")&&input.endless&&catProgress()>=1){
     g.trial=trial("run",true);return g;
   }
   if(a.stage==="result"){if(action)g.trial=trial("ready");return g;}
-  if(a.stage==="lost"||a.stage==="ready"||a.stage==="defeat"){
-    if(action)g.trial=trial(a.stage==="lost"?"run":"duel");
+  if(a.stage==="lost"){
+    if(action)g.trial=trial("run");
     return g;
   }
   if(a.stage==="won")return g;
@@ -3047,7 +3052,8 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
     if(a.inv>0)return;
     a.inv=.65;
     if(--a.hp===0){
-      a.stage=a.stage==="run"?"lost":"defeat";
+      if(a.stage==="duel"){g.trial=trial("ready");return;}
+      a.stage="lost";
       a.height=a.vy=a.cool=a.inv=0;
       a.moving=false;
     }

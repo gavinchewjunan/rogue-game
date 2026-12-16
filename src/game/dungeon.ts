@@ -227,6 +227,7 @@ export function chooseBlessing(g:Game,id:number){
 }
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
+  terrain?:TerrainProp[];chamber?:Chamber;glide?:{x:number;y:number};
   lootFx?:{item:Item;start:number};
   guardianEntry?:number;
   execution?:{phase:number;x:number;y:number;left:boolean;remaining:number};
@@ -1120,7 +1121,104 @@ export const regions = [
   ["深海遗迹","Drowned Ruins","沉舟之主","Tidebreaker","#58f2ff","wraith","champion","深潮","Tidal"]
 ] as const;
 export function regionIndex(w:number){return Math.floor((Math.max(w,1)-1)/5)%regions.length;}
+type TerrainProp={x:number;y:number;cell:number;due?:number};
+type Chamber={x:number;event:12|13|14;open?:boolean;done?:boolean;deadline?:number;step?:number};
+export const racePoints=[[16.5,14.5],[16.5,7.5],[21.5,10.5]] as const;
+function scatter(g:Game){
+  g.chamber=undefined;g.glide=undefined;g.terrain=[];
+  if(g.wave%5===0)return;
+  const p=player(g),k=regionIndex(g.wave);
+  const surface=[8,6,5,9,10,8,10][k]!;
+  const cells=[0,1,2,3,5,6,surface,surface,1,0];
+  for(const cell of cells){
+    for(let n=0;n<32;n++){
+      const x=6.5+Math.floor(Math.random()*21),y=4.5+Math.floor(Math.random()*13);
+      if(solid(g,x,y)||Math.hypot(x-p.x,y-p.y)<3||Math.hypot(x-16.5,y-10.5)<3||
+        g.actors.some(a=>Math.hypot(a.x-x,a.y-y)<1.6)||g.terrain.some(a=>Math.hypot(a.x-x,a.y-y)<2.2))continue;
+      g.terrain.push({x,y,cell});break;
+    }
+  }
+}
+function terrainTick(g:Game,p:Actor,dt:number,interact:boolean){
+  if(!g.terrain?.length||g.shopOpen)return;
+  let ice=false,used=false;
+  g.terrain=g.terrain.map(a=>{
+    const d=Math.hypot(p.x-a.x,p.y-a.y);
+    if(a.cell<4){
+      if(!((g.dash>0&&d<.86)||(interact&&!used&&d<1.35)))return a;
+      used=true;
+      if(a.cell===0){
+        g.hazards.push({x:a.x,y:a.y,r:1.7,kind:"vent",arm:.85,life:1.25,tick:.2});
+        return {...a,cell:11,due:g.clock+.85};
+      }
+      if(a.cell===1)for(const e of foes(g))if(Math.hypot(a.x-e.x,a.y-e.y)<2)applyStatus(e,"stun",.85);
+      if(a.cell===2)gain(g,12);
+      if(a.cell===3)g.gold+=6;
+      return {...a,cell:11};
+    }
+    if(a.cell===11&&a.due&&a.due<=g.clock){
+      for(const e of foes(g))if(Math.hypot(a.x-e.x,a.y-e.y)<1.7)pulse(g,e,22+g.wave);
+      return {...a,due:undefined};
+    }
+    if(a.cell===10&&d<1.12)ice=true;
+    if((a.due??0)>g.clock)return a;
+    if((a.cell===5||a.cell===6)&&d<(a.cell===5?.87:1.8)){
+      const rock=a.cell===6,arm=rock?.95:.6;
+      g.hazards.push({x:rock?p.x:a.x,y:rock?p.y:a.y,r:rock?1.18:.86,kind:"vent",arm,life:arm+.45,tick:rock?.2:0});
+      return {...a,due:g.clock+4};
+    }
+    if((a.cell===8||a.cell===9)&&d<1.05){
+      hurtByHazard(g,p,a.cell===9?4:2);
+      return {...a,due:g.clock+.8};
+    }
+    return a;
+  });
+  if(ice&&!g.dash){
+    const v=g.glide??{x:0,y:0};
+    const x=.8*v.x+.2*(g.motionX??0),y=.8*v.y+.2*(g.motionY??0);
+    const scale=Math.min(1,3.5/(Math.hypot(x,y)||1));
+    g.glide={x:x*scale,y:y*scale};
+  }else g.glide=undefined;
+}
+function visitChamber(g:Game,p:Actor,interact:boolean){
+  if(!g.chamber)return;
+  const room=g.chamber={...g.chamber};
+  if(room.done)return;
+  if(!room.open){
+    if(interact&&Math.hypot(p.x-room.x,p.y-17.5)<1.65){
+      room.open=true;g.tiles=g.tiles.slice();
+      for(let y=17;y<=20;y++)for(let dx=y===17?0:-1;dx<=(y===17?0:1);dx++){
+        const i=idx(Math.floor(room.x)+dx,y);
+        g.tiles[i]=1;g.visible[i]=g.explored[i]=true;
+      }
+      L(g,"The wall gives way. Enter the chamber.","石墙碎裂，暗室已开启。");
+    }
+    return;
+  }
+  if(room.deadline){
+    const point=racePoints[room.step??0]!;
+    if(g.clock>=room.deadline){room.done=true;L(g,"Time expired.","试炼超时。");}
+    else if(Math.hypot(p.x-point[0],p.y-point[1])<1){
+      room.step=(room.step??0)+1;
+      if(room.step===racePoints.length){room.done=true;g.gold+=45;L(g,"Trial cleared · +45 gold","试炼完成 · +45 金币");}
+    }
+    return;
+  }
+  if(!interact||Math.hypot(room.x-p.x,19.5-p.y)>1.25)return;
+  if(room.event===14){room.deadline=g.clock+9;room.step=0;return;}
+  if(room.event===13){
+    if(g.gold<15||p.hp>=p.maxHp)return;
+    g.gold-=15;p.hp=Math.min(p.maxHp,p.hp+20);
+    L(g,"Tonic purchased · −15 gold","购入药剂 · −15 金币");
+  }else{
+    if(p.hp<=8)return;
+    p.hp-=8;g.gold+=50;L(g,"Blood pact · +50 gold","血契 · +50 金币");
+  }
+  room.done=true;
+}
+
 function spawnWave(g: Game) {
+  scatter(g);
   g.wardUsed=false;
   if(g.runes?.includes(37))player(g).stamina=Math.min(player(g).maxStamina,player(g).stamina+5);
   if(g.wave%5===0&&g.runes?.includes(59)){
@@ -2737,10 +2835,12 @@ function solid(g: Game, x: number, y: number) {
 
 function slide(g: Game, a: Actor, dx: number, dy: number) {
   const r = 0.22;
+  const blocked=(x:number,y:number)=>a.kind==="player"&&!g.dash&&g.terrain?.some(o=>
+    (o.cell===1||o.cell===3)&&Math.hypot(o.x-x,o.y-y)<.64&&Math.hypot(o.x-x,o.y-y)<Math.hypot(o.x-a.x,o.y-a.y));
   const tryX = a.x + dx;
-  if (!solid(g, tryX - r, a.y) && !solid(g, tryX + r, a.y) && !solid(g, tryX, a.y - r) && !solid(g, tryX, a.y + r)) a.x = tryX;
+  if (!blocked(tryX,a.y)&&!solid(g, tryX - r, a.y) && !solid(g, tryX + r, a.y) && !solid(g, tryX, a.y - r) && !solid(g, tryX, a.y + r)) a.x = tryX;
   const tryY = a.y + dy;
-  if (!solid(g, a.x - r, tryY) && !solid(g, a.x + r, tryY) && !solid(g, a.x, tryY - r) && !solid(g, a.x, tryY + r)) a.y = tryY;
+  if (!blocked(a.x,tryY)&&!solid(g, a.x - r, tryY) && !solid(g, a.x + r, tryY) && !solid(g, a.x, tryY - r) && !solid(g, a.x, tryY + r)) a.y = tryY;
 }
 
 function foeSpeed(e: Actor, g: Game) {
@@ -3003,6 +3103,13 @@ function crossroads(g:Game):Fork{
   g.shots=[];g.basinShots=[];g.basinImpacts=[];g.hazards=[];
   g.attackCd=g.dash=g.shake=0;g.swing=undefined;
   const camp=g.wave%5===0;
+  g.terrain=[];g.glide=undefined;
+  if(!camp&&Math.random()<.55){
+    const x=Math.random()<.5?7.5:25.5;
+    g.chamber={x,event:([12,13,14] as const)[Math.floor(Math.random()*3)]!};
+    // Reserve the threshold even on wide arenas.
+    g.tiles[idx(Math.floor(x),17)]=0;
+  }
   const rooms:Passage["room"][]=camp?["deeper","home"]:[
     Math.random()<.5?"elite":"altar",Math.random()<.5?"vault":"spring"];
   if(!camp&&Math.random()<.5)rooms.reverse();
@@ -3029,6 +3136,7 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
     }
     const chest=g.actors.find(a=>a.kind==="chest"&&a.alive&&Math.hypot(a.x-p.x,a.y-p.y)<.55);
     if(chest&&!g.pocket.every(Boolean))stashChest(g,chest);
+    visitChamber(g,p,input.interact);
     f.near=f.gates.find(a=>Math.hypot(a.x-p.x,a.y-p.y)<1.22);
     if(input.interact&&f.near){
       g.aimX=f.near.kind==="river"?1:f.near.x-p.x<0?-1:1;
@@ -3328,8 +3436,9 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const speed = (next.dash > 0 ? 8.4 : 3.55) * stepDt;
     const mx = next.dash > 0 ? next.dashX : stick.x / len;
     const my = next.dash > 0 ? next.dashY : stick.y / len;
-    slide(next, p, mx * speed, my * speed);
-  }
+    const drift=next.dash?undefined:next.glide;
+    slide(next,p,drift?.x!=null?mx*speed*.45+drift.x*stepDt*.55:mx*speed,drift?my*speed*.45+drift.y*stepDt*.55:my*speed);
+  }else if(next.glide)slide(next,p,next.glide.x*stepDt*.85,next.glide.y*stepDt*.85);
   p.stamina = Math.min(p.maxStamina, p.stamina + (next.runes?.includes(38)?3.2:2.4) * stepDt);
   p.mana = Math.min(p.maxMana, p.mana + (next.runes?.includes(29)?3:2) * stepDt);
 
@@ -3382,6 +3491,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     return next;
   }
 
+  terrainTick(next,p,stepDt,stick.interact);
+  if(!p.alive)return failHome(next);
   const blend=1-Math.exp(-stepDt*7);
   next.motionX=(g.motionX??0)*(1-blend)+blend*(p.x-player(g).x)/stepDt;
   next.motionY=(g.motionY??0)*(1-blend)+blend*(p.y-player(g).y)/stepDt;

@@ -44,7 +44,7 @@ import {
   loadMeta,
   metaCost,
   liveTick,
-  regions, regionIndex,
+  regions, regionIndex, racePoints,
   newGame,
   offerLabel,
   power,
@@ -1868,6 +1868,102 @@ function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
   c.restore();
 }
 
+const terrainArt=loadCanvasImage("/terrain.webp");
+function paintTerrain(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:number,w:number,h:number,fx:boolean){
+  const k=regionIndex(g.wave),zh=g.lang==="zh",t=fx?g.clock:0;
+  const p=g.actors.find(a=>a.id===g.playerId)!;
+  const X=(x:number)=>ox+(x+.5)*s,Y=(y:number)=>oy+(y+.5)*s;
+  const sprite=(cell:number,x:number,y:number,size:number)=>{
+    if(!terrainArt?.complete||terrainArt.naturalWidth!==512)return;
+    c.drawImage(terrainArt,cell%4*128,Math.floor(cell/4)*128,128,128,x-size/2,y-size/2,size,size);
+  };
+  const label=(msg:string,x:number,y:number)=>{
+    c.save();c.font="bold 13px system-ui";c.textAlign="center";
+    const r=c.measureText(msg).width/2+9;
+    x=Math.max(r+5,Math.min(w-r-5,x));y=Math.max(30,Math.min(h-30,y));
+    c.fillStyle="#110f1eea";c.fillRect(x-r,y-15,r*2,23);
+    c.fillStyle="#ffe9ac";c.fillText(msg,x,y);c.restore();
+  };
+  c.save();
+  if(fx){
+    c.fillStyle=["#cdf77c","#8bdfff","#dfbeff","#ff9852","#eafaff","#d98eff","#73ffee"][k]!;
+    for(let i=0;i<34;i++){
+      const u=(i*.617+t*(k===4?.12:.075))%1;
+      const x=(i*.381966%1)*w+Math.sin(i+t)*14,y=(k===4?u:1-u)*h;
+      c.globalAlpha=.58*Math.sin(u*Math.PI);c.fillRect(x,y,i%3+1,k===3?4:2);
+    }
+    c.globalAlpha=1;
+  }
+  for(const o of g.terrain??[]){
+    const x=X(o.x),y=Y(o.y),cell=o.cell;
+    if(x< -s||x>w+s||y< -s||y>h+s)continue;
+    const surface=cell>=8&&cell<=10;
+    c.save();
+    if(surface){
+      c.globalAlpha=.7+.12*Math.sin(t*3+x);
+      c.shadowColor=cell===8?"#b6ff30":cell===9?"#ff6811":"#81dbff";c.shadowBlur=s*.24;
+    }else{
+      c.fillStyle="#0b06147a";c.beginPath();c.ellipse(x,y+s*.21,s*.4,s*.14,0,0,Math.PI*2);c.fill();
+    }
+    const cooling=(o.due??0)>g.clock;
+    if(cell===5&&cooling)c.globalAlpha=.38;
+    sprite(cell,x,y-(cell<4?.18:0)*s,s*(surface?2.13:cell===1?1.32:cell===11?.67:.93));
+    if(cell===8&&fx){
+      for(let j=0;j<5;j++){
+        const u=(t*.55+j/5)%1;c.fillStyle="#a1da55";c.globalAlpha=.25*(1-u);
+        c.beginPath();c.arc(x+Math.sin(j*7+u)*s*.58,y-u*s*.78,s*(.14+.2*u),0,Math.PI*2);c.fill();
+      }
+    }
+    if(cell===6&&cooling&&o.due!-g.clock>3.05){
+      const rock=g.hazards.find(a=>a.kind==="vent"&&a.r===1.18&&a.arm>0);
+      if(rock)sprite(6,X(rock.x),Y(rock.y)-s*(.45+rock.arm*2),s*.72);
+    }
+    c.restore();
+    if(cell<4&&Math.hypot(p.x-o.x,p.y-o.y)<1.35){
+      label((zh?["E 引爆 · 迅速离开","E 震晕周围敌人","E 觉醒 +12","E 金币 +6"]:["E Ignite · Dodge away","E Stun nearby foes","E Charge +12","E Gold +6"])[cell]!,x,y-s*.95);
+    }
+  }
+  const room=g.chamber;
+  if(room&&g.fork&&!g.fork.travel){
+    const x=X(room.x),y=Y(17.5);
+    if(!room.open){
+      sprite(4,x,y,1.16*s);
+      c.strokeStyle="#ffdc88";c.lineWidth=2;c.beginPath();
+      c.moveTo(x,y-.38*s);c.lineTo(x-.1*s,y);c.lineTo(x+.07*s,y);c.lineTo(x-.05*s,y+.35*s);c.stroke();
+      if(Math.hypot(p.x-room.x,p.y-17.5)<1.65)label(zh?"E 破开裂墙":"E Break wall",x,y-s*.8);
+      else if(p.y>12&&Math.abs(p.x-room.x)<6)label(zh?"裂墙 ↓":"Cracked wall ↓",x,y-s*.7);
+    }else{
+      c.fillStyle="#19121aab";c.fillRect(x-s*1.5,y+s*.5,3*s,3*s);
+      for(const side of [-1,1]){
+        const bx=x+side*s;
+        c.shadowColor="#ff982d";c.shadowBlur=s*(.31+.07*Math.sin(t*8));
+        sprite(15,bx,y+s*1.15,s*.65);
+      }
+      c.shadowBlur=0;sprite(11,x,y,s*.75);
+      if(!room.done&&!room.deadline){
+        sprite(room.event,x,y+1.94*s,s*1.2);
+        if(Math.hypot(p.x-room.x,p.y-19.5)<=1.25){
+          const msg=room.event===12?(p.hp<=8?(zh?"生命不足":"Low HP"):(zh?"E 献祭 8 生命 · +50 金币":"E 8 HP for 50 gold")):
+            room.event===13?(p.hp>=p.maxHp?(zh?"生命已满":"Full HP"):g.gold<15?(zh?"需要 15 金币":"Need 15 gold"):(zh?"E 15 金币 · 回复 20 生命":"E 15 gold for 20 HP")):
+            (zh?"E 9 秒收集 3 枚金币 · 奖励 45":"E Collect 3 in 9s · 45 gold");
+          label(msg,x,y+s*.78);
+        }
+      }
+      if(!room.done&&room.deadline){
+        const point=racePoints[room.step??0]!,tx=X(point[0]),ty=Y(point[1]);
+        const bx=Math.min(w-40,Math.max(40,tx)),by=Math.min(h-55,Math.max(75,ty));
+        sprite(7,bx,by,s*.8);
+        if(bx!==tx||by!==ty){
+          c.save();c.translate(bx,by);c.rotate(Math.atan2(ty-by,tx-bx));c.fillStyle="#ffdc66";
+          c.beginPath();c.moveTo(36,0);c.lineTo(25,-7);c.lineTo(25,7);c.fill();c.restore();
+        }
+        label((room.step??0)+"/3 · "+Math.ceil(room.deadline-g.clock)+"s",w/2,45);
+      }
+    }
+  }
+  c.restore();
+}
+
 function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
   if(!fullFx)shake*=.35;
   const parent = canvas.parentElement;
@@ -2010,6 +2106,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
       if(g.tiles[tileIndex(x,y+1)])ctx.fillRect(px,py+tile-edge,tile,edge);
       if(g.tiles[tileIndex(x,y-1)])ctx.fillRect(px,py,tile,edge);
     }
+    paintTerrain(ctx,g,ox,oy,tile,w,h,fullFx&&!auraMotion?.matches);
     if(p.alive&&g.awake)drawAura(ctx,g,p.classId,ox+(p.x+.5)*tile,oy+(p.y+.5)*tile,tile,!!auraMotion?.matches);
     for(const foe of g.actors){
       const cue=foe.intent;

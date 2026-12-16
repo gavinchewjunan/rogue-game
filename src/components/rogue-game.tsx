@@ -1665,16 +1665,23 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     const width=Math.min(340,w*.62),left=(w-width)/2;
     c.fillStyle="#160d1df0";c.fillRect(left-5,52,width+10,32);
     c.fillStyle=phase===3?"#ff724d":"#ffe2ae";c.font="bold 13px system-ui";
-    c.fillText(area[g.lang==="zh"?2:3]+"  ·  "+["","I","II","III"][phase]+"   "+boss.hp+" / "+boss.maxHp,w/2,67);
+    c.fillText(area[g.lang==="zh"?2:3]+"  ·  "+(boss.hp<=boss.maxHp*.15?(g.lang==="zh"?"暴走":"Frenzy"):["","I","II","III"][phase])+"   "+boss.hp+" / "+boss.maxHp,w/2,67);
     c.fillStyle="#51323b";c.fillRect(left,72,width,7);
     c.fillStyle=phase===3?"#ff452e":phase===2?"#ff8941":"#e65066";c.fillRect(left,72,width*boss.hp/boss.maxHp,7);
-    c.fillStyle="#fff1ba";for(const point of [.3,.68])c.fillRect(left+width*point,71,2,9);
+    c.fillStyle="#fff1ba";for(const point of [.15,.3,.68])c.fillRect(left+width*point,71,2,9);
   }else if((g.chain??0)>1&&(g.chainUntil??0)>time){
     c.font="bold 15px system-ui";c.fillStyle="#ffdc80";c.strokeStyle="#241522";c.lineWidth=4;
     const label=(g.lang==="zh"?"连杀 ":"Chain ")+g.chain+"   +"+(Math.min(8,(g.chain??1)-1)*(g.runes?.includes(23)?2:1))+(g.lang==="zh"?" 金币":" gold");
     c.fillStyle=(g.chain??0)>=5?"#ff936a":(g.chain??0)>=3?"#ffe578":"#fff4ce";
     c.fillRect(w/2-55,81,110*((g.chainUntil??time)-time)/3,3);
     c.strokeText(label,w/2,76);c.fillText(label,w/2,76);
+  }
+  if(g.execution||(g.guardianEntry??0)>time){
+    c.save();c.textAlign="center";c.font="bold 18px system-ui";
+    c.fillStyle="#140d20dd";c.fillRect(w/2-124,92,248,32);
+    c.fillStyle=bossInk[regionIndex(g.wave)]!;
+    c.fillText(g.execution?(g.lang==="zh"?"守卫陨落":"Guardian slain"):(g.lang==="zh"?"守卫降临":"Guardian descends"),w/2,115);
+    c.restore();
   }
   const job=g.contract;
   if(!boss&&job&&job.until>time){
@@ -1982,6 +1989,16 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const hx = ox + h.x * tile + tile/2;
       const hy = oy + h.y * tile + tile/2;
       const hr = h.r * tile;
+      if(h.fractured&&h.kind==="seep"){
+        ctx.save();ctx.translate(hx,hy);ctx.globalAlpha=Math.min(1,h.life*2);
+        ctx.fillStyle="#1a1026cf";ctx.strokeStyle=bossInk[regionIndex(g.wave)]!;
+        ctx.beginPath();
+        for(let k=0;k<24;k++){
+          const a=k*Math.PI/12,r=hr*(k%2?.57:1);
+          ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+        }
+        ctx.closePath();ctx.fill();ctx.lineWidth=1.5;ctx.stroke();ctx.restore();continue;
+      }
       if(h.sigil!=null){sigilFx(ctx,h.sigil,hx,hy,hr,1-h.arm/(h.delay??1),false);continue;}
       ctx.beginPath();
       ctx.arc(hx, hy, hr, 0, Math.PI * 2);
@@ -2018,6 +2035,21 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
   }
 
+  if(g.execution){
+    const f=g.execution,u=1-f.remaining/.62,k=regionIndex(g.wave);
+    const x=ox+(f.x+.5)*tile,y=oy+(f.y+.5)*tile;
+    ctx.save();ctx.globalAlpha=Math.min(1,(1-u)*2);
+    folk(ctx,12+k,3,x,y+tile*.45,tile*1.88*(1-u*u),f.left);
+    sigilFx(ctx,k,x,y,tile*1.45,u,true);
+    ctx.translate(x,y);ctx.rotate(-.63);ctx.fillStyle="#fff6dc";
+    ctx.fillRect(-tile*1.5,-2,tile*3*Math.min(1,u*5),4);
+    ctx.fillStyle=bossInk[k]!;
+    for(let j=0;j<22;j++){
+      const a=j*2.4,d=tile*(.38+u*(1+j%4*.37));
+      ctx.fillRect(Math.cos(a)*d,Math.sin(a)*d+u*u*tile*.45,4,5);
+    }
+    ctx.restore();
+  }
   for(const f of g.falls??[]){
     const t=(g.clock-f.start)/.58;
     if(t<0||t>=1)continue;
@@ -2143,7 +2175,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const row=guardian?12+regionIndex(g.wave):creatureRows[a.kind];
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
       (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
-    const scale=guardian?1.88:a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
+    const descent=guardian?Math.max(0,((g.guardianEntry??0)-g.clock)/.92):0;
+    const stage=guardian?(a.phase??1):1;
+    const scale=guardian?1.88+.12*(stage-1):a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
     const journey=a.kind==="player"?g.fork?.travel:undefined;
     if(journey){
       const t=journey.t,kind=journey.gate.kind,u=Math.min(1,Math.max(0,(t-.32)/.51));
@@ -2191,6 +2225,23 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const flash = a.kind!=="player" && (a.flashUntil ?? 0)>g.clock;
     if (flash) {ctx.save();ctx.filter="brightness(2.1) saturate(.45)";}
+    if(guardian){
+      const ink=stage===3?"#ff6039":bossInk[regionIndex(g.wave)]!;
+      if(descent)sigilFx(ctx,regionIndex(g.wave),actorX,actorY+tile*.35,tile*1.3,1-descent,false);
+      ctx.save();ctx.translate(actorX,actorY-tile*1.6*descent**3);
+      ctx.shadowColor=ink;ctx.shadowBlur=stage*4;
+      if(stage>1){
+        ctx.fillStyle=ink;ctx.globalAlpha=.8;
+        for(const side of [-1,1])for(let i=0;i<stage+1;i++){
+          ctx.save();ctx.scale(side,1);ctx.rotate(i*.33-.52+.07*Math.sin(g.clock*5));
+          ctx.beginPath();ctx.moveTo(tile*.31,0);ctx.lineTo(tile*(stage===3?1.15:.93),-tile*.52);
+          ctx.lineTo(tile*.61,tile*.05);ctx.fill();ctx.restore();
+        }
+        ctx.globalAlpha=1;
+      }
+      drawn=folk(ctx,12+regionIndex(g.wave),frame,0,tile*.45,tile*scale,p.x<a.x);
+      ctx.restore();
+    }
     if(!drawn&&!guardian)drawn=monsterFrame(ctx,a.kind,frame,actorX,actorY+tile*.32,tile*scale,p.x<a.x);
     if(!drawn&&(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x))){
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, Math.max(0,1-((g.hurtUntil??0)-g.clock)/.32));

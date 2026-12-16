@@ -15,7 +15,7 @@ export type FoeKind = "rat" | "spider" | "skeleton" | "goblin" | "cultist" | "or
 export type Kind = "player" | FoeKind | "potion" | "chest" | "merchant";
 export type Lang = "en" | "zh";
 
-export type Weapon = { level?:number; rune?:number; name: string; rarity: Rarity; bonus: number; classId: ClassId };
+export type Weapon = { sovereign?:boolean; level?:number; rune?:number; name: string; rarity: Rarity; bonus: number; classId: ClassId };
 export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number };
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
@@ -64,7 +64,7 @@ export type Item =
 export type Shot = { sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
 export type BasinShot = { basic?: boolean; x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
 export type BasinImpact = { x: number; y: number; life: number; maxLife: number };
-export type Hazard = { sigil?:number; delay?:number; x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
+export type Hazard = { fractured?:boolean; sigil?:number; delay?:number; x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
 
 export const POCKET_MAX = 8;
 export const CHEST_MAX = 16;
@@ -225,6 +225,8 @@ export function chooseBlessing(g:Game,id:number){
 }
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
+  guardianEntry?:number;
+  execution?:{x:number;y:number;left:boolean;remaining:number};
   castFx?:{time:number;x:number;y:number;heal:boolean};
   arcs?: {x:number;y:number;tx:number;ty:number;until:number;fire:boolean}[];
   wardUsed?:boolean; assuredUntil?:number; rain?:number;
@@ -508,7 +510,7 @@ export function weaponLabel(w: Weapon, lang: Lang) {
   if (!w.name) return "";
   const origin=w.name.match(/^relic-(\d)/);
   const mark=origin?regions[Number(origin[1])]?.[lang==="zh"?7:8]:"";
-  return (mark?mark+" · ":"")+`${RARITY_TEXT[lang][w.rarity]} ${WEAPON_TEXT[lang][w.classId][w.rarity]}${w.level?" +"+w.level:""}`;
+  return (w.sovereign?(lang==="zh"?"王冠 · ":"Crowned · "):"")+(mark?mark+" · ":"")+`${RARITY_TEXT[lang][w.rarity]} ${WEAPON_TEXT[lang][w.classId][w.rarity]}${w.level?" +"+w.level:""}`;
 }
 export function actorLabel(a: Actor, lang: Lang) {
   if (a.kind === "player") return CLASS_TEXT[lang][a.classId].name;
@@ -1082,6 +1084,7 @@ function spawnWave(g: Game) {
   }
   const w = Math.max(1, g.wave);
   const angle=APPROACH[Math.floor(Math.random()*8)]!.angle+Math.random()*.6;
+  g.guardianEntry=undefined;g.execution=undefined;
   g.arrivals=[];g.pursuit=0;g.falls=[];g.contract=undefined;
   const index=regionIndex(w), area=regions[index];
   if(w%5===0){
@@ -1090,6 +1093,7 @@ function spawnWave(g: Game) {
     if(w%15===0)addEliteAffix(b,w);
     b.name="guardian-"+index;
     b.maxHp=b.hp=Math.max(Math.round(b.hp*1.85),160+w*5);
+    g.guardianEntry=g.clock+.92;
     b.mana=1.35;b.phase=1;b.cycle=0;
     g.actors.push(b);
     L(g,"Guardian · "+area[3],"区域首领 · "+area[2]);
@@ -1484,7 +1488,11 @@ function xpFor(rank: Rank, kind: Kind) {
 function killReward(g: Game, target: Actor) {
   g.chain=(g.chainUntil??0)>g.clock?(g.chain??0)+1:1;
   g.chainUntil=g.clock+3;
-  if(!target.rank.includes("boss")){
+  if(target.rank.includes("boss")){
+    g.execution={x:target.x,y:target.y,left:player(g).x<target.x,remaining:.62};
+    g.guardianEntry=undefined;
+    g.hazards=g.hazards.filter(h=>!h.fractured);
+  }else{
     g.falls=[...(g.falls??[]).slice(-15),{kind:target.kind,x:target.x,y:target.y,left:player(g).x<target.x,elite:target.rank==="elite",start:g.clock}];
   }
   const job=g.contract;
@@ -2012,6 +2020,7 @@ export function usePocket(g: Game, index: number): Game {
     if(it.relic){
       const roll=Math.random(),rarity=roll<.12?"legend":roll<.5?"epic":"rare";
       const weapon:Weapon={name:"relic-"+regionIndex(it.tier),rarity,classId:p.classId,bonus:RARITY_BONUS[rarity]+1,rune:Math.floor(Math.random()*etchings.length)};
+      if(roll<.06){weapon.sovereign=true;weapon.bonus+=3;}
       next.pocket[index]=freshItem(next,{id:"",kind:"weapon",weapon});
       L(next,"Recovered "+weaponLabel(weapon,"en"),"取得 "+weaponLabel(weapon,"zh"));
     }else spillChest(next, it.tier);
@@ -3109,9 +3118,11 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (g.over && g.zone === "dungeon") return failHome(g);
   if (g.over) return g;
   const realDt=Math.min(.05,Math.max(0,dt));
-  const stepDt=realDt*((g.stopTime??0)>0? .08:(g.slowTime??0)>0? .42:1);
+  const stepDt=realDt*(g.execution? .28:(g.stopTime??0)>0? .08:(g.slowTime??0)>0? .42:1);
   if (stepDt === 0) return g;
   const next = clone(g); 
+  if(g.execution)next.execution=g.execution.remaining<=realDt?undefined:
+    {...g.execution,remaining:g.execution.remaining-realDt};
   next.stopTime=Math.max(0,(g.stopTime??0)-realDt);
   next.slowTime=Math.max(0,(g.slowTime??0)-realDt);
   next.shake=Math.max(0,g.shake-realDt*6);
@@ -3308,6 +3319,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     const dx = p.x - e.x;
     const dy = p.y - e.y;
     const dist = Math.hypot(dx, dy) || 0.001;
+    if(e.rank.includes("boss")&&(next.guardianEntry??0)>next.clock){e.striding=false;continue;}
     if(e.plan){e.striding=false;continue;}
     const ranged = (e.kind==="cultist"||e.kind==="wraith")&&!e.rank.includes("boss");
     e.xp = Math.max(0, e.xp - stepDt);
@@ -3455,10 +3467,19 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (!next.rest) {
     for (const b of bodies) {
       if (!b.alive || (b.rank !== "boss" && b.rank !== "elite-boss")) continue;
+      if((next.guardianEntry??0)>next.clock)continue;
       const elite=b.rank==="elite-boss",region=regionIndex(next.wave);
       const phase=b.hp<=b.maxHp*.3?3:b.hp<=b.maxHp*.68?2:1;
       if(phase>(b.phase??1)){
         b.phase=phase;next.shake=.8;
+        // A broken ring leaves two escape lanes. Each region rotates the pattern.
+        const spoke=Math.atan2(p.y-b.y,p.x-b.x)+region*Math.PI/7;
+        for(const j of [1,2,3,5,6,7]){
+          const a=spoke+j*Math.PI/4,r=phase===2?2.65:2.15;
+          const x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;
+          if(!solid(next,x,y))next.hazards.push({x,y,r:.79,arm:1.2,delay:1.2,
+            sigil:region,fractured:true,kind:"vent",life:1.7,tick:.3});
+        }
         if(!b.plan)b.mana=Math.min(.84,b.mana);
         if(phase===2){
           const count=elite?2:1;
@@ -3535,7 +3556,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if(!b.plan||b.mana>0)continue;
       const plan=b.plan;b.plan=undefined;b.cycle=(b.cycle??0)+1;
       b.xp=1.15;
-      b.mana=[0,3.05,2.55,2.12][phase]!-(elite ? .18 : 0);
+      b.mana=(b.hp<=b.maxHp*.15?1.85:[0,3.05,2.55,2.12][phase]!)-(elite ? .18 : 0);
       b.attackUntil=next.clock+.4;
       if(plan.kind==="ring"){
         next.hazards.push({x:b.x,y:b.y,r:2.6,kind:"vent",life:.59,arm:.26,tick:.2});
@@ -3634,6 +3655,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         }
         if(dist<h.r) perfectDodge(next,p);
         if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:h.tick===.2?8:6);
+        if(h.fractured&&!next.execution)still.push({kind:"seep",fractured:true,x:h.x,y:h.y,r:h.r,arm:0,life:2.6,tick:.5});
         if(h.sigil!=null)(next.eruptions??=[]).push({x:h.x,y:h.y,r:h.r,sigil:h.sigil,until:next.clock+.32});
         else L(next, "The crack bursts.", "裂隙爆开。");
         continue;
@@ -3690,11 +3712,12 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     next.dodgeCd=next.dodgeBuffer=next.dash=next.perfectLeft=0;
     if(next.elitePrize){dropSealed(next,p.x,p.y);next.elitePrize=false;}
     if (next.wave % 5 === 0) {
-      next.rest = true;
+      next.rest = !next.execution;
       next.shots = [];
       next.basinShots = [];
       next.basinImpacts = [];
       next.hazards = [];
+      if(next.execution)return next;
       dropSealed(next, p.x + 0.9, p.y);
       L(next, "Five waves done. Continue, or carry the chests home.", "整备结束后，北门深入，南侧台阶带装备撤离。");
     } else {

@@ -1,3 +1,4 @@
+import {drive,rig} from "./angler";
 import {bank,paintRiver,type PierArt} from "./river";
 import {useEffect,useRef,useState} from "react";
 import {dockAction,type Game} from "../game/dungeon";
@@ -21,13 +22,14 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
   const [art,setArt]=useState<PierArt>({});
   useEffect(()=>{
     let live=true;
-    for(const [key,src] of [["shore","tidebank"],["reel","reel"],["fish","tidefish"]] as const){
+    for(const [key,src] of [["shore","tidebank"],["left","angler-left"],["right","angler-right"],["fish","tidefish"]] as const){
       const image=new Image();
       image.onload=()=>{if(live&&image.naturalWidth)setArt(old=>({...old,[key]:image}))};
       image.src="/"+src+".webp";
     }
     return ()=>{live=false};
   },[]);
+  const cycle=useRef(rig(p.classId,zh));
   const sky=useRef<HTMLCanvasElement|null>(null);
   useEffect(()=>{
     const layer=document.createElement("canvas");
@@ -77,7 +79,10 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       time.current+=dt;age.current+=dt;
       if(c&&sky.current){
         c.setTransform(2,0,0,2,0,0);
-        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full,art);
+        if(cycle.current.hero!==p.classId)cycle.current=rig(p.classId,zh);
+        cycle.current.zh=zh;
+        drive(cycle.current,s,held.current,dt);
+        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full,art,cycle.current);
       }
       if(!s)return;
       const old=s.phase;
@@ -135,13 +140,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       <canvas ref={canvas} width={1600} height={900} aria-label={tr("第一人称垂钓，点击水面或按空格操作","Fishing · tap water or use Space")}/>
       {rare&&a&&<strong className="absolute right-3 top-3 rounded-full bg-black/60 px-3 py-1" style={{color}}>✦ {ranks[a.rank]}</strong>}
       {result&&a&&<div className="river-instrument text-center text-base" style={{color}}>{species[a.id]![zh?0:1]}　{a.weight} kg　·　{species[a.id]![3]} G</div>}
-      {phase==="fight"&&a&&<div className="river-instrument">
-        <div className="mb-2 flex justify-between tabular-nums"><span>{tr("张力","Tension")} {pct(a.tension)}</span><span>{tr("收线","Reeled")} {pct(a.progress)}</span></div>
-        <div className="relative h-2 rounded" style={{background:"linear-gradient(90deg,#a34c57 22%,#327566 22% 40%,#6bdbac 40% 64%,#327566 64% 80%,#a34c57 80%)"}}>
-          <div className="absolute -top-1 h-4 w-1 rounded bg-white" style={{left:pct(a.tension)}}/>
-        </div>
-        <div className="mt-2 h-1 rounded bg-black"><div className="h-full bg-sky-300" style={{width:pct(a.progress)}}/></div>
-      </div>}
+      {phase==="fight"&&a&&<span className="sr-only">{tr("张力","Tension")} {pct(a.tension)} · {tr("收线","Reeled")} {pct(a.progress)}</span>}
     </div>
     <div className="river-control">
       <div role="status" className="text-sm" style={{color:phase==="bite"?"#ffd585":color}}>

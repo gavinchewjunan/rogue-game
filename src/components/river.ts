@@ -1,3 +1,4 @@
+import {flourish,hands,lineMeter,pose,type Rig} from "./angler";
 import type { Cast } from "../game/fishing";
 
 const tau=Math.PI*2, sin=Math.sin, cos=Math.cos;
@@ -30,7 +31,7 @@ function tools(c:Brush){
   return {dot,shape,bar,glow};
 }
 // Paint the distant bank once per weather change.
-export type PierArt={shore?:CanvasImageSource;reel?:CanvasImageSource;fish?:CanvasImageSource};
+export type PierArt={shore?:CanvasImageSource;left?:CanvasImageSource;right?:CanvasImageSource;fish?:CanvasImageSource};
 export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
   if(art.shore){
     c.save();c.drawImage(art.shore,0,0,800,450);
@@ -95,7 +96,7 @@ export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
   if(rain)bar(0,0,800,450,"#14284159");
 }
 
-export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,age:number,held:boolean,rain:boolean,night:boolean,fx:boolean,art:PierArt={}){
+export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,age:number,held:boolean,rain:boolean,night:boolean,fx:boolean,art:PierArt,rig:Rig){
   const {dot,shape,bar,glow}=tools(c),phase=a?.phase;
   const flight=phase==="cast",bite=phase==="bite",fight=phase==="fight",won=phase==="land",hook=phase==="hook";
   const tension=(a?.tension??50)/100,progress=clamp((a?.progress??0)/100);
@@ -181,9 +182,12 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   const flick=flight?ease((age-.21)/.26):1,air=flight?ease((age-.34)/.71):1;
   const lift=flight?ease(age/.22)*(1-flick):0;
   const tug=hook?ease(age/.21):fight?1-ease(age/.4):0;
-  const x=176-92*lift+15*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
-  const y=330-46*lift-45*tug-45*jump+sin(t*2.2)*3;
-  const angle=-.78-lift*.97+(flight?.34*flick*(1-air):0)-tug*.34-(fight&&held?.17:0)-jump*.43;
+  const [shift,liftY,pitch]=pose(rig,t);
+  const weight=fight?ease(age/.36):0;
+  const [dx,dy,twist]=flourish(rig.hero,lift,flight?flick*(1-air):0,tug);
+  const x=184+dx+shift*weight-92*lift+15*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
+  const y=302+dy+liftY*weight-46*lift-45*tug-45*jump+sin(t*2.2)*3;
+  const angle=-.78+twist-lift*.97+(flight?.34*flick*(1-air):0)-tug*.34+pitch*weight-jump*.43;
   const bend=(fight?tension*97+sin(t*15)*4:bite?74:hook?80:28)+lift*37;
   const tx=x+320*cos(angle),ty=y+320*sin(angle)+bend;
   const wet=phase==="wait"||bite||hook||fight;
@@ -267,22 +271,11 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     for(let i=0;i<4;i++)shape("#12244270",-9+i*10,-17,-2+i*10,-16,-4+i*10,4);
     dot(-25,-5,6,6,"#141828");dot(-27,-7,2,2,"white");}c.restore();
   }
-  if(art.reel){
-    c.save();c.translate(x,y);c.rotate(angle+.935);
-    c.scale(.94,.94);
-    shape("#161023",-204,107,-133,173,-284,365,-474,247);
-    shape("#133065",-202,111,-142,170,-283,350,-456,243);
-    shape("#2952a0",-204,115,-172,140,-323,290,-437,238);
-    c.drawImage(art.reel,-215,-218,400,400);
-    if(fight){
-      c.translate(60,82);c.transform(.89,-.25,0,1,0,0);
-      const spin=held?t*10:-t*2;
-      dot(0,0,20,21,"#152630");
-      c.rotate(spin);
-      for(let i=0;i<6;i++){c.rotate(tau/6);bar(-2,-21,4,22,"#d18636");bar(0,-20,1,18,"#ffdb7e")}
-      dot(0,0,7,7,"#9d4c1a");dot(0,0,5,5,"#fcce55");dot(16,0,4,4,"#ffed99");
-    }
-    c.restore();c.restore();return;
+  if(fight&&a)lineMeter(c,tx,ty,bx,by,a,rig.zh);
+  if(art.left&&art.right){
+    const reach=hook?ease(age/.36):fight?1:won||phase==="lost"||phase==="snap"?1-ease(age/.34):0;
+    hands(c,rig,art.left,art.right,x,y,angle,reach,t);
+    c.restore();return;
   }
   // Forearm, stitched cuff, leather wrap, reel, fingers and thumb.
   c.save();c.translate(x,y);c.rotate(angle+.8);

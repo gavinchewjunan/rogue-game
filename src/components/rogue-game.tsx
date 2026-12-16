@@ -1433,6 +1433,62 @@ function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:n
   }
 }
 
+const auraMotion=typeof window==="undefined"?null:window.matchMedia?.("(prefers-reduced-motion: reduce)");
+
+// Draw the energy behind warnings and actors, without touching the hero sprite.
+function drawAura(c:CanvasRenderingContext2D,g:Game,id:ClassId,x:number,y:number,tile:number,quiet:boolean){
+  if(!g.awake||g.fork?.travel||g.zone!=="dungeon")return;
+  const elapsed=Math.max(0,g.clock-(g.awakeStart??g.clock-1));
+  const t=quiet?0:elapsed;
+  const burst=quiet?0:Math.max(0,1-elapsed/.44);
+  const alpha=Math.min(1,g.awake/.48)*(g.rest||g.fork? .52:1);
+  const tint=awakenings[id][4];
+  c.save();
+  c.translate(x,y+tile*.31);c.scale(tile,tile);
+  c.globalCompositeOperation="lighter";
+  c.lineCap="round";
+  if(burst>0){
+    const r=1.94-1.55*burst*burst;
+    c.strokeStyle=tint;c.lineWidth=.025+.055*burst;c.globalAlpha=.77*burst;
+    c.beginPath();c.ellipse(0,0,r,r*.36,0,0,Math.PI*2);c.stroke();
+    for(let i=0;i<14;i++){
+      const a=i*Math.PI/7,dx=Math.cos(a),dy=Math.sin(a)*.78;
+      c.lineWidth=i%2?.028:.048;
+      c.beginPath();c.moveTo(dx*r*.68,dy*r*.68-.51);
+      c.lineTo(dx*r,dy*r-.51);c.stroke();
+    }
+  }
+  const pulse=1+.046*Math.sin(t*9)+.24*burst;
+  c.scale(pulse,pulse);
+  const halo=c.createRadialGradient(0,-.66,.28,0,-.66,1.17);
+  halo.addColorStop(0,tint+"87");halo.addColorStop(.58,tint+"47");halo.addColorStop(1,tint+"00");
+  c.fillStyle=halo;c.globalAlpha=alpha;c.fillRect(-1.2,-1.86,2.4,2.4);
+  // Stagger the tapered edges so the silhouette climbs instead of blinking.
+  for(let i=-4;i<=4;i++){
+    const u=i/4,phase=t*8+i*2.13;
+    const h=1.84-.91*u*u+.15*Math.sin(phase)+.09*Math.cos(phase*1.73);
+    const tip=u*.94+.09*Math.sin(phase*.76);
+    const base=u*.55;
+    c.beginPath();c.moveTo(base-.19,0);
+    c.quadraticCurveTo(u*.99-.23,-h*.46,tip,-h);
+    c.quadraticCurveTo(u*.83+.16,-h*.41,base+.19,0);
+    c.closePath();c.fillStyle=tint;c.globalAlpha=alpha*(quiet?.12:.22);c.fill();
+    c.beginPath();c.moveTo(base,-.05);
+    c.quadraticCurveTo(u*.97,-h*.44,tip,-h*.92);
+    c.strokeStyle=i%2?tint:"#fff4cf";c.lineWidth=.028;
+    c.globalAlpha=alpha*(quiet?.25:.49);c.stroke();
+  }
+  if(!quiet)for(let i=0;i<12;i++){
+    const u=(t*(.82+.12*(i%4))+i*.618)%1;
+    const px=(i%2?1:-1)*(.58+.27*u+.09*Math.sin(i+u*5));
+    const py=-u*(1.38+.19*(i%3));
+    c.globalAlpha=alpha*Math.sin(u*Math.PI)*.86;
+    c.fillStyle=i%3?tint:"#fffbe0";
+    c.fillRect(px,py,.034,.055+u*.066);
+  }
+  c.restore();
+}
+
 function paintUltimate(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number){
   const f=g.ultFx;
   if(!f)return;
@@ -1825,6 +1881,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       if(g.tiles[tileIndex(x,y+1)])ctx.fillRect(px,py+tile-edge,tile,edge);
       if(g.tiles[tileIndex(x,y-1)])ctx.fillRect(px,py,tile,edge);
     }
+    if(p.alive&&g.awake)drawAura(ctx,g,p.classId,ox+(p.x+.5)*tile,oy+(p.y+.5)*tile,tile,!!auraMotion?.matches);
     for(const foe of g.actors){
       const cue=foe.intent;
       if(!foe.alive || !cue || cue.remaining<=0)continue;
@@ -1978,7 +2035,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       }
       ctx.restore();
     }
-    if(a.kind==="player"&&((a.weapon.level??0)>0||originOf(a.weapon)>=0||a.weapon.rarity==="legend")){
+    if(a.kind==="player"&&!g.awake&&((a.weapon.level??0)>0||originOf(a.weapon)>=0||a.weapon.rarity==="legend")){
       const idx=originOf(a.weapon),color=idx>=0?regions[idx]![4]:a.weapon.rarity==="legend"?"#ffbe51":"#87dfff";
       ctx.save();ctx.translate(actorX,actorY+tile*.25);
       ctx.strokeStyle=color;ctx.shadowColor=color;ctx.shadowBlur=tile*.14;

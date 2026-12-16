@@ -16,10 +16,10 @@ export type Kind = "player" | FoeKind | "potion" | "chest" | "merchant";
 export type Lang = "en" | "zh";
 
 export type Weapon = { sovereign?:boolean; level?:number; rune?:number; name: string; rarity: Rarity; bonus: number; classId: ClassId };
-export type Armor = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number };
+export type Armor = { origin?:number; nameZh: string; nameEn: string; rarity: Rarity; bonus: number };
 export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: number; stat: "hp" | "stamina" | "mana" };
 
-export type Actor = {
+export type Actor = { cacheRoll?:number;
   burnAt?:number; burnTicks?:number;
   flashUntil?: number;
   intent?:{mode:"rush"|"shot";angle:number;delay:number;remaining:number;length:number};
@@ -59,7 +59,7 @@ export type Item =
   | { id: string; kind: "charm"; charm: Charm }
   | { id: string; kind: "book"; skill: SkillId }
   | { id: string; kind: "fish"; nameZh: string; nameEn: string; heal: number; price: number }
-  | { id: string; kind: "sealed"; relic?:boolean; tier: number };
+  | { id: string; kind: "sealed"; cacheRoll?:number; relic?:boolean; tier: number };
 
 export type Shot = { sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
 export type BasinShot = { basic?: boolean; x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
@@ -225,6 +225,7 @@ export function chooseBlessing(g:Game,id:number){
 }
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
+  lootFx?:{item:Item;start:number};
   guardianEntry?:number;
   execution?:{phase:number;x:number;y:number;left:boolean;remaining:number};
   castFx?:{time:number;x:number;y:number;heal:boolean};
@@ -479,9 +480,50 @@ export function originOf(w:Weapon){
   const match=/^relic-([0-6])$/.exec(w.name);
   return match?Number(match[1]):-1;
 }
+const sets=[
+  [1,1,"击杀回复 2 生命","Heal 2 per kill"],
+  [0,4,"晶铠","Crystal plate"],
+  [4,0,"暮刃","Gloam blade"],
+  [3,1,"熔铸","Molten steel"],
+  [1,2,"击杀回复 3 体力","Restore 3 stamina per kill"],
+  [2,1,"击杀回复 2 法力","Restore 2 mana per kill"],
+  [2,0,"普攻间隔 −10%","Attack interval −10%"]
+] as const;
+export function activeSet(a:Actor){
+  const k=originOf(a.weapon);
+  return k>=0&&a.armor?.origin===k?k:-1;
+}
+export function setText(k:number,lang:Lang){
+  const row=sets[k];if(!row)return "";
+  const zh=lang==="zh";
+  return [regions[k]![zh?7:8]+" 2/2",row[0]&&(zh?"攻击 +":"ATK +")+row[0],row[1]&&(zh?"防御 +":"DEF +")+row[1],row[zh?2:3]].filter(Boolean).join(" · ");
+}
+const archiveKey="rogue-guardian-collection";
+const validMask=(v:number)=>Number.isInteger(v)&&v>=0&&v<16384;
+export function collection(){
+  return readSlot(archiveKey,validMask)??readSlot(archiveKey+"-backup",validMask)??0;
+}
+function discover(items:(Item|null)[]){
+  let bits=0;
+  for(const it of items){
+    const k=it?.kind==="weapon"?originOf(it.weapon):it?.kind==="armor"?it.armor.origin??-1:-1;
+    if(k>=0&&k<7)bits|=1<<(2*k+Number(it?.kind==="armor"));
+  }
+  if(bits)writeSlot(archiveKey,collection()|bits,validMask);
+}
+export function cacheRarity(roll:number):Rarity{
+  return roll<.12?"legend":roll<.5?"epic":"rare";
+}
+const legendEffects={
+  knight:["守誓 · 防御 +2","Oath · DEF +2"],archer:["追风 · 普攻间隔 −12%","Gale · Attack interval −12%"],
+  wizard:["灵泉 · 击杀回复 3 法力","Spring · +3 mana per kill"],assassin:["绝杀 · 暴击追加 6 伤害","Execution · +6 crit damage"],
+  cleric:["恩赐 · 击杀回复 3 生命","Grace · +3 HP per kill"],berserker:["血怒 · 半血以下攻击 +5","Fury · ATK +5 below half HP"],
+  fatfish:["饱餐 · 击杀回复 4 体力","Feast · +4 stamina per kill"],hajimi:["星愿 · 击杀增加 3 觉醒值","Wish · +3 charge per kill"]
+};
+function legendary(a:Actor){return a.weapon.rarity==="legend"?a.weapon.classId:null;}
 export function weaponTraits(w:Weapon,lang:Lang){
   const i=lang==="zh"?0:1;
-  return [etchings[w.rune??-1]?.[i],legacies[originOf(w)]?.[i],w.rarity==="legend"?(i===0?"破晓 · 命中追加 3 点伤害":"Dawn · +3 damage per hit"):""].filter(Boolean).join("  /  ");
+  return [etchings[w.rune??-1]?.[i],legacies[originOf(w)]?.[i],w.rarity==="legend"?(i===0?"破晓 · 命中追加 3 点伤害":"Dawn · +3 damage per hit"):"",w.rarity==="legend"?legendEffects[w.classId]?.[i]:""].filter(Boolean).join("  /  ");
 }
 export function forgeCost(w:Weapon){return (w.level??0)>=5?0:30+25*(w.level??0);}
 export function forge(g:Game):Game{
@@ -498,7 +540,9 @@ export function compareGear(p:Actor,it:Item,lang:Lang){
   const signed=(n:number)=>(n>0?"+":"")+n;
   if(it.kind==="weapon"||it.kind==="armor"){
     const q=it.kind==="weapon"?{...p,weapon:it.weapon}:{...p,armor:it.armor};
-    return [(zh?"攻击 ":"ATK ")+signed(power(q)-power(p)),(zh?"防御 ":"DEF ")+signed(guardOf(q)-guardOf(p)),it.kind==="weapon"?weaponTraits(it.weapon,lang):""].filter(Boolean).join(" · ");
+    return [(zh?"攻击 ":"ATK ")+signed(power(q)-power(p)),(zh?"防御 ":"DEF ")+signed(guardOf(q)-guardOf(p)),it.kind==="weapon"?weaponTraits(it.weapon,lang):"",
+      activeSet(p)!==activeSet(q)&&activeSet(p)>=0?(zh?"失去 ":"Lose ")+setText(activeSet(p),lang):"",
+      activeSet(q)>=0?(zh?"生效 ":"Active ")+setText(activeSet(q),lang):""].filter(Boolean).join(" · ");
   }
   if(it.kind==="charm")return (["hp","stamina","mana"] as const).map((stat,i)=>{
     const delta=(it.charm.stat===stat?it.charm.bonus:0)-(p.charm?.stat===stat?p.charm.bonus:0);
@@ -553,10 +597,10 @@ export function player(g: Game) {
   return g.actors.find((a) => a.id === g.playerId)!;
 }
 export function power(a: Actor) {
-  return a.atk + a.weapon.bonus + (a.weapon.level??0)+(a.weapon.rune===0?2:0)+ (a.weapon.classId === a.classId ? 1 : 0);
+  return (sets[activeSet(a)]?.[0]??0)+(legendary(a)==="berserker"&&a.hp<a.maxHp*.5?5:0)+a.atk + a.weapon.bonus + (a.weapon.level??0)+(a.weapon.rune===0?2:0)+ (a.weapon.classId === a.classId ? 1 : 0);
 }
 export function guardOf(a: Actor) {
-  return a.def + (a.armor?.bonus ?? 0)+(a.weapon.rune===1?1:0)+(originOf(a.weapon)===1?2:0);
+  return (sets[activeSet(a)]?.[1]??0)+(legendary(a)==="knight"?2:0)+a.def + (a.armor?.bonus ?? 0)+(a.weapon.rune===1?1:0)+(originOf(a.weapon)===1?2:0);
 }
 function loadBest() {
   try {
@@ -1214,7 +1258,7 @@ function dropSealed(g: Game, x: number, y: number) {
 
 function stashChest(g: Game, chest: Actor) {
   const tier = Math.max(1, Math.round(chest.xp) || g.wave);
-  if (!giveItem(g, freshItem(g, { id: "", kind: "sealed", tier, relic:chest.name==="guardian chest" }))) {
+  if (!giveItem(g, freshItem(g, { id: "", kind: "sealed", tier, cacheRoll:chest.cacheRoll, relic:chest.name==="guardian chest" }))) {
     L(g, "Pocket full. The chest stays shut.", "口袋满了，宝箱还关着。");
     return;
   }
@@ -1384,6 +1428,7 @@ export function continueGame(lang: Lang = loadLang()): Game {
     g.pocket = Array.from({ length: POCKET_MAX }, (_, i) => keepItem(raw.pocket?.[i] ?? null));
   }
   if (Array.isArray(raw.quick)) g.quick = [raw.quick[0] ?? null, raw.quick[1] ?? null];
+  discover([...g.pocket,...loadChest(),{id:"",kind:"weapon",weapon:p.weapon},p.armor?{id:"",kind:"armor",armor:p.armor}:null]);
   L(g, "Your progress is still here.", "进度还在。你回到了城镇。");
   return g;
 }
@@ -1503,6 +1548,13 @@ function killReward(g: Game, target: Actor) {
   }
   const coins = (goldFor(target.rank, g.floor)+Math.min(8,g.chain-1))*(g.runes?.includes(23)?2:1);
   const hero=player(g);
+  const set=activeSet(hero),legend=legendary(hero);
+  if(hero.alive){
+    hero.hp=Math.min(hero.maxHp,hero.hp+(set===0?2:0)+(legend==="cleric"?3:0));
+    hero.stamina=Math.min(hero.maxStamina,hero.stamina+(set===4?3:0)+(legend==="fatfish"?4:0));
+    hero.mana=Math.min(hero.maxMana,hero.mana+(set===5?2:0)+(legend==="wizard"?3:0));
+    if(legend==="hajimi")gain(g,3);
+  }
   if(g.evolution==="flow"&&hero.classId==="berserker")hero.stamina=Math.min(hero.maxStamina,hero.stamina+3);
   if(g.runes?.includes(32))hero.stamina=Math.min(hero.maxStamina,hero.stamina+2);
   if(g.runes?.includes(39))hero.mana=Math.min(hero.maxMana,hero.mana+3);
@@ -1525,7 +1577,7 @@ function killReward(g: Game, target: Actor) {
   }
   gainXp(g, xpFor(target.rank, target.kind));
   if (target.rank !== "normal" || Math.random() < 0.45) {
-    g.actors.push({ ...makeHero("knight", g.nextId++, target.x, target.y), kind: "chest", name: target.rank.includes("boss")?"guardian chest":"sealed chest", hp: 1, maxHp: 1, atk: 0, def: 0, xp: g.wave });
+    g.actors.push({ ...makeHero("knight", g.nextId++, target.x, target.y), kind: "chest", cacheRoll:target.rank.includes("boss")?Math.random():undefined, name: target.rank.includes("boss")?"guardian chest":"sealed chest", hp: 1, maxHp: 1, atk: 0, def: 0, xp: g.wave });
     L(g, "A sealed chest drops. Gear is inside.", "掉了一只箱子。装备在箱子里。");
   }
 }
@@ -1818,6 +1870,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
     if(origin===3&&target.hp<target.maxHp*.5)dmg=Math.ceil(dmg*1.3);
     if(origin===5&&target.rank.includes("boss"))dmg=Math.ceil(dmg*1.25);
     if(attacker.weapon.rarity==="legend")dmg+=3;
+    if(crit&&legendary(attacker)==="assassin")dmg+=6;
   }
   target.hp-=dmg;
   if(dmg>0){
@@ -1907,6 +1960,7 @@ function giveItem(g: Game, item: Item) {
   const slot = g.pocket.findIndex((it) => !it);
   if (slot < 0) return false;
   g.pocket[slot] = item;
+  if(item.kind==="weapon"||item.kind==="armor")discover([item]);
   return true;
 }
 function freshItem(g: Game, item: Item): Item {
@@ -1989,7 +2043,7 @@ export function unequip(g: Game, slot: "armor" | "charm"): Game {
   return next;
 }
 
-export function usePocket(g: Game, index: number): Game {
+export function usePocket(g: Game, index: number,choice:"weapon"|"armor"="weapon"): Game {
   const next = clone(g);
   const it = next.pocket[index];
   if (!it) return next;
@@ -2018,11 +2072,21 @@ export function usePocket(g: Game, index: number): Game {
     next.pocket[index] = null;
     clearQuick(next, index);
     if(it.relic){
-      const roll=Math.random(),rarity=roll<.12?"legend":roll<.5?"epic":"rare";
+      const roll=it.cacheRoll??Math.random(),rarity=cacheRarity(roll);
+      const origin=regionIndex(it.tier),area=regions[origin]!;
+      if(choice==="armor"){
+        const armor:Armor={origin,rarity,bonus:rarity==="legend"?5:rarity==="epic"?4:3,
+          nameZh:area[7]+"战甲",nameEn:area[8]+" Plate"};
+        next.pocket[index]=freshItem(next,{id:"",kind:"armor",armor});
+        L(next,"Recovered "+armor.nameEn,"取得 "+armor.nameZh);
+      }else{
       const weapon:Weapon={name:"relic-"+regionIndex(it.tier),rarity,classId:p.classId,bonus:RARITY_BONUS[rarity]+1,rune:Math.floor(Math.random()*etchings.length)};
       if(roll<.06){weapon.sovereign=true;weapon.bonus+=3;}
       next.pocket[index]=freshItem(next,{id:"",kind:"weapon",weapon});
       L(next,"Recovered "+weaponLabel(weapon,"en"),"取得 "+weaponLabel(weapon,"zh"));
+      }
+      const prize=next.pocket[index]!;
+      discover([prize]);next.lootFx={item:prize,start:next.clock};
     }else spillChest(next, it.tier);
   } else if (it.kind === "weapon" || it.kind === "armor" || it.kind === "charm") {
     wearGear(next, index);
@@ -2246,7 +2310,11 @@ export function takeChest(g: Game, index: number): Game {
 }
 
 function pocketOrGold(g: Game, item: Item) {
-  if (giveItem(g, freshItem(g, item))) return true;
+  const prize=freshItem(g,item);
+  if(giveItem(g,prize)){
+    if(prize.kind==="weapon"||prize.kind==="armor"||prize.kind==="charm")g.lootFx={item:prize,start:g.clock};
+    return true;
+  }
   g.gold += 6;
   L(g, "Pocket full. It becomes 6 gold.", "口袋满了，变成 6 金币。");
   return false;
@@ -2801,7 +2869,7 @@ export function exchangeCache(g:Game):Game{
   const slot=next.pocket.findIndex(it=>it?.kind==="sealed"&&!it.relic);
   const old=next.pocket[slot];
   if(!cache||old?.kind!=="sealed")return g;
-  next.pocket[slot]={id:old.id,kind:"sealed",tier:cache.xp,relic:true};
+  next.pocket[slot]={id:old.id,kind:"sealed",tier:cache.xp,cacheRoll:cache.cacheRoll,relic:true};
   cache.name="sealed chest";cache.xp=old.tier;
   return next;
 }
@@ -3136,6 +3204,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if(next.trial)return starTrial(next,p,stick,realDt);
   const peaceful=next.zone==="dungeon"&&(next.rest||!!next.fork);
   next.clock+=peaceful?realDt:stepDt;
+  if(next.lootFx&&next.clock-next.lootFx.start>2.6)next.lootFx=undefined;
   if(next.ultFx&&next.clock-next.ultFx.start>=.72)next.ultFx=undefined;
   if(next.castFx&&next.clock-next.castFx.time>=.48)next.castFx=undefined;
   if(peaceful){
@@ -3445,6 +3514,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
     if (best) {
       next.attackCd = p.classId === "fatfish" && next.fatfishMode === "ranged" ? 0.82 : p.classId === "archer" ? 0.38 : 0.48;
+      if(activeSet(p)===6)next.attackCd*=.90;
+      if(legendary(p)==="archer")next.attackCd*=.88;
       next.attackCd*=Math.max(.44,.88**stacks(next,1)*(p.weapon.rune===3?.92:1)*(originOf(p.weapon)===6?.85:1));
       if(next.runes?.includes(44))next.attackCd*=.92;
       if(next.runes?.includes(20))next.attackCd*=.7;

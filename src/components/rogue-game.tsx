@@ -22,7 +22,7 @@ import {
   changeClass,
   closeShop,
   loadChest,
-  itemLabel, forge, forgeCost, compareGear, weaponTraits, originOf, exchangeCache,
+  activeSet, setText, collection, cacheRarity, rarityName, itemLabel, forge, forgeCost, compareGear, weaponTraits, originOf, exchangeCache,
   loadLang,
   dropPocket,
   setQuick,
@@ -2142,7 +2142,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const actorY = oy + a.y * tile + tile*(town?-.4:.5) + bob;
     if(a.kind==="chest"&&a.name==="guardian chest"){
       ctx.save();ctx.translate(actorX,actorY);
-      const color=regions[regionIndex(a.xp)][4];
+      const color=a.cacheRoll==null?regions[regionIndex(a.xp)][4]:gearColors[cacheRarity(a.cacheRoll)];
       if(g.execution){
         const u=1-g.execution.remaining/.62;
         ctx.fillStyle=color;
@@ -2637,25 +2637,48 @@ function VillagePanel({g,deal,close}:{g:Game;deal:()=>void;close:()=>void}){
     <button className="rounded-card border border-line px-4 py-2" onClick={close}>{zh?"告别":"Leave"} (E)</button></div>
   </div>
 }
-function WeaponBadge({weapon:w}:{weapon:Game["actors"][number]["weapon"]}){
-  const color={common:"#cec7b5",uncommon:"#8bdfa3",rare:"#72c7ff",epic:"#c797ff",legend:"#ffcb66"}[w.rarity];
-  const origin=originOf(w);
-  const jewel=origin<0?color:regions[origin]![4];
-  const shapes={
-    knight:"M7 25 23 9 27 5 26 12 11 27 M6 18 15 27",
-    archer:"M5 6 Q29 3 26 27 Z M5 26 25 6 M19 6H25V12",
-    wizard:"M6 27 19 14 M16 6 23 3 28 9 23 15 17 12 Z M12 8 Q12 21 25 19",
-    assassin:"M5 5 12 8 24 25 M27 5 20 8 8 25 M6 18 13 25 M19 25 26 18",
-    cleric:"M16 3V29 M8 11H24 M16 4 23 11 16 18 9 11 Z",
-    berserker:"M8 28 22 5 M10 6 Q20 13 28 12 L26 21 Q20 14 8 15 Z",
-    hajimi:"M16 2 20 12 30 16 20 20 16 30 12 20 2 16 12 12Z",
-    fatfish:"M3 12 Q16 6 29 12 Q16 19 3 12 L7 23 Q16 27 25 23 L29 12 M11 18 13 21"
-  };
-  return <svg width="36" height="36" viewBox="0 0 32 32" className="shrink-0" aria-hidden="true">
-    <rect x="1" y="1" width="30" height="30" rx="6" fill="#171322" stroke={color}/>
-    <path d={shapes[w.classId]} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-    <path d="M16 12 19 16 16 20 13 16Z" fill={jewel} stroke="#fff" strokeWidth=".6"/>
-  </svg>;
+type PocketItem=NonNullable<Game["pocket"][number]>;
+const gearColors={common:"#cec7b5",uncommon:"#8bdfa3",rare:"#72c7ff",epic:"#c797ff",legend:"#ffcb66"};
+function GearIcon({cell,color,size=34}:{cell:number;color:string;size?:number}){
+  return <span aria-hidden="true" className="inline-block shrink-0 rounded-md align-middle" style={{
+    width:size,height:size,border:"1px solid "+color,backgroundColor:"#100e19",
+    backgroundImage:"url(/equipment.webp)",backgroundSize:"400% 400%",
+    backgroundPosition:(cell%4*100/3)+"% "+(Math.floor(cell/4)*100/3)+"%"}}/>;
+}
+function WeaponBadge({weapon:w,size}:{weapon:Game["actors"][number]["weapon"];size?:number}){
+  return <GearIcon size={size} cell={["knight","archer","wizard","assassin","cleric","berserker","fatfish","hajimi"].indexOf(w.classId)} color={gearColors[w.rarity]}/>;
+}
+function ItemIcon({it,size}:{it:PocketItem;size?:number}){
+  if(it.kind==="weapon")return <WeaponBadge weapon={it.weapon} size={size}/>;
+  if(it.kind==="armor")return <GearIcon size={size} cell={8+(it.armor.origin??0)} color={gearColors[it.armor.rarity]}/>;
+  if(it.kind==="charm")return <GearIcon size={size} cell={15} color={gearColors[it.charm.rarity]}/>;
+  return null;
+}
+function LootReveal({it,lang}:{it:PocketItem;lang:Lang}){
+  const rarity=it.kind==="weapon"?it.weapon.rarity:it.kind==="armor"?it.armor.rarity:it.kind==="charm"?it.charm.rarity:"common";
+  const color=gearColors[rarity],gold=rarity==="legend";
+  return <div role="status" className="pointer-events-none fixed inset-x-0 top-[16%] z-[100] flex justify-center">
+    <div className="rounded-xl border px-6 py-3 text-center" style={{color,borderColor:color,background:"radial-gradient(ellipse at top,"+color+"55,#100e19 75%),#100e19",boxShadow:"0 0 "+(gold?48:16)+"px "+color+"66",animation:"relicOpen 2.5s both"}}>
+      <div style={{animation:gold?"crownRise .75s both":undefined}}><ItemIcon it={it} size={gold?76:48}/></div>
+      <div className="mt-2 font-bold">{itemLabel(it,lang)}</div>
+      {it.kind==="weapon"&&<div className="mt-1 max-w-xs text-xs text-white">{weaponTraits(it.weapon,lang)}</div>}
+    </div>
+  </div>;
+}
+function GearBook({lang}:{lang:Lang}){
+  const mask=collection(),zh=lang==="zh";
+  return <details className="rounded-lg border border-amber-200/25 bg-[#161322] p-2 text-xs">
+    <summary className="cursor-pointer text-amber-200">{zh?"守卫装备图鉴":"Guardian collection"} · {mask.toString(2).split("1").length-1}/14</summary>
+    <p className="my-2 text-muted">{zh?"记录曾获得的装备。同区武器与护甲同时穿戴时激活套装。":"Tracks discoveries. Equip a matching weapon and armor to activate a set."}</p>
+    {regions.map((area,k)=>{
+      const parts=(mask>>(k*2))&3;
+      return <div key={k} className="flex items-center gap-2 border-t border-white/10 py-2">
+        <GearIcon cell={8+k} color={area[4]}/>
+        <div><div style={{color:area[4]}}>{area[zh?2:3]} · {parts&1?"✓":"○"} {zh?"武器":"Weapon"} {parts&2?"✓":"○"} {zh?"护甲":"Armor"}</div>
+        <div className="mt-1 text-muted">{setText(k,lang)}</div></div>
+      </div>;
+    })}
+  </details>;
 }
 function Orb({id,size=34,zh}:{id:number;size?:number;zh:boolean}){
   const name=blessings[id]![zh?0:1];
@@ -3170,6 +3193,10 @@ export function RogueGame() {
 
   return (
     <div className="rogue flex min-h-dvh flex-col bg-bg text-fg lg:flex-row">
+      {game?.lootFx&&game.zone==="town"&&<LootReveal key={game.lootFx.item.id} it={game.lootFx.item} lang={lang}/>}
+      <style>{`@keyframes relicOpen{0%{opacity:0;transform:translateY(14px)}12%,85%{opacity:1;transform:none}100%{opacity:0}}
+      @keyframes crownRise{0%{transform:scale(.2) rotate(-25deg);filter:brightness(4)}65%{transform:scale(1.16);filter:brightness(1.7)}100%{transform:none;filter:none}}
+      @media(prefers-reduced-motion:reduce){.rogue [role=status] *{animation:none!important}}`}</style>
       <dialog ref={book} aria-label={lang==="zh"?"祝福图鉴":"Blessing codex"} onClose={()=>setReading(false)}
         className="m-auto w-[min(94vw,740px)] rounded-xl border border-amber-200/40 bg-[#161322] p-0 text-white backdrop:bg-black/80">
         {reading&&<BlessingBook lang={lang} game={game} start={bookTab} attempt={(i,r)=>resolvePick(undefined,i,r)}/>}
@@ -3564,7 +3591,15 @@ export function RogueGame() {
                       <button type="button" className="w-full rounded-lg bg-amber-300 p-2 font-bold text-stone-950 disabled:opacity-50" disabled={!forgeCost(p.weapon)||game.gold<forgeCost(p.weapon)} onClick={()=>apply(forge)}>
                         {forgeCost(p.weapon)?(lang==="zh"?"强化 · 攻击 +1":"Forge · ATK +1")+" · "+forgeCost(p.weapon)+" G":(lang==="zh"?"已满级 +5":"Max level +5")}
                       </button>
-                      {game.pocket.map((it,i)=>it?.kind==="sealed"&&it.relic?<button className="mt-2 w-full rounded border border-amber-400/40 p-2 text-amber-200" type="button" key={i} onClick={()=>{setBag(i);apply(g=>usePocket(g,i))}}>{lang==="zh"?"开启 ":"Open "}{itemLabel(it,lang)}</button>:null)}
+                      {game.pocket.map((it,i)=>it?.kind==="sealed"&&it.relic?<div key={it.id} className="mt-2 rounded-lg border border-amber-400/40 p-2">
+                        <div style={{color:it.cacheRoll==null?"#ffdc95":gearColors[cacheRarity(it.cacheRoll)]}}>{it.cacheRoll!=null&&rarityName(cacheRarity(it.cacheRoll),lang)+" · "}{itemLabel(it,lang)} · {lang==="zh"?"二选一":"Pick one"}</div>
+                        <div className="mt-2 grid grid-cols-2 gap-2">{(["weapon","armor"] as const).map(choice=>
+                          <button type="button" key={choice} className="rounded bg-white/10 p-2 hover:bg-white/20" onClick={()=>{setBag(i);apply(g=>usePocket(g,i,choice))}}>
+                            {choice==="weapon"?<WeaponBadge weapon={{...p.weapon,classId:p.classId,rarity:it.cacheRoll==null?"common":cacheRarity(it.cacheRoll)}}/>:<GearIcon cell={8+regionIndex(it.tier)} color={it.cacheRoll==null?gearColors.common:gearColors[cacheRarity(it.cacheRoll)]}/>}
+                            <span className="block">{choice==="weapon"?(lang==="zh"?"选武器":"Weapon"):(lang==="zh"?"选护甲":"Armor")}</span>
+                          </button>)}</div>
+                      </div>:null)}
+                      <div className="mt-2"><GearBook lang={lang}/></div>
                     </div>}
                     <button type="button" disabled={home.homeLevel >= 3 || game.gold < homeUpgradeCost(home.homeLevel)} className="h-11 w-full rounded-card bg-ember text-sm font-medium text-bg disabled:opacity-40" onClick={() => apply((g) => upgradeHearth(g))}>
                       {home.homeLevel >= 3 ? (lang === "zh" ? "炉火已满级" : "Hearth fully restored") : `${lang === "zh" ? "升级家园" : "Restore hearth"} · ${homeUpgradeCost(home.homeLevel)}g`}
@@ -3738,15 +3773,17 @@ export function RogueGame() {
                   Tab
                 </button>
               </div>
+              <GearBook lang={lang}/>
+              {activeSet(p)>=0&&<p className="mt-2 text-xs text-amber-200">{setText(activeSet(p),lang)}</p>}
               {gearOpen && (
                 <div className="mt-1 grid gap-1">
                   <div className="flex items-center gap-2"><WeaponBadge weapon={p.weapon}/><p className="text-xs text-muted">{lang === "zh" ? `武器 ${weaponLabel(p.weapon, lang)}` : `Weapon ${weaponLabel(p.weapon, lang)}`}</p></div>
                   <p className="text-xs text-teal-200">{weaponTraits(p.weapon,lang)}</p>
                   <button type="button" className="h-10 rounded-card bg-surface-2 px-2 text-left text-xs" onClick={() => apply((g) => unequip(g, "armor"))}>
-                    {lang === "zh" ? "护具" : "Armor"} {p.armor ? (lang === "zh" ? p.armor.nameZh : p.armor.nameEn) : lang === "zh" ? "空" : "empty"}
+                    {p.armor&&<GearIcon cell={8+(p.armor.origin??0)} color={gearColors[p.armor.rarity]} size={26}/>} {lang === "zh" ? "护具" : "Armor"} {p.armor ? (lang === "zh" ? p.armor.nameZh : p.armor.nameEn) : lang === "zh" ? "空" : "empty"}
                   </button>
                   <button type="button" className="h-10 rounded-card bg-surface-2 px-2 text-left text-xs" onClick={() => apply((g) => unequip(g, "charm"))}>
-                    {lang === "zh" ? "饰品" : "Charm"} {p.charm ? (lang === "zh" ? p.charm.nameZh : p.charm.nameEn) : lang === "zh" ? "空" : "empty"}
+                    {p.charm&&<GearIcon cell={15} color={gearColors[p.charm.rarity]} size={26}/>} {lang === "zh" ? "饰品" : "Charm"} {p.charm ? (lang === "zh" ? p.charm.nameZh : p.charm.nameEn) : lang === "zh" ? "空" : "empty"}
                   </button>
                 </div>
               )}
@@ -3761,21 +3798,22 @@ export function RogueGame() {
                     onClick={() => setBag(bag === index ? null : index)}
                     className={`slot min-h-12 break-words rounded-card px-1 py-1 text-left text-[10px] leading-tight ${bag === index ? "is-on bg-ember text-bg" : "bg-surface-2 text-fg"}`}
                   >
-                    {it?.kind==="weapon"&&<span className="mb-1 flex justify-center"><WeaponBadge weapon={it.weapon}/></span>}
+                    {it&&["weapon","armor","charm"].includes(it.kind)&&<span className="mb-1 flex justify-center"><ItemIcon it={it}/></span>}
                     {it ? itemLabel(it, lang) : ""}
                   </button>
                 ))}
               </div>
               {selected&&compareGear(p,selected,lang)&&<div className="mt-2 rounded-lg border border-teal-300/30 p-2 text-xs">
-                <div className="flex items-center gap-2">{selected.kind==="weapon"&&<WeaponBadge weapon={selected.weapon}/>}<span>{lang==="zh"?"换装后变化":"On equip"} · {itemLabel(selected,lang)}</span></div>
+                <div className="flex items-center gap-2"><ItemIcon it={selected}/><span>{lang==="zh"?"换装后变化":"On equip"} · {itemLabel(selected,lang)}</span></div>
                 <p className="mt-1 text-teal-200">{compareGear(p,selected,lang)}</p>
                 {selected.kind==="weapon"&&<p className="mt-1 text-muted">{lang==="zh"?"当前 ":"Now "}{weaponLabel(p.weapon,lang)} · {weaponTraits(p.weapon,lang)}</p>}
               </div>}
               {bag != null && game?.pocket[bag] && (
                 <div className="mt-2 grid grid-cols-2 gap-1">
                   <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => usePocket(g, bag))}>
-                    {game.pocket[bag]?.kind === "weapon" || game.pocket[bag]?.kind === "armor" || game.pocket[bag]?.kind === "charm" ? (lang === "zh" ? "装备" : "Equip") : lang === "zh" ? "使用" : "Use"}
+                    {selected?.kind==="sealed"&&selected.relic?(lang==="zh"?"开武器":"Open weapon"):game.pocket[bag]?.kind === "weapon" || game.pocket[bag]?.kind === "armor" || game.pocket[bag]?.kind === "charm" ? (lang === "zh" ? "装备" : "Equip") : lang === "zh" ? "使用" : "Use"}
                   </button>
+                  {selected?.kind==="sealed"&&selected.relic&&<button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={()=>apply(g=>usePocket(g,bag,"armor"))}>{lang==="zh"?"开护甲":"Open armor"}</button>}
                   {(game.pocket[bag]?.kind === "potion" || game.pocket[bag]?.kind === "tonic") && (
                     <button type="button" className="h-10 rounded-card bg-surface-2 text-xs" onClick={() => apply((g) => setQuick(g, bag, 0))}>
                       {lang === "zh" ? "放上 Q" : "Set Q"}

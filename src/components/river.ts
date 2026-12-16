@@ -185,11 +185,12 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   const [shift,liftY,pitch]=pose(rig,t);
   const weight=fight?ease(age/.36):0;
   const [dx,dy,twist]=flourish(rig.hero,lift,flight?flick*(1-air):0,tug);
-  const x=184+dx+shift*weight-92*lift+15*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
+  const x=159+dx+shift*weight-92*lift+15*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
   const y=302+dy+liftY*weight-46*lift-45*tug-45*jump+sin(t*2.2)*3;
-  const angle=-.78+twist-lift*.97+(flight?.34*flick*(1-air):0)-tug*.34+pitch*weight-jump*.43;
+  const angle=-.94+twist-lift*.81+(flight?.34*flick*(1-air):0)-tug*.34+pitch*weight-jump*.26;
   const bend=(fight?tension*97+sin(t*15)*4:bite?74:hook?80:28)+lift*37;
-  const tx=x+320*cos(angle),ty=y+320*sin(angle)+bend;
+  const span=Math.min(320,(y+bend-14)/Math.max(.1,-sin(angle)));
+  const tx=x+span*cos(angle),ty=y+span*sin(angle)+bend;
   const wet=phase==="wait"||bite||hook||fight;
   const target=538-(fight||won?progress*173:0)+(fight?sin(t*3)*18:sin(t)*5);
   const bx=flight?tx+(target-tx)*air-48*lift+31*sin(air*Math.PI):wet||won?target+jump*36:tx+9*sin(t*1.6);
@@ -223,16 +224,16 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   c.strokeStyle="#f8f5d9ef";c.lineWidth=1.5;c.stroke();
   for(const [width,col] of [[9,"#180e24"],[6,"#71421e"],[3,"#b4712e"],[1.5,"#ffe2a2"]] as const){
     c.strokeStyle=col;c.lineWidth=width;c.beginPath();c.moveTo(x,y);
-    c.quadraticCurveTo(x+160*cos(angle),y+160*sin(angle)-width*.2,tx,ty);c.stroke();
+    c.quadraticCurveTo(x+span*.5*cos(angle),y+span*.5*sin(angle)-width*.2,tx,ty);c.stroke();
   }
   for(let i=1;i<=5;i++){
     const u=i/5;
-    c.save();c.translate(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u);
-    c.rotate(Math.atan2(320*sin(angle)+bend*2*u,320*cos(angle)));
+    c.save();c.translate(x+span*cos(angle)*u,y+span*sin(angle)*u+bend*u*u);
+    c.rotate(Math.atan2(span*sin(angle)+bend*2*u,span*cos(angle)));
     bar(-7,-5,14,10,"#2f1526");bar(-6,-4,11,8,"#ad6c38");
     for(let k=-5;k<=5;k+=5)bar(k,-4,1.5,8,"#ffdb7b");
-    c.restore();dot(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u,5,5,"#251f33");
-    dot(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u,3,3,"#f3b85e");
+    c.restore();dot(x+span*cos(angle)*u,y+span*sin(angle)*u+bend*u*u,5,5,"#251f33");
+    dot(x+span*cos(angle)*u,y+span*sin(angle)*u+bend*u*u,3,3,"#f3b85e");
   }
   if(!won){
     glow(bx,by,24,bite?"#ff6544":"#ffb94a50");

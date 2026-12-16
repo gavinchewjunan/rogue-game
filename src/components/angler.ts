@@ -48,22 +48,30 @@ export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource
   function stroke(x:number,y:number,u:number,v:number,width:number,ink:string){
     c.strokeStyle=ink;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
   }
-  c.save();c.translate(x,y);c.rotate(angle+1.02);
+  // Socket and butt centers in the 240-unit source cells. Rotate around the grip,
+  // then attach the reel foot just below the little finger.
+  const socket=[219,219,219,219,219,219,218,220][i]!;
+  const butt=[137,137,137,137,137,137,137,138][i]!;
+  const grip=1.02*style.size;
+  const axis=Math.atan2(162,socket-butt);
+  const theta=angle+axis;
+  const axleX=57*grip,axleY=58*grip;
+  c.save();c.translate(x,y);c.rotate(theta);
   c.lineCap="round";
-  // Extend the cuff behind the cut edge of the sleeve, including during backswing.
   const sleeve=["#526382","#2f4727","#40216e","#241836","#c8aa79","#7d2423","#192a58","#603281"][i]!;
-  stroke(-111,131,-342,346,88,"#1b1225");stroke(-111,131,-342,346,79,sleeve);
-  stroke(25,-31,55,47,14,"#201327");stroke(25,-31,55,47,8,"#bf742a");
-  stroke(25,-34,55,44,3,"#ffdc76");
-  c.save();c.scale(style.size,style.size);
-  c.drawImage(left,sx+1,sy+1,358,354,-174,-65,240,237);
+  c.save();c.scale(grip,grip);
+  stroke(-137,111,-342,346,85,"#170e24");stroke(-137,111,-342,346,78,sleeve);
+  stroke(-29,55,6,71,15,"#351624");stroke(6,71,58,58,15,"#351624");
+  stroke(-29,55,6,71,10,"#c47729");stroke(6,71,58,58,10,"#c47729");
+  stroke(-28,52,6,68,3,"#ffe695");stroke(6,68,58,55,3,"#ffe695");
+  disk(5,71,5,"#632811");disk(5,70,3,"#ffdc76");
+  c.drawImage(left,sx+2,sy+1,356,355,1.33-(socket+butt)/2,.67-94,237.33,236.67);
   c.restore();
-  // The crank pin and right thumb use the same projected axle coordinates.
-  c.translate(58,48);
+  c.translate(axleX,axleY);
   const turn=r.turn, radius=37*style.reach;
   c.save();c.scale(.87,1);
-  disk(-10,0,41,"#150e1a");disk(-10,0,38,"#ba722f");disk(-6,0,36,"#184554");
-  for(let k=-8;k<0;k+=3){c.strokeStyle="#44a298";c.lineWidth=1.6;c.beginPath();c.arc(k,0,34,1.65,4.61);c.stroke()}
+  disk(-17,0,41,"#150e1a");disk(-17,0,38,"#ba722f");disk(-13,0,36,"#184554");
+  for(let k=-13;k<0;k+=3){c.strokeStyle="#44a298";c.lineWidth=1.6;c.beginPath();c.arc(k,0,34,1.65,4.61);c.stroke()}
   for(const [d,ink] of [[39,"#241326"],[36,"#ffc359"],[33,"#9e4e25"],[29,"#172b40"]] as const)disk(0,0,d,ink);
   c.rotate(turn);
   for(let k=0;k<8;k++){
@@ -75,7 +83,7 @@ export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource
   disk(0,0,6,col);disk(radius,0,10,"#311727");disk(radius,0,7,"#ecad3c");
   c.restore();c.restore();
   if(reach<=0)return;
-  const u=58+.87*radius*cos(turn),v=48+radius*sin(turn),theta=angle+1.02;
+  const u=axleX+.87*radius*cos(turn),v=axleY+radius*sin(turn);
   const px=x+u*cos(theta)-v*sin(theta),py=y+u*sin(theta)+v*cos(theta);
   c.save();c.translate(px+115*(1-reach),py+230*(1-reach));
   c.rotate(.2+roll+.06*sin(turn));

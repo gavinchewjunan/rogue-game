@@ -1,7 +1,7 @@
 import { playImpact } from "../game/feedback";
 import { safeCell } from "../game/frames";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { petLevel, petVisible, homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
+import { harborTime, furnish, petLevel, petVisible, homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
   CLASSES, catProgress,
   passageNames, route, residents, villageDeal,
@@ -1180,6 +1180,37 @@ function paintCompanion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:
   petFrame(c,row,u<1?2:Math.floor(t*6)%2,evolved,x,y,s*(evolved?.76:.63),a.left);
   c.restore();
 }
+function HearthGallery({home:h,zh,labels,update}:{home:Home;zh:boolean;labels:string[];update:(h:Home)=>void}){
+  const [time,setTime]=useState(()=>harborTime());
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setTime(harborTime()),3000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  const pet=h.pet?h.companions[h.pet]:null;
+  const button="rounded-lg border border-amber-300/40 px-2 py-2 disabled:opacity-50";
+  return <section className="space-y-2 rounded-xl border border-amber-300/30 bg-[#171524] p-3 text-xs text-amber-100">
+    <div className="flex justify-between"><strong>{zh?"海湾小屋":"Harbor cottage"}</strong>
+      <span>{(zh?["清晨","白昼","黄昏","深夜"]:["Dawn","Day","Dusk","Night"])[time.phase]} · {time.rain?(zh?"雨 · 浇水 +2":"Rain · Water +2"):(zh?"晴":"Clear")}</span></div>
+    <p>{zh?"战利品墙 · 各区域首领":"Trophies · Regional bosses"}</p>
+    <div className="grid grid-cols-4 gap-1">{regions.map((r,i)=>
+      <span className="rounded bg-black/30 p-1 text-center" key={i} style={{color:h.trophies&(1<<i)?r[4]:"#9893a6"}}>
+        {h.trophies&(1<<i)?"◆ ":"◇ "}{r[zh?2:3]}</span>)}</div>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={button} disabled={h.homeLevel<1} onClick={()=>update(furnish("rug"))}>{zh?"Lv.1 换地毯":"Lv.1 Change rug"}</button>
+      <button type="button" className={button} disabled={h.homeLevel<2} onClick={()=>update(furnish("display",labels))}>{zh?"Lv.2 展示当前武器":"Lv.2 Mount weapon replica"}</button>
+    </div>
+    {h.display.length>0&&<p>⚔ {h.display[zh?0:1]}</p>}
+    <p>{zh?"回声果":"Echo fruit"} × {h.produce} · {zh?"每次收获 +1":" +1 per harvest"}</p>
+    {pet&&<button type="button" className={button} disabled={!h.produce||time.day<=h.fed||(pet.xp>=40&&pet.bond>=10)}
+      onClick={()=>update(furnish("feed"))}>{time.day<=h.fed?(zh?"今日已喂食":"Fed today"):(zh?"喂食 1 果 · +3 经验 / +1 羁绊":"Feed 1 fruit · +3 XP / +1 bond")} · {pet.xp}/40</button>}
+    {h.star?<p>✦ {zh?"守灯人的星灯已点亮":"Keeper’s star lantern lit"}</p>:
+      h.homeLevel===3&&time.phase===3?
+      <button type="button" className={button} disabled={!h.trophies||h.produce<2} onClick={()=>update(furnish("visit"))}>
+        {zh?"守灯人 · 展示一枚奖章并赠送两颗果实，换取星灯":"Keeper · Show a trophy and give 2 fruit for a star lantern"}</button>:
+      <p>{zh?"Lv.3 阁楼 · 夜深时，有人提灯来访。":"Lv.3 Loft · A lantern bearer visits at night."}</p>}
+  </section>
+}
+
 function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number,lodge?:Home){
   const room=g.room!,i=roomInfo.findIndex(r=>r[0]===room.id),t=g.clock;
   const span=Math.floor(Math.min(w,h)),x=Math.floor((w-span)/2),y=Math.floor((h-span)/2);
@@ -1193,6 +1224,30 @@ function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number,lodge?:H
   c.translate(x,y);
   c.fillStyle="#684735";c.fillRect(0,0,span,span);
   panelArt(c,roomAtlas,i,0,0,span,span);
+  if(i===0&&lodge){
+    c.save();
+    c.scale(span/200,span/200);
+    if(lodge.homeLevel){
+      c.fillStyle=["#792f40","#205962","#453975"][lodge.rug]!;
+      c.fillRect(58,116,84,30);
+      c.strokeStyle="#e1b569";c.lineWidth=1;c.strokeRect(61,119,78,24);
+      c.fillStyle="#efd195";c.textAlign="center";c.font="bold 10px serif";c.fillText("◇   ✦   ◇",100,134);
+    }
+    if(lodge.homeLevel>=2){
+      c.fillStyle="#28171c";c.fillRect(52,43,96,16);
+      c.fillStyle="#edc984";c.textAlign="center";c.font="bold 7px serif";
+      c.fillText(lodge.display[g.lang==="zh"?0:1]||"⚔",100,54,90);
+    }
+    if(lodge.homeLevel===3){
+      c.fillStyle="#462634";c.fillRect(46,32,108,10);
+      regions.forEach((r,j)=>{c.fillStyle=lodge.trophies&(1<<j)?r[4]:"#211929";c.fillRect(52+15*j,34,6,6);});
+      if(lodge.star){
+        c.shadowColor="#ffae49";c.shadowBlur=14;c.fillStyle="#ffe798";c.font="16px serif";
+        c.fillText("✦",100,81+Math.sin(t*2)*2);
+      }
+    }
+    c.restore();
+  }
   const size=span*.105;
   for(const side of [-1,1]){
     const a=span*(.5+side*.18),b=span*.33;
@@ -2635,6 +2690,17 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lod
   ambient.addColorStop(1, "rgba(20,12,8,0)");
   ctx.fillStyle = ambient; ctx.fillRect(0, 0, w, h);
   if (g.zone === "town") {
+    const weather=harborTime();
+    ctx.fillStyle=["#fa985019","#ffd1620d","#ca477522","#10143942"][weather.phase]!;
+    ctx.fillRect(0,0,w,h);
+    if(weather.rain&&fullFx){
+      ctx.save();ctx.strokeStyle="#bddfff70";ctx.beginPath();
+      for(let j=0;j<72;j++){
+        const x=(j*173+w-(g.clock*90)%w)%w,y=(j*89+g.clock*410)%h;
+        ctx.moveTo(x,y);ctx.lineTo(x-3,y+10);
+      }
+      ctx.stroke();ctx.restore();
+    }
     // Cool coastal haze balances the warm lantern pools; tiny drifting motes
     // add life to the square without obscuring navigation or interaction cues.
     const coastHaze = ctx.createLinearGradient(0, 0, 0, h);
@@ -3154,7 +3220,7 @@ export function RogueGame() {
   useEffect(() => {
     setMeta(loadMeta());
     setHome(loadHome());
-  }, [game?.floor, game?.wave, game?.over, game?.embersGained, game?.gold]);
+  }, [game?.floor, game?.wave, game?.over, game?.embersGained, game?.gold, game?.focus]);
 
   const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
@@ -3775,6 +3841,7 @@ export function RogueGame() {
                 )}
                 {game.focus === "hearth" && (
                   <div className="mt-3 space-y-2">
+                    {p&&<HearthGallery home={home} zh={lang==="zh"} labels={[weaponLabel(p.weapon,"zh"),weaponLabel(p.weapon,"en")]} update={setHome}/>}
                     <p className="text-xs text-muted">{lang === "zh" ? `站在炉边会回血。家园等级 ${home.homeLevel}/3 · 宠物羁绊 ${home.petBond}/10。` : `The hearth restores health. Home level ${home.homeLevel}/3 · pet bond ${home.petBond}/10.`}</p>
                     <p className="text-[11px] text-muted">{lang === "zh" ? `冒险记录：击败 ${home.totalKills} · 首领 ${home.bossKills} · 最深波次 ${home.bestWave}` : `Records: ${home.totalKills} foes · ${home.bossKills} bosses · best wave ${home.bestWave}`}</p>
                     {p&&<div className="rounded-xl border border-amber-400/30 bg-[#201925] p-3 text-sm">

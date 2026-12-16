@@ -6,6 +6,7 @@ export type PlaceId = "farm" | "dock" | "casino" | "kennel" | "hearth" | "gate" 
 export type Plot = { echo: Echo | null; grow: number };
 
 export type Home = {
+  produce:number; fed:number; trophies:number; star:boolean; rug:number; display:string[];
   plots: Plot[];
   pet: PetId | null;
   favor: Favor;
@@ -43,6 +44,7 @@ export function petVisible(h:Home,id:PetId){
 }
 export function loadHome(): Home {
   const fresh = (): Home => ({
+    produce:0, fed:-1, trophies:0, star:false, rug:0, display:[],
     plots: [
       { echo: null, grow: 0 },
       { echo: null, grow: 0 },
@@ -67,6 +69,13 @@ export function loadHome(): Home {
       if (!saved || !["bleed", "ward", "slow", "shock", null].includes(saved.echo)) return plot;
       return { echo: saved.echo, grow: Math.max(0, Math.min(3, Number(saved.grow) || 0)) };
     });
+    for(const k of ["produce","fed","trophies","rug"] as const)
+      if(Number.isSafeInteger(raw[k]) && raw[k]>=0) base[k]=raw[k];
+    base.rug %= 3;
+    base.trophies &= 127;
+    base.star = raw.star === true;
+    if(Array.isArray(raw.display) && raw.display.length===2 && raw.display.every(v=>typeof v==="string"))
+      base.display=raw.display;
     base.pet = PETS.some((pet) => pet.id === raw.pet) ? raw.pet! : null;
     base.favor = ["none", "chest", "calm", "elite"].includes(raw.favor ?? "none") ? raw.favor ?? "none" : "none";
     base.lastEcho = ["bleed", "ward", "slow", "shock"].includes(raw.lastEcho ?? "ward") ? raw.lastEcho ?? "ward" : "ward";
@@ -125,7 +134,7 @@ export function waterPlot(index: number) {
   const home = loadHome();
   const plot = home.plots[index];
   if (!plot?.echo || plot.grow >= 3) return home;
-  plot.grow += 1;
+  plot.grow = Math.min(3,plot.grow+(harborTime().rain?2:1));
   saveHome(home);
   return home;
 }
@@ -136,6 +145,7 @@ export function harvestPlot(index: number) {
   if (!plot?.echo || plot.grow < 3) return { home, echo: null as Echo | null, heal: 0 };
   const echo = plot.echo;
   const heal = echo === "shock" ? 14 : echo === "ward" ? 8 : 10;
+  home.produce++;
   plot.echo = null;
   plot.grow = 0;
   saveHome(home);
@@ -165,7 +175,10 @@ export function setPet(id: PetId) {
 export function recordKill(isBoss: boolean, wave: number) {
   const home = loadHome();
   home.totalKills += 1;
-  if (isBoss) home.bossKills += 1;
+  if (isBoss) {
+    home.bossKills++;
+    home.trophies |= 1 << (Math.floor((Math.max(1,wave)-1)/5)%7);
+  }
   home.bestWave = Math.max(home.bestWave, wave);
   if(home.pet){
     const pet=home.companions[home.pet]!;
@@ -209,4 +222,31 @@ export function takeFavor() {
   home.favor = "none";
   saveHome(home);
   return favor;
+}
+
+export function harborTime(now = Date.now()) {
+  const slot = Math.floor(now / 120000);
+  return { day: Math.floor(slot / 4), phase: slot % 4, rain: slot % 3 === 1 };
+}
+
+export type HouseAction = "rug" | "display" | "feed" | "visit";
+export function furnish(action: HouseAction, display = ["",""], now = Date.now()) {
+  const h = loadHome();
+  const time = harborTime(now);
+  if (action === "rug" && h.homeLevel >= 1) h.rug = (h.rug + 1) % 3;
+  else if (action === "display" && h.homeLevel >= 2 && display[0] && display[1])
+    h.display = display.slice(0,2);
+  else if (action === "feed" && h.pet && h.produce && h.fed < time.day) {
+    const pet = h.companions[h.pet]!;
+    if (pet.xp >= 40 && pet.bond >= 10) return h;
+    h.produce--;
+    h.fed = time.day;
+    pet.xp = Math.min(40,pet.xp+3);
+    h.petBond = pet.bond = Math.min(10,pet.bond+1);
+  } else if (action === "visit" && h.homeLevel >= 3 && time.phase === 3 &&
+             h.produce >= 2 && h.trophies && !h.star) {
+    h.produce -= 2;
+    h.star = true;
+  } else return h;
+  return saveHome(h) ? h : loadHome();
 }

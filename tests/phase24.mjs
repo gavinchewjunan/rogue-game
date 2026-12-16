@@ -12,7 +12,7 @@ Object.defineProperty(globalThis,"localStorage",{value:{
 const {newGame,saveProgress,continueGame,liveTick,chooseBlessing,nextWave}=await import("../src/game/dungeon.ts");
 const idle={x:0,y:0,dodge:false,interact:false,skill:null};
 const tick=(g,input={})=>liveTick(g,{...idle,...input},1/60);
-const {catProgress,hurdles}=await import("../src/game/dungeon.ts");
+const {catProgress,hurdles,trailSpeed}=await import("../src/game/dungeon.ts");
 let g=newGame();
 function step(input={}){g=tick(g,input)}
 function press(){step({interact:true})}
@@ -27,7 +27,7 @@ assert.equal(g.trial.stage,"lost");assert.equal(catProgress(),0);
 press();
 while(g.trial.stage==="run"){
  const a=g.trial;
- step({dodge:hurdles.some(d=>d>a.distance&&d-a.distance<.39*(2.05+a.distance*.018))});
+ step({dodge:hurdles.some(d=>d>a.distance&&d-a.distance<.39*trailSpeed(a.distance))});
 }
 assert.equal(g.trial.stage,"ready");assert.equal(catProgress(),1);
 press();

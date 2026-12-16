@@ -2597,7 +2597,7 @@ export function buy(g: Game, offerId: string): Game {
   return next;
 }
 
-export type Stick = { exitTrial?:boolean; awaken?:boolean; x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
+export type Stick = { endless?:boolean;exitTrial?:boolean; awaken?:boolean; x: number; y: number; dodge: boolean; skill: SkillId | null; interact: boolean; toggleMode?: boolean };
 
 export function attackRange(classId: ClassId) {
   if (classId === "fatfish") return 1.25;
@@ -2952,8 +2952,8 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
   return g;
 }
 
-type TrialStage="shrine"|"talk"|"run"|"lost"|"ready"|"duel"|"defeat"|"won";
-type Trial={stage:TrialStage;x:number;line:number;time:number;height:number;vy:number;hp:number;boss:number;cool:number;inv:number;mark:number;cycle:number;shot:number;distance:number;moving:boolean};
+type TrialStage="result"|"shrine"|"talk"|"run"|"lost"|"ready"|"duel"|"defeat"|"won";
+type Trial={score:number;best:number;reward:number;endless:boolean;crystals:Crystal[];stage:TrialStage;x:number;line:number;time:number;height:number;vy:number;hp:number;boss:number;cool:number;inv:number;mark:number;cycle:number;shot:number;distance:number;moving:boolean};
 const catKey="rogue-star-cat-v1";
 let catMemory=0;
 export function catProgress(){
@@ -2963,27 +2963,70 @@ function rememberCat(level:number){
   catMemory=Math.max(catProgress(),level);
   try{localStorage.setItem(catKey,String(catMemory));}catch{/* session unlock */}
 }
-export const hurdles=[5,9,12.5,16.8,20,23.2,27.2,30.4,34,37.1,40.4,44,47.2,50.5];
-function trial(stage:TrialStage):Trial{
-  return {stage,x:.22,line:0,time:0,height:0,vy:0,hp:3,boss:12,cool:0,inv:0,mark:.22,cycle:0,shot:2,distance:0,moving:false};
+type Crystal={d:number;wide:number;high:number};
+const recordKey="rogue-star-best-v1";
+let sessionBest=0;
+export function trailBest(){
+  try{return Math.max(sessionBest,Number(localStorage.getItem(recordKey))||0);}catch{return sessionBest;}
+}
+function finishTrail(a:Trial){
+  sessionBest=Math.max(trailBest(),a.score);
+  try{localStorage.setItem(recordKey,String(sessionBest));}catch{/* keep the session record */}
+  a.best=sessionBest;
+  a.stage="result";
+}
+export function trailSpeed(distance:number){return Math.min(4.8,2.48+distance*.016);}
+export const hurdles=[5,8.6,11.55,14.35,18,21.05,24.25,27.4,31.6,34.8,38.15,41.29,45.12,48.49,51.9];
+function crystal(d:number,i:number):Crystal{
+  const pattern=i%5;
+  return {d,wide:pattern===1?.61:pattern===3?.51:.35,high:pattern===2?.62:pattern===4?.53:.39};
+}
+function trial(stage:TrialStage,endless=false):Trial{
+  return {stage,x:.22,line:0,time:0,height:0,vy:0,hp:stage==="run"?2:3,boss:12,cool:0,inv:0,mark:.22,cycle:0,shot:2,distance:0,moving:false,
+    endless,score:0,best:trailBest(),reward:0,crystals:stage==="run"?hurdles.map(crystal):[]};
+}
+function runTrail(g:Game,a:Trial,dt:number,hurt:()=>void){
+  a.distance+=dt*trailSpeed(a.distance);
+  if(a.endless){
+    a.crystals=a.crystals.filter(c=>c.d>a.distance-2.5);
+    let d=a.crystals[a.crystals.length-1]!.d;
+    while(d<a.distance+9){
+      // A jump lasts .8s. Leave room to land before each new takeoff.
+      const gap=.93+Math.max(0,.22-a.time*.004)+Math.random()*.26;
+      d+=gap*trailSpeed(d+3);
+      a.crystals.push(crystal(d,Math.floor(Math.random()*5)));
+    }
+    a.score=Math.floor(a.time*10+1e-6);
+    const earned=Math.floor(a.score/100)*8;
+    g.gold+=earned-a.reward;
+    a.reward=earned;
+  }
+  if(a.crystals.some(c=>Math.abs(c.d-a.distance)<c.wide&&a.height<c.high))hurt();
+  if(!a.hp){if(a.endless)finishTrail(a);return;}
+  if(!a.endless&&a.distance>=54){rememberCat(1);g.trial=trial("ready");}
 }
 function starTrial(g:Game,p:Actor,input:Stick,dt:number){
   const a=g.trial={...g.trial!};
   g.clock+=dt;a.time+=dt;
   const action=input.interact;
   if(input.exitTrial||(action&&a.stage==="won")){
+    if(a.stage==="run"&&a.endless)finishTrail(a);
     g.trial=undefined;p.x=6;p.y=10.15;g.west=0;return g;
   }
   if(a.stage==="shrine"){
     a.moving=Math.abs(input.x)>.15;
     a.x=Math.min(.89,Math.max(.08,a.x+input.x*dt*.38));
-    if(action&&Math.abs(a.x-.65)<.17){a.stage="talk";a.line=0;}
+    if(action&&Math.abs(a.x-.65)<.17){a.stage=catProgress()>=1?"ready":"talk";a.line=0;}
     return g;
   }
   if(a.stage==="talk"){
     if(action&&++a.line===3)g.trial=trial(catProgress()>=1?"ready":"run");
     return g;
   }
+  if((a.stage==="ready"||a.stage==="result"||a.stage==="defeat"||a.stage==="won")&&input.endless&&catProgress()>=1){
+    g.trial=trial("run",true);return g;
+  }
+  if(a.stage==="result"){if(action)g.trial=trial("ready");return g;}
   if(a.stage==="lost"||a.stage==="ready"||a.stage==="defeat"){
     if(action)g.trial=trial(a.stage==="lost"?"run":"duel");
     return g;
@@ -2999,9 +3042,7 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
     if(--a.hp===0)a.stage=a.stage==="run"?"lost":"defeat";
   };
   if(a.stage==="run"){
-    a.distance+=dt*(2.05+a.distance*.018);
-    if(hurdles.some((d,i)=>Math.abs(d-a.distance)<(i%3===1?.44:.32)&&a.height<(i%3===2?.47:.32)))hurt();
-    if(a.distance>=54){rememberCat(1);g.trial=trial("ready");}
+    runTrail(g,a,dt,hurt);
     return g;
   }
   a.moving=Math.abs(input.x)>.15;

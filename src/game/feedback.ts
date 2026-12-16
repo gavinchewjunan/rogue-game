@@ -31,13 +31,17 @@ export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
   }
   const fresh = game.impacts?.filter(f => !prev.impacts?.includes(f));
   if (!fresh?.length) return;
-  const f = fresh.find(e=>e.style==="dodge") ?? fresh.find(e=>e.style==="hurt")
+  const f = fresh.find(e=>e.cue) ?? fresh.find(e=>e.style==="dodge") ?? fresh.find(e=>e.style==="hurt")
     ?? fresh.find(e=>e.heavy || e.style==="crit") ?? fresh[0];
-  if (!f || now < nextSound && f.style==="hit" && !f.heavy) return;
+  if (!f || now < nextSound && !f.cue && f.style==="hit" && !f.heavy) return;
   nextSound = now + .048;
   const id = game.actors.find(a=>a.id===game.playerId)?.classId ?? "knight";
   if (f.style==="dodge") return tone("sine",440,1760,.26,.055);
   if (f.style==="hurt") return tone("triangle",190,42,.17,.085);
+  if(f.cue==="break"||f.cue==="execute"){
+    tone("triangle",220,32,.32,.09);
+    tone("sine",1320,160,.21,.05);
+  }else if(f.cue==="counter")tone("sine",990,1980,.14,.045);
   const [wave,start,end,duration]=voices[id];
   tone(wave,start,end,duration,wave==="square"||wave==="sawtooth" ? .022 : .055);
   if (f.heavy) tone("triangle",132,38,.19,.09);

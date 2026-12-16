@@ -1569,7 +1569,31 @@ function paintUltimate(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,til
   c.restore();
 }
 
-function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:number,oy:number,tile:number){
+function hitMark(c:CanvasRenderingContext2D,id:ClassId,x:number,y:number,size:number,u:number){
+  c.save();c.translate(x,y);c.scale(size,size);
+  c.globalAlpha*=1-u;
+  c.lineWidth=.045;c.lineCap="round";c.strokeStyle=awakenings[id][4];
+  const r=.16+.36*u;
+  c.beginPath();
+  switch(id){
+    case "knight":c.moveTo(-r,r);c.quadraticCurveTo(0,-r*.36,r,-r);break;
+    case "assassin":for(const sign of [-1,1]){c.moveTo(-r,sign*r);c.lineTo(r,-sign*r);}break;
+    case "archer":for(const d of [-.18,0,.18]){c.moveTo(-r,d);c.lineTo(r,d*.3);}break;
+    case "cleric":c.moveTo(0,-r);c.lineTo(0,r);c.moveTo(-r*.75,-.07);c.lineTo(r*.75,-.07);break;
+    case "fatfish":for(const a of [r,r*.64]){c.moveTo(a,0);c.ellipse(0,0,a,a*.46,0,0,2*Math.PI);}break;
+    case "berserker":for(const sign of [-1,1]){c.moveTo(0,0);c.lineTo(sign*r,.2);c.lineTo(sign*r*.45,-r);}break;
+    case "wizard":case "hajimi":{
+      const n=id==="wizard"?6:10;
+      for(let j=0;j<=n;j++){
+        const a=j*2*Math.PI/n+u,d=id==="hajimi"&&j%2?r*.36:r;
+        c.lineTo(Math.cos(a)*d,Math.sin(a)*d);
+      }
+      break;
+    }
+  }
+  c.stroke();c.restore();
+}
+function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:number,oy:number,tile:number,fullFx=true){
   c.save();
   const time=g.clock;
   const arrow=(x:number,y:number,color:string)=>{
@@ -1659,12 +1683,20 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.fillRect(-29,4,58*Math.max(0,remaining),1);
     c.restore();
   }
+  if(hero&&(g.counterUntil??0)>time){
+    c.save();c.textAlign="center";c.font="bold 13px system-ui";c.fillStyle="#95fffc";
+    c.strokeStyle="#132035";c.lineWidth=3;
+    const label=g.lang==="zh"?"反击就绪":"COUNTER";
+    const x=ox+(hero.x+.5)*tile,y=oy+(hero.y-.55)*tile;
+    c.strokeText(label,x,y);c.fillText(label,x,y);c.fillRect(x-32,y+4,64*((g.counterUntil??time)-time)/1.4,2);c.restore();
+  }
   for(const f of g.impacts??[]){
     const u=Math.min(1,Math.max(0,1-(f.until-time)/.52)),big=f.heavy||f.style==="crit"||f.style==="dodge";
     const x=ox+(f.x+.5)*tile,y=oy+(f.y+.5)*tile;
     c.globalAlpha=Math.min(1,(1-u)*2.8);
     c.fillStyle=f.style==="crit"?"#ffd555":f.style==="hurt"?"#ff7361":f.style==="dodge"?"#8afcff":"#fff6db";
-    if ((f.heavy || f.style==="crit") && u<.58) {
+    if(fullFx&&hero&&u<.56&&(f.style==="hit"||f.style==="crit"))hitMark(c,hero.classId,x,y,tile*(big?1.3:1),u/.56);
+    if (fullFx&&(f.heavy || f.cue || f.style==="crit") && u<.58) {
       c.save(); c.translate(x,y);
       c.strokeStyle=f.heavy?"#ffaf47":"#fff7ba";
       c.lineWidth=1+tile*.06*(1-u);
@@ -1675,12 +1707,12 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
       }
       c.restore();
     }
-    if(u<.48)for(let j=0;j<9;j++){
+    if(fullFx&&u<.48)for(let j=0;j<9;j++){
       const a=j*2.4,r=(.14+u*1.65)*tile;
       c.fillRect(x+Math.cos(a)*r,y+Math.sin(a)*r,4,3);
     }
-    const label=f.heavy?(g.lang==="zh"?"重击 ":"FINISH ")+f.value+(f.style==="crit"?"!":""):f.style==="dodge"?(g.lang==="zh"?"完美闪避":"PERFECT"):f.style==="crit"?f.value+"!":"−"+f.value;
-    c.textAlign="center";c.font="900 "+Math.round((big?24:16)*(1+.2*Math.sin(u*Math.PI)))+"px system-ui";
+    const label=f.cue?({break:["破防","BREAK"],counter:["反击","COUNTER"],execute:["处决","EXECUTE"]}[f.cue][g.lang==="zh"?0:1]+" "+f.value):f.heavy?(g.lang==="zh"?"重击 ":"FINISH ")+f.value+(f.style==="crit"?"!":""):f.style==="dodge"?(g.lang==="zh"?"完美闪避":"PERFECT"):f.style==="crit"?f.value+"!":"−"+f.value;
+    c.textAlign="center";c.font="900 "+Math.round((big?24:16)*(1+(fullFx?(f.style==="crit"?.48:.2)*Math.sin(Math.min(1,u*2)*Math.PI):0)))+"px system-ui";
     c.strokeStyle="#20132a";c.lineWidth=4;
     const ty=Math.max(28,y-tile*(.64+.95*u+.28*Math.sin(Math.PI*u)));
     c.strokeText(label,x,ty);c.fillText(label,x,ty);
@@ -1697,6 +1729,15 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.fillText(area[g.lang==="zh"?2:3]+"  ·  "+(boss.hp<=boss.maxHp*.15?(g.lang==="zh"?"暴走":"Frenzy"):["","I","II","III"][phase])+"   "+boss.hp+" / "+boss.maxHp,w/2,67);
     c.fillStyle="#51323b";c.fillRect(left,72,width,7);
     c.fillStyle=phase===3?"#ff452e":phase===2?"#ff8941":"#e65066";c.fillRect(left,72,width*boss.hp/boss.maxHp,7);
+    const broken=(boss.brokenUntil??0)>time,braced=(boss.braceUntil??0)>time;
+    const fraction=broken?((boss.brokenUntil??time)-time)/1.8:braced?((boss.braceUntil??time)-time)/3:(boss.pressure??0)/100;
+    c.fillStyle="#101322";c.fillRect(left,81,width,4);
+    c.fillStyle=broken?"#ffad5a":braced?"#aaa5b6":"#78faff";c.fillRect(left,81,width*fraction,4);
+    if(broken){
+      c.font="bold 13px system-ui";c.strokeStyle="#1e0b15";c.lineWidth=3;
+      const msg=boss.hp<=boss.maxHp*.08?(g.lang==="zh"?"普攻处决":"ATTACK TO EXECUTE"):(g.lang==="zh"?"破防 · 伤害 +35%":"BREAK · DMG +35%");
+      c.strokeText(msg,w/2,102);c.fillText(msg,w/2,102);
+    }
     c.fillStyle="#fff1ba";for(const point of [.15,.3,.68])c.fillRect(left+width*point,71,2,9);
   }else if((g.chain??0)>1&&(g.chainUntil??0)>time){
     c.font="bold 15px system-ui";c.fillStyle="#ffdc80";c.strokeStyle="#241522";c.lineWidth=4;
@@ -1827,7 +1868,8 @@ function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
   c.restore();
 }
 
-function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
+function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
+  if(!fullFx)shake*=.35;
   const parent = canvas.parentElement;
   if (!parent) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2085,6 +2127,19 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     ctx.restore();
   }
+  if(fullFx&&!town&&!g.fork){
+    for(const ghost of g.impacts??[]){
+      if(ghost.style!=="dodge"||ghost.until<=g.clock)continue;
+      const u=1-(ghost.until-g.clock)/.52;
+      for(const v of [.15,.5,.82]){
+        const x=ox+(ghost.x+.5+(p.x-ghost.x)*v)*tile,y=oy+(ghost.y+.5+(p.y-ghost.y)*v)*tile;
+        ctx.save();ctx.globalAlpha=.28*(1-u);ctx.filter="brightness(1.6) saturate(.4)";
+        if(!g.awake||!awakenedFrame(ctx,g,p.classId,x,y,tile,"run",0))
+          drawGlyph(ctx,"player",p.classId,x,y,tile,p.rank,g.clock,0,g.fatfishMode??"melee","run",g.aimX<0);
+        ctx.restore();
+      }
+    }
+  }
   for(const f of g.falls??[]){
     const t=(g.clock-f.start)/.58;
     if(t<0||t>=1)continue;
@@ -2225,7 +2280,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const guardian=a.rank==="boss"||a.rank==="elite-boss";
     const row=guardian?12+regionIndex(g.wave):creatureRows[a.kind];
     const frame=a.kind==="chest"?(Math.hypot(p.x-a.x,p.y-a.y)<1.25?3:0):
-      (a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
+      (a.recoilUntil??0)>g.clock?4:(a.attackUntil??0)>g.clock?3:a.striding?[1,0,2,0][Math.floor(g.clock*9+a.id)%4]:0;
     const descent=guardian?Math.max(0,((g.guardianEntry??0)-g.clock)/.92):0;
     const stage=guardian?(a.phase??1):1;
     const scale=guardian?1.88+.12*(stage-1):a.kind==="chest"? .98:a.kind==="rat"? .87:a.rank==="elite"?1.27:1.06;
@@ -2282,6 +2337,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.save();ctx.translate(actorX,actorY-tile*1.6*descent**3);
       ctx.shadowColor=ink;ctx.shadowBlur=stage*4;
       const pose=guardianPose(!!a.plan,(a.attackUntil??0)>g.clock,!!a.striding,g.clock);
+      if((a.brokenUntil??0)>g.clock){ctx.rotate(p.x<a.x?.15:-.15);ctx.filter="saturate(.45)";}
       drawn=guardianSprite(ctx,regionIndex(g.wave),stage,pose,0,tile*.45,tile*scale*.81,p.x<a.x);
       if(!drawn)drawn=folk(ctx,12+regionIndex(g.wave),frame,0,tile*.45,tile*scale,p.x<a.x);
       ctx.restore();
@@ -2534,7 +2590,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
   if(!town)paintUltimate(ctx,g,ox,oy,tile);
-  if(!town&&!g.fork) combatOverlay(ctx,g,w,h,ox,oy,tile);
+  if(!town&&!g.fork) combatOverlay(ctx,g,w,h,ox,oy,tile,fullFx);
   const travel=g.fork?.travel;
   if(travel){
     ctx.save();
@@ -2908,9 +2964,9 @@ export function RogueGame() {
   const [meta, setMeta] = useState<MetaState>(loadMeta);
   const [chest, setChest] = useState(loadChest);
   const [bag, setBag] = useState<number | null>(null);
-  const feedback = useRef({sound:true, shake:true});
+  const feedback = useRef({sound:true, shake:true,fullFx:true});
   const [settings, setSettings] = useState(feedback.current);
-  const toggleFeedback = (key:"sound"|"shake") => {
+  const toggleFeedback = (key:"sound"|"shake"|"fullFx") => {
     feedback.current = {...feedback.current,[key]:!feedback.current[key]};
     setSettings(feedback.current);
     if (key==="sound" && feedback.current.sound) blip(440);
@@ -2959,7 +3015,7 @@ export function RogueGame() {
     const c = canvasRef.current;
     const g = gameRef.current;
     if (!c || !g) return;
-    paint(c, g, feedback.current.shake ? g.shake : 0);
+    paint(c, g, feedback.current.shake ? g.shake : 0,feedback.current.fullFx);
   }, []);
 
   useEffect(() => {
@@ -3128,7 +3184,7 @@ export function RogueGame() {
         if(next.draft||(!g.rest&&next.rest)){down.clear();setGearOpen(false);}
         gameRef.current = next;
         const canvas = canvasRef.current;
-        if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0);
+        if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0,feedback.current.fullFx);
         if (feedback.current.sound) playImpact(audio,g,next);
         acc += dt;
         const awakeningChanged=!!next.awake!==!!g.awake || next.spent!==g.spent || !!next.fork!==!!g.fork || (next.charge===100)!==(g.charge===100) || (g.awake??0)>1.5&&(next.awake??0)<=1.5;
@@ -3954,10 +4010,10 @@ export function RogueGame() {
         </button>
         <button type="button" className="rounded border border-amber-200/30 px-2 py-1 text-xs text-amber-100" onClick={()=>openBook()}>{lang==="zh"?"祝福图鉴":"Codex"} [B]</button>
         <div className="flex gap-2 text-xs">
-          {(["sound","shake"] as const).map(key => (
+          {(["sound","shake","fullFx"] as const).map(key => (
             <button type="button" key={key} aria-pressed={settings[key]} onClick={()=>toggleFeedback(key)}
               className="flex-1 rounded border border-line px-2 py-2 text-fg">
-              {key==="sound" ? (lang==="zh"?"打击音":"Hit sounds") : (lang==="zh"?"震屏":"Shake")}
+              {key==="fullFx"?(lang==="zh"?"完整特效":"Full FX"):key==="sound" ? (lang==="zh"?"打击音":"Hit sounds") : (lang==="zh"?"震屏":"Shake")}
               {" · "}{settings[key] ? (lang==="zh"?"开":"On") : (lang==="zh"?"关":"Off")}
             </button>
           ))}

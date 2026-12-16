@@ -1359,25 +1359,35 @@ function drawHarbor(ctx:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile
 
 // Work in tile units. All effect positions are frozen at cast time.
 const awakenedSheets:Record<string,HTMLImageElement|null>=Object.fromEntries(
-  [...Object.keys(paintedSheets),"fatfish"].map(id=>[id,loadCanvasImage("/aw-"+id+".webp")])
+  [...CLASSES.map(hero=>hero.id),"hajimi-magic"].map(id=>[id,loadCanvasImage("/aw-"+id+".webp")])
 );
 function awakenedFrame(c:CanvasRenderingContext2D,g:Game,id:string,x:number,y:number,s:number,pose:string,progress:number){
-  const sheet=awakenedSheets[id];
-  if(!sheet)return false;
+  const cat=id==="hajimi";
   const cast=g.castFx?(g.clock-g.castFx.time)/.42:2;
   const special=g.ultFx?(g.clock-g.ultFx.start)/.72:(g.clock-(g.awakeStart??g.clock-6))/.48;
   let row=pose==="run"?1:0,frame=Math.floor(g.clock*(row?10:4))%4;
-  if(special<1){row=3;frame=Math.floor(special*4);}
+  let magic=false;
+  if(cat&&(special<1||cast<1||pose==="hurt")){
+    magic=true;
+    row=special<1?(g.ultFx?2:0):cast<1?1:3;
+    const phase=special<1?special:cast<1?cast:1-((g.hurtUntil??g.clock)-g.clock)/.32;
+    frame=Math.max(0,Math.min(3,Math.floor(phase*4)));
+  }else if(special<1){row=3;frame=Math.floor(special*4);}
   else if(cast<1||pose==="attack"){
-    row=id==="fatfish"&&(cast<1?g.fatfishMode==="ranged":g.swing?.throwing)?3:2;
+    const ranged=cat?g.starMode:id==="fatfish"&&(cast<1?g.fatfishMode==="ranged":g.swing?.throwing);
+    row=ranged?3:2;
     frame=Math.min(3,Math.floor((cast<1?cast:progress)*4));
   }else if(id==="fatfish"&&g.basinShots?.length){row=3;frame=3;}
+  const sheet=awakenedSheets[magic?"hajimi-magic":id];
+  if(!sheet)return false;
   const k=safeCell(sheet,row*4+frame);
   if(k<0)return false;
   c.save();c.translate(x,y+s*.41);if(g.aimX<0)c.scale(-1,1);
-  if(pose==="hurt"){c.rotate(-.15);c.filter="brightness(1.6)";}
-  const size=s*(id==="berserker"||id==="fatfish"?1.65:1.52);
-  c.drawImage(sheet,k%4*128,Math.floor(k/4)*128,128,128,-size/2,-size,size,size);
+  if(!cat&&pose==="hurt"){c.rotate(-.15);c.filter="brightness(1.6)";}
+  const size=s*(magic?1.95:id==="berserker"||id==="fatfish"?1.65:1.52);
+  // Align the two cat atlases on the standing boot line; leave airborne poses intact.
+  const baseline=magic?[.93,.90,.89,.88][row]!:cat?.95:1;
+  c.drawImage(sheet,k%4*128,Math.floor(k/4)*128,128,128,-size/2,-size*baseline,size,size);
   c.restore();return true;
 }
 
@@ -1423,74 +1433,6 @@ function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:n
   }
 }
 
-function paintAwakening(c:CanvasRenderingContext2D,g:Game,a:Game["actors"][number],x:number,y:number,tile:number){
-  const id=a.classId,t=g.clock-(g.awakeStart??g.clock-6),birth=Math.min(1,t/.48);
-  const tint=awakenings[id][4];
-  c.save();c.translate(x,y);c.scale(tile,tile);
-  c.globalAlpha=Math.min(1,(g.awake??0)*4);
-  c.strokeStyle=tint;c.fillStyle=tint;c.lineWidth=.04;c.lineCap="round";
-  const circle=(x:number,y:number,r:number)=>{c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.stroke();};
-  if(birth<1){
-    c.save();c.globalAlpha=1-birth;c.lineWidth=.09;circle(0,0,birth*1.5);
-    for(let n=0;n<12;n++){c.rotate(Math.PI/6);c.fillRect(.65+birth*.9,0,.24,.04);}
-    c.restore();
-  }
-  c.scale(.6+.4*birth,.6+.4*birth);
-  if(id==="fatfish"){
-    const ranged=g.fatfishMode==="ranged";
-    for(const side of [-1,1]){
-      c.save();c.scale(side,1);c.translate(.39,-.05);
-      c.rotate(Math.sin(t*11)*.2);
-      for(let n=0;n<4;n++){
-        c.rotate(.26);c.fillStyle=n%2?"#147fb8":"#42cbd8";
-        c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(.25,-.68,ranged ? .66 : .48,-.54);
-        c.lineTo(.27,-.12);c.closePath();c.fill();c.stroke();
-      }
-      c.restore();
-    }
-    c.save();c.translate(0,-1.14+.045*Math.sin(t*8));c.fillStyle=ranged?"#99faff":"#ffd063";
-    c.beginPath();c.moveTo(-.22,.08);c.lineTo(-.31,-.15);c.lineTo(-.1,-.04);
-    c.lineTo(0,-.26);c.lineTo(.1,-.04);c.lineTo(.31,-.15);c.lineTo(.22,.08);c.fill();
-    c.fillStyle="#fe586f";c.fillRect(-.04,-.035,.08,.08);c.restore();
-  }
-  if(id==="wizard"||id==="fatfish"&&g.fatfishMode==="ranged"){
-    for(let n=0;n<3;n++){
-      const angle=t*4+n*2*Math.PI/3;
-      c.save();c.translate(Math.cos(angle)*.84,Math.sin(angle)*.54-.16);
-      if(id==="wizard"){
-        c.fillStyle=["#ff874d","#8bddff","#ffe56c"][n]!;
-        c.beginPath();c.arc(0,0,.09,0,Math.PI*2);c.fill();
-      }else{
-        c.rotate(angle);c.fillStyle="#326399";c.fillRect(-.13,-.04,.26,.13);
-        c.beginPath();c.ellipse(0,-.03,.17,.06,0,0,Math.PI*2);c.stroke();
-      }
-      c.restore();
-    }
-  }else if(id==="cleric"){
-    c.beginPath();c.ellipse(0,-.95+.06*Math.sin(t*5),.39,.095,0,0,Math.PI*2);c.stroke();
-  }else if(id==="assassin"){
-    for(let j=0;j<3;j++){
-      c.save();c.rotate(-.6);c.globalAlpha*=.7;c.fillRect(-.7+j*.16,-.58+.14*Math.sin(t*7+j),.045,.83);c.restore();
-    }
-  }else if(id==="archer"){
-    c.beginPath();c.arc(0,-.1,.81,t*2,t*2+Math.PI);c.stroke();
-    for(let j=0;j<4;j++){c.rotate(Math.PI/2);c.fillRect(.69,0,.21,.035);}
-  }else{
-    for(const side of [-1,1]){
-      c.save();c.scale(side,1);c.translate(.47,-.17);
-      c.rotate(.09*Math.sin(t*7));
-      if(id==="knight"){
-        for(let n=0;n<4;n++){c.beginPath();c.moveTo(0,n*.1);c.lineTo(.66-n*.08,-.67+n*.24);c.lineTo(.29,n*.14);c.fill();}
-      }else if(id==="fatfish"){
-        for(let j=0;j<4;j++)circle(.16+j*.08,.55-((t*1.8+j*.31)%1.4),.045+j*.012);
-      }else{
-        for(let j=0;j<5;j++){const h=.55+.25*Math.sin(t*11+j);c.fillRect(j*.06,.52-h,.04,h);}
-      }
-      c.restore();
-    }
-  }
-  c.restore();
-}
 function paintUltimate(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:number){
   const f=g.ultFx;
   if(!f)return;
@@ -1498,18 +1440,7 @@ function paintUltimate(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,til
   if(u>=1)return;
   c.save();c.translate(ox+(f.x+.5)*tile,oy+(f.y+.5)*tile);c.scale(tile,tile);
   c.strokeStyle=awakenings[f.id][4];c.lineWidth=.06;c.globalAlpha=1-u*u;
-  if(f.id==="knight"||f.id==="berserker"||f.id==="cleric"||f.id==="fatfish"&&!f.toss){
-    const radius=f.range*(1-(1-u)**3);
-    const count=f.id==="berserker"?5:2;
-    for(let j=0;j<count;j++){
-      const start=j*Math.PI*2/count+u*(count===5?7:2);
-      c.beginPath();c.arc(0,0,radius,start,start+Math.PI*1.8/count);c.stroke();
-    }
-    if(f.id==="cleric"){c.fillStyle="#fff4af";c.fillRect(-.07,-1.7,.14,.72);c.fillRect(-.36,-1.46,.72,.14);}
-    if(f.id==="fatfish"){
-      c.beginPath();c.ellipse(0,.4-2.6*Math.max(0,1-u*6),1.24,.32,0,0,Math.PI*2);c.stroke();
-    }
-  }
+  // Keep target impacts separate from the baked-in character animation.
   for(const pt of f.points){
     const dx=pt.x-f.x,dy=pt.y-f.y;
     c.save();c.translate(dx,dy);
@@ -1997,10 +1928,6 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       continue;
     }
     const bob = a.kind === "player" ? Math.sin(g.clock * 7) * tile * 0.035 : 0;
-    if (a.kind === "player" && a.classId === "fatfish") {
-      ctx.save(); ctx.globalAlpha = 0.2 + (Math.sin(g.clock * 3.2) + 1) * 0.08; ctx.strokeStyle = "#9ecbff"; ctx.lineWidth = Math.max(1, tile * 0.045);
-      ctx.beginPath(); ctx.ellipse(ox + a.x * tile + (town?0:tile/2), oy + a.y * tile + tile * (town?-.4:.52), tile * (0.55 + Math.sin(g.clock * 4) * 0.035), tile * 0.18, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-    }
     if (a.kind !== "player" && (a.rank === "boss" || a.rank === "elite-boss")) {
       const bx = ox + a.x * tile + tile / 2, by = oy + a.y * tile + tile / 2;
       const finalPhase = a.phase===3;
@@ -2120,15 +2047,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       }
       ctx.globalAlpha=Math.min(1,Math.max(0,(.87-t)*6));ctx.translate(-actorX,-actorY);
     }
-    if(a.kind==="player" && g.awake&&!journey)paintAwakening(ctx,g,a,actorX,actorY,tile);
-    let drawn=a.kind==="player"&&!!(g.awake||g.ultFx)&&awakenedFrame(ctx,g,a.classId,actorX,actorY,tile,playerPose,attackProgress);
-    if(a.kind==="player"&&a.classId==="hajimi"){
+    const transformed=a.kind==="player"&&!!(g.awake||g.ultFx);
+    let drawn=transformed&&awakenedFrame(ctx,g,a.classId,actorX,actorY,tile,playerPose,attackProgress);
+    if(!drawn&&a.kind==="player"&&a.classId==="hajimi"){
       const cast=g.castFx?(g.clock-g.castFx.time)/.48:2;
       const special=g.ultFx?(g.clock-g.ultFx.start)/.72:cast;
       const row=special<1?3:playerPose==="attack"?(g.starMode?3:2):playerPose==="run"?1:0;
       ctx.save();
-      if(g.awake){ctx.shadowColor="#ec88ff";ctx.shadowBlur=tile*.25;}
-      catSprite(ctx,actorX,actorY+tile*.43,tile*(g.awake?1.55:1.27),row,special<1?special*4:row>1?attackProgress*4:g.clock*(row?11:4)%4,g.aimX<0);
+      catSprite(ctx,actorX,actorY+tile*.43,tile*1.27,row,special<1?special*4:row>1?attackProgress*4:g.clock*(row?11:4)%4,g.aimX<0);
       ctx.restore();drawn=true;
       if(g.starMode&&g.swing&&g.attackCd>0){
         const u=Math.min(1,attackProgress*1.8);
@@ -2149,7 +2075,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const empty=!!g.basinShots?.length;
       const casting=g.castFx&&!g.castFx.heal?(g.clock-g.castFx.time)/.42:2;
       ctx.save();ctx.translate(actorX,actorY);
-      drawn=maidFrame(ctx,g.awake?tile*(1.22+.055*Math.sin(g.clock*8)):tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
+      drawn=maidFrame(ctx,tile,g.clock,casting<1?"attack":playerPose,casting<1?casting:attackProgress,g.aimX<0,casting<1?g.fatfishMode==="ranged":toss,empty&&attackProgress>.09);
       ctx.restore();
     }
     const flash = a.kind!=="player" && (a.flashUntil ?? 0)>g.clock;
@@ -2176,7 +2102,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       ctx.fillText(a.affix === "swift" ? "S" : a.affix === "bulwark" ? "B" : a.affix === "siphon" ? "V" : a.affix==="split"?"×2":a.affix==="rage"?"R":"!", ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.18);
       ctx.restore();
     }
-    if(a.kind==="player"&&a.classId!=="knight"){
+    if(!transformed&&a.kind==="player"&&a.classId!=="knight"){
       const hit=g.swing;
       if(hit&&!hit.throwing&&g.attackCd>0){
         const fish=a.classId==="fatfish";
@@ -2185,7 +2111,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       const fx=g.castFx;
       if(fx)spell(ctx,fx.heal?"cleric":a.classId,actorX,actorY,fx.x-a.x,fx.y-a.y,tile,(g.clock-fx.time)/.48,true);
     }
-    if (a.kind === "player" && g.swing && !g.swing.throwing && ["knight","assassin","berserker","fatfish"].includes(a.classId) && g.attackCd > 0.04) {
+    if (!transformed && a.kind === "player" && g.swing && !g.swing.throwing && ["knight","assassin","berserker","fatfish"].includes(a.classId) && g.attackCd > 0.04) {
       ctx.save();
       ctx.translate(actorX,actorY);
       if(a.classId==="knight"&&!paintedSheets.knight?.naturalWidth) drawSwing(ctx, a.classId, g.aimX, g.aimY, g.attackCd, tile);

@@ -1,17 +1,13 @@
-import {bank,paintRiver} from "./river";
+import {bank,paintRiver,type PierArt} from "./river";
 import {useEffect,useRef,useState} from "react";
 import {dockAction,type Game} from "../game/dungeon";
 import {harborForecast} from "../game/home";
 import {cast,colors,cost,hints,journal,land,species,tick,upgrade,type Cast} from "../game/fishing";
 
 function Fish({id,known}:{id:number;known:boolean}){
-  const color=known?colors[species[id]![4]]:"#43586b";
-  return <svg width="44" height="30" viewBox="0 0 48 32" aria-hidden="true" fill={color}>
-    <path d={id%2?"M2 4L14 15 2 28 6 16Z":"M1 8L14 16 1 24Z"}/>
-    <path d="M16 11L21 2 32 10M21 21L23 29 33 21" opacity=".75"/>
-    <ellipse cx="27" cy="16" rx="17" ry={7+id%5}/>
-    {known&&<><path stroke="#13243c" opacity=".4" strokeWidth="3" d="M21 9l-3 11m10-11-3 14"/><circle cx="36" cy="14" r="2" fill="#0f1627"/></>}
-  </svg>
+  return <span aria-hidden="true" style={{display:"block",width:52,height:52,flexShrink:0,
+    background:"url(/tidefish.webp) "+(id%4*100/3)+"% "+(Math.floor(id/4)*50)+"% / 400% 300% no-repeat",
+    filter:known?"drop-shadow(0 2px 4px #0009)":"brightness(0) opacity(.68)",imageRendering:"pixelated"}}/>;
 }
 export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(freq:number)=>void;act:(fn:(g:Game)=>Game)=>void;paused:()=>boolean}){
   const zh=game.lang==="zh",tr=(cn:string,en:string)=>zh?cn:en;
@@ -22,13 +18,23 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
   const a=view,active=a&&["cast","hook","bite","wait","fight"].includes(a.phase);
   const canvas=useRef<HTMLCanvasElement>(null),lastFrame=useRef<Cast|null>(null);
   const time=useRef(0),age=useRef(0);
+  const [art,setArt]=useState<PierArt>({});
+  useEffect(()=>{
+    let live=true;
+    for(const [key,src] of [["shore","tidebank"],["reel","reel"],["fish","tidefish"]] as const){
+      const image=new Image();
+      image.onload=()=>{if(live&&image.naturalWidth)setArt(old=>({...old,[key]:image}))};
+      image.src="/"+src+".webp";
+    }
+    return ()=>{live=false};
+  },[]);
   const sky=useRef<HTMLCanvasElement|null>(null);
   useEffect(()=>{
     const layer=document.createElement("canvas");
     layer.width=1600;layer.height=900;
     const ctx=layer.getContext("2d");
-    if(ctx){ctx.scale(2,2);bank(ctx,weather.phase,weather.rain);sky.current=layer}
-  },[weather.phase,weather.rain]);
+    if(ctx){ctx.scale(2,2);bank(ctx,weather.phase,weather.rain,art);sky.current=layer}
+  },[weather.phase,weather.rain,art.shore]);
   const [first,setFirst]=useState(false),[failed,setFailed]=useState(false);
   function start(){
     if(current.current||paused()||(lastFrame.current?.phase==="land"&&age.current<.88))return;
@@ -71,7 +77,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       time.current+=dt;age.current+=dt;
       if(c&&sky.current){
         c.setTransform(2,0,0,2,0,0);
-        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full);
+        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full,art);
       }
       if(!s)return;
       const old=s.phase;
@@ -103,18 +109,18 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       window.removeEventListener("keydown",down,true);window.removeEventListener("keyup",up);
       window.removeEventListener("blur",release);
     };
-  },[book,zh,p.classId,weather.phase,weather.rain,full]);
+  },[book,zh,p.classId,weather.phase,weather.rain,full,art]);
   const phase=a?.phase,rare=a&&a.rank>0&&phase!=="wait"&&phase!=="cast",color=rare?colors[a.rank]:"#8ce6de";
   const ranks=zh?["普通","稀有","史诗","传奇","神话","隐藏"]:["Common","Rare","Epic","Legend","Mythic","Secret"];
   const result=a&&phase==="land"&&!failed;
   const pct=(n:number)=>Math.round(Math.max(0,Math.min(n,100)))+"%";
-  return <div className="mt-3 space-y-3 text-xs text-sky-100">
+  return <div className="mt-3 space-y-3 text-xs text-amber-100">
     <div className="flex justify-between"><span>◈ {tr("潮汐水域","Tidal waters")} · {(zh?["清晨","白昼","黄昏","深夜"]:["Dawn","Day","Dusk","Night"])[weather.phase]} · {weather.rain?tr("雨","Rain"):tr("晴","Clear")}</span><span>{game.gold} G · {Math.floor(p.stamina)}/{p.maxStamina} {tr("体力","STA")}</span></div>
     <style>{`
-    .river-view{position:relative;isolation:isolate;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;cursor:pointer;box-shadow:0 0 0 1px #bce2ff32}
+    .river-view{position:relative;isolation:isolate;border:2px solid #bd894b;outline:1px solid #593120;outline-offset:2px;border-radius:8px;overflow:hidden;touch-action:none;user-select:none;cursor:pointer;box-shadow:0 0 0 1px #bce2ff32}
     .river-view canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:55dvh;object-fit:contain;background:#06142a}
     .river-view:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent 62%,#020818ba)}
-    .river-instrument{position:absolute;z-index:1;bottom:12px;left:50%;transform:translateX(-50%);width:min(92%,450px);padding:10px 15px;border:1px solid #c5eaff33;border-radius:12px;background:#06142ae3;box-shadow:0 5px 32px #0006}
+    .river-instrument{position:absolute;z-index:1;bottom:12px;left:50%;transform:translateX(-50%);width:min(92%,450px);padding:10px 15px;border:1px solid #c5eaff33;border-radius:12px;background:linear-gradient(#241d2ef5,#100e1af7);outline:1px solid #d3a862;outline-offset:2px;box-shadow:0 5px 32px #0006}
     .river-control{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}
     .river-control button{min-width:34%;padding:0 16px;box-shadow:inset 0 -3px #0c173833}
     .river-bite{animation:tugFlash .42s ease-out infinite alternate}
@@ -146,7 +152,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
         failed?"":result?(first?tr("首次发现 +10 G","First catch +10 G"):tr("捕获成功","Landed")):tr("点击水面或按空格抛竿","Tap the water or press Space")} {notice}
       </div>
       <button className="h-12 touch-none select-none rounded-lg text-sm font-bold text-slate-950 disabled:opacity-60"
-        style={{background:phase==="bite"?"#ffce73":color}} disabled={!active&&p.stamina<2}
+        style={{background:phase==="bite"?"#ffce73":"linear-gradient(#ffe5a4,#d69a52)",border:"1px solid #ffdf9b"}} disabled={!active&&p.stamina<2}
         onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pull()}}
         onLostPointerCapture={()=>held.current=false} onPointerUp={()=>held.current=false} onPointerCancel={()=>held.current=false}
         onContextMenu={e=>e.preventDefault()} onClick={e=>{if(e.detail===0)pull()}}>
@@ -154,7 +160,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       </button>
     </div>
     {!active&&<>
-      <details><summary className="cursor-pointer py-2 text-amber-200">{tr("鱼类图鉴","Fish journal")} · {book.records.filter(r=>r.count).length}/{species.length}</summary>
+      <details><summary className="cursor-pointer rounded-md border border-amber-200/20 bg-black/20 px-3 py-2 text-amber-200">{tr("鱼类图鉴","Fish journal")} · {book.records.filter(r=>r.count).length}/{species.length}</summary>
         {species.map((fish,i)=>{
           const r=book.records[i]!,hint=hints[i<6?0:i-5]!;
           return <div key={i} className="flex items-center gap-2 border-b border-white/10 py-2">
@@ -163,7 +169,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
           </div>
         })}
       </details>
-      <details><summary className="cursor-pointer py-2 text-amber-200">{tr("渔具工坊","Tackle workshop")}</summary>
+      <details><summary className="cursor-pointer rounded-md border border-amber-200/20 bg-black/20 px-3 py-2 text-amber-200">{tr("渔具工坊","Tackle workshop")}</summary>
         {(["rod","line","bait"] as const).map((k,i)=><button key={k} disabled={book[k]>=3||game.gold<cost(book[k])}
           className="my-1 flex w-full justify-between rounded-lg border border-white/20 p-3 disabled:opacity-50"
           onClick={()=>act(g=>{const next=upgrade(g,k);refresh(journal());say(next===g?tr("强化失败","Upgrade failed"):tr("强化成功","Upgraded"));return next})}>

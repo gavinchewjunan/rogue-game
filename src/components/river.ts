@@ -30,7 +30,26 @@ function tools(c:Brush){
   return {dot,shape,bar,glow};
 }
 // Paint the distant bank once per weather change.
-export function bank(c:Brush,phase:number,rain:boolean){
+export type PierArt={shore?:CanvasImageSource;reel?:CanvasImageSource;fish?:CanvasImageSource};
+export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
+  if(art.shore){
+    c.save();c.drawImage(art.shore,0,0,800,450);
+    const tint=c.createLinearGradient(0,0,0,450);
+    tint.addColorStop(0,["#ffac8855","#fff3b20a","#ed646591","#080837be"][phase]!);
+    tint.addColorStop(.52,["#faac8033","#24709809","#fa884059","#151644a6"][phase]!);
+    tint.addColorStop(1,["#19305987","#0034556b","#3013548a","#0a1232cc"][phase]!);
+    c.fillStyle=tint;c.fillRect(0,0,800,450);
+    if(rain){c.fillStyle="#16264d55";c.fillRect(0,0,800,450)}
+    const {glow,dot}=tools(c);
+    if(phase!==1){
+      c.globalCompositeOperation="lighter";
+      for(const x of [33,62,94,137,172,205,229,258,285,328,531,563,592,612,639,675,709,735,771]){
+        const y=x>310&&x<590?160:147+sin(x)*9;
+        glow(x,y,phase===3?25:15,"#ff9d3e99");dot(x,y,1.4,2,"#fff796");
+      }
+    }
+    c.restore();return;
+  }
   const {dot,shape,bar,glow}=tools(c),s=skies[phase]!,night=phase===3;
   const g=c.createLinearGradient(0,0,0,450);
   [0,.29,.45,.46,1].forEach((v,i)=>g.addColorStop(v,s[i]!));
@@ -76,12 +95,49 @@ export function bank(c:Brush,phase:number,rain:boolean){
   if(rain)bar(0,0,800,450,"#14284159");
 }
 
-export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,age:number,held:boolean,rain:boolean,night:boolean,fx:boolean){
+export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,age:number,held:boolean,rain:boolean,night:boolean,fx:boolean,art:PierArt={}){
   const {dot,shape,bar,glow}=tools(c),phase=a?.phase;
   const flight=phase==="cast",bite=phase==="bite",fight=phase==="fight",won=phase==="land",hook=phase==="hook";
   const tension=(a?.tension??50)/100,progress=clamp((a?.progress??0)/100);
   const jump=won?ease(age/.84):0;
   c.save();c.drawImage(sky,0,0,800,450);
+  if(art.shore){
+    // Offset individual reflection strips, leaving architecture and banks stationary.
+    const scale=sky.width/800;
+    if(fx)for(let y=192;y<450;y+=4){
+      const left=y<216?330:y>355?105:5;
+      const shift=(sin(y*.31+t*2)+sin(y*.12-t*1.4))*(.44+(y-192)*.005);
+      c.drawImage(sky,left*scale,y*scale,(800-2*left)*scale,4*scale,left+shift,y,800-2*left,4);
+    }
+    for(let i=0;i<(fx?76:22);i++){
+      const x=70+noise(i+5)*660,y=216+noise(i+400)*194;
+      const sparkle=Math.max(0,sin(t*2.7+i*43))**12;
+      if(sparkle<.08)continue;
+      c.globalAlpha=sparkle*.9;
+      bar(x-3,y,7,1.4,"#fffcd2");bar(x,y-3,1.3,7,"#fffcd2");
+      if(fx)glow(x,y,10,"#c3ffffae");
+    }
+    c.globalAlpha=1;
+    if(fx){
+      for(let i=0;i<30;i++){
+        const life=(t*.13+noise(i+8))%1;
+        const x=(i%2?650:20)+noise(i)*155+sin(t*.8+i)*29-80*life;
+        const y=life*(240+noise(i+38)*170);
+        c.save();c.translate(x,y);c.rotate(t*1.8+i);c.globalAlpha=1-life**4;
+        dot(0,0,1.1+2*Math.abs(sin(i+t*2)),4,i%3?"#ff95bc":"#ffe8e5");
+        bar(-1,-2,1,4,"#ef6096");c.restore();
+      }
+      for(let i=0;i<22;i++){
+        const q=(i*.31+t*1.7)%1;
+        dot(450+sin(i*54)*12,148+q*31,1,2,"#e0ffff7a");
+        dot(450+sin(i*3)*16,181-q*5,2,1,"#f3ffff98");
+      }
+    }
+    if(night)for(let i=0;i<19;i++){
+      const x=40+noise(i)*720+sin(t+i)*12,y=120+noise(i+35)*91+sin(t*.9+i)*7;
+      glow(x,y,8+4*sin(t*3+i),"#f9e8549c");dot(x,y,1,1,"#fffca8");
+    }
+  }else{
   const beam=sin(t*.48);
   shape("#ffe4a21b",665,78,665+beam*440,49,665+beam*440,112);
   for(let i=1;i<(fx?720:220);i++){
@@ -92,6 +148,7 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   for(let i=0;i<100;i++){
     const j=i%3,x=[665,128,208][j]!+sin(i*9+t)*17,y=222+noise(i)*104;
     bar(x,y,2+noise(i+17)*13,1.6,"#ffb35b66");
+  }
   }
   for(let i=0;i<4;i++){
     const x=290+i*24+((t*8)%380),y=85+i%2*14+sin(i+t)*4;
@@ -109,6 +166,7 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     if(i%3===0)ring(noise(i)*800,230+noise(i+19)*185,(t*1.6+i*.37)%1,12);
   }
   // Near pier with timber grain, brass fittings and mooring rope.
+  if(!art.shore){
   for(let i=0;i<5;i++){
     const y=373+i*21;
     shape("#21182b",0,y,170+i*55,y,226+i*55,y+21,0,y+21);
@@ -119,11 +177,12 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   bar(26,312,50,82,"#2c2031");bar(58,313,16,80,"#684041");
   dot(51,312,25,8,"#a96648");dot(51,312,19,6,"#674043");
   for(let i=0;i<4;i++)bar(21,328+i*6,60,5,"#ca8c56");
+  }
   const flick=flight?ease((age-.21)/.26):1,air=flight?ease((age-.34)/.71):1;
   const lift=flight?ease(age/.22)*(1-flick):0;
   const tug=hook?ease(age/.21):fight?1-ease(age/.4):0;
-  const x=181-92*lift+36*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
-  const y=351-46*lift-45*tug-45*jump+sin(t*2.2)*3;
+  const x=176-92*lift+15*(flight?flick*(1-air):0)-32*tug+sin(t*2)*2;
+  const y=330-46*lift-45*tug-45*jump+sin(t*2.2)*3;
   const angle=-.78-lift*.97+(flight?.34*flick*(1-air):0)-tug*.34-(fight&&held?.17:0)-jump*.43;
   const bend=(fight?tension*97+sin(t*15)*4:bite?74:hook?80:28)+lift*37;
   const tx=x+320*cos(angle),ty=y+320*sin(angle)+bend;
@@ -137,8 +196,12 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     for(let i=0;i<3;i++)ring(bx,fy,(t*1.05+i/3)%1,fight?68:39);
     if(!won){
       c.save();c.translate(bx+(phase==="wait"?Math.min(128,a!.timer*98):12*sin(t*6)),fy+9);
-      c.scale(1,.39);c.fillStyle="#07172a83";dot(0,0,32,12,"#07172a83");
-      shape("#07172a83",24,0,48,-13+sin(t*9)*7,48,13+sin(t*9)*7);c.restore();
+      c.rotate(.19*sin(t*5));c.scale(1,.5);
+      if(art.fish&&a){
+        c.globalAlpha=.38;
+        c.drawImage(art.fish,a.id%4*256,Math.floor(a.id/4)*256,256,256,-41,-38,82+6*sin(t*8),76);
+      }else{dot(0,0,32,12,"#07172a83");
+      shape("#07172a83",24,0,48,-13+sin(t*9)*7,48,13+sin(t*9)*7);}c.restore();
     }
     if(!fight||a!.force>15){
       const q=fight?age%.53:age;
@@ -152,18 +215,29 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   // Quadratic flex increases toward the tip. Loose line bows between guides and float.
   c.lineCap="round";
   c.beginPath();c.moveTo(tx,ty);c.quadraticCurveTo((tx+bx)/2,(ty+by)/2+(fight?8:flight?22:40),bx,by);
-  c.strokeStyle="#f8f5d9cf";c.lineWidth=1.5;c.stroke();
-  for(const [width,col] of [[8,"#1b1226"],[4,"#ad633c"],[1.5,"#ffd18b"]] as const){
+  c.strokeStyle="#0c334ab0";c.lineWidth=3;c.stroke();
+  c.strokeStyle="#f8f5d9ef";c.lineWidth=1.5;c.stroke();
+  for(const [width,col] of [[9,"#180e24"],[6,"#71421e"],[3,"#b4712e"],[1.5,"#ffe2a2"]] as const){
     c.strokeStyle=col;c.lineWidth=width;c.beginPath();c.moveTo(x,y);
     c.quadraticCurveTo(x+160*cos(angle),y+160*sin(angle)-width*.2,tx,ty);c.stroke();
   }
   for(let i=1;i<=5;i++){
-    const u=i/5;dot(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u,5,5,"#251f33");
+    const u=i/5;
+    c.save();c.translate(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u);
+    c.rotate(Math.atan2(320*sin(angle)+bend*2*u,320*cos(angle)));
+    bar(-7,-5,14,10,"#2f1526");bar(-6,-4,11,8,"#ad6c38");
+    for(let k=-5;k<=5;k+=5)bar(k,-4,1.5,8,"#ffdb7b");
+    c.restore();dot(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u,5,5,"#251f33");
     dot(x+320*cos(angle)*u,y+320*sin(angle)*u+bend*u*u,3,3,"#f3b85e");
   }
   if(!won){
     glow(bx,by,24,bite?"#ff6544":"#ffb94a50");
-    bar(bx-1,by-25,2,25,"#ffce6b");dot(bx,by-8,6,11,"#ff583d");dot(bx,by-4,6,5,"#fff1bd");
+    dot(bx,by-8,8,13,"#302032");bar(bx-2,by-25,4,10,"#361832");
+    bar(bx-1,by-25,2,25,"#ffce6b");dot(bx,by-8,6,11,"#ff583d");dot(bx,by-4,6,5,"#fff1bd");bar(bx-4,by-14,2,4,"#fff5ec");
+    if(wet){
+      dot(bx,by+4,12,1.5,"#08294488");
+      bar(bx-10,by+1,20,1.2,"#efffff");
+    }
     if(bite){
       const yy=by-71+sin(age*17)*5;
       glow(bx,yy,44,"#ff743cc9");dot(bx,yy,22,22,"#ffcc63");
@@ -172,11 +246,43 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   }else{
     c.save();c.translate(bx,by);c.rotate(.28*sin(t*9)+jump*1.5);
     const color=["#96d9ea","#65e9b6","#9da0ff","#f8ad50","#ff7198","#c789ff"][a!.rank]!;
-    const scale=.7+.12*a!.rank;c.scale(scale,scale);
-    glow(0,0,92,color+"a6");shape(color,24,0,63,-21,54,0,63,23);
+    const scale=.92+.11*a!.rank;c.scale(scale,scale);
+    glow(0,0,105,color+"bb");
+    if(art.fish&&a){
+      if(fx)for(let i=0;i<16;i++){
+        const q=(age*1.2+noise(i+9))%1;
+        const r=36+q*62,dx=cos(i*2.4)*r,dy=sin(i*2.4)*r;
+        c.globalAlpha=1-q;bar(dx-3,dy,7,1.5,"#fff2ad");bar(dx,dy-3,1.5,7,color);
+      }
+      c.globalAlpha=1;
+      // The body lifts from the mouth while the tail continues to thrash.
+      c.rotate(.19*sin(t*11));c.translate(27,0);
+      for(let i=0;i<32;i++){
+        const q=i/32;
+        const wag=q*q*sin(t*16-q*6)*11;
+        c.drawImage(art.fish,a.id%4*256+i*8,Math.floor(a.id/4)*256,8,256,-64+i*4,-64+wag,4.25,128);
+      }
+    }else{shape(color,24,0,63,-21,54,0,63,23);
     shape(color,-14,-12,14,-32,24,-9);dot(0,0,41,21,color);dot(-4,7,34,12,"#fff0beab");
     for(let i=0;i<4;i++)shape("#12244270",-9+i*10,-17,-2+i*10,-16,-4+i*10,4);
-    dot(-25,-5,6,6,"#141828");dot(-27,-7,2,2,"white");c.restore();
+    dot(-25,-5,6,6,"#141828");dot(-27,-7,2,2,"white");}c.restore();
+  }
+  if(art.reel){
+    c.save();c.translate(x,y);c.rotate(angle+.935);
+    c.scale(.94,.94);
+    shape("#161023",-204,107,-133,173,-284,365,-474,247);
+    shape("#133065",-202,111,-142,170,-283,350,-456,243);
+    shape("#2952a0",-204,115,-172,140,-323,290,-437,238);
+    c.drawImage(art.reel,-215,-218,400,400);
+    if(fight){
+      c.translate(60,82);c.transform(.89,-.25,0,1,0,0);
+      const spin=held?t*10:-t*2;
+      dot(0,0,20,21,"#152630");
+      c.rotate(spin);
+      for(let i=0;i<6;i++){c.rotate(tau/6);bar(-2,-21,4,22,"#d18636");bar(0,-20,1,18,"#ffdb7e")}
+      dot(0,0,7,7,"#9d4c1a");dot(0,0,5,5,"#fcce55");dot(16,0,4,4,"#ffed99");
+    }
+    c.restore();c.restore();return;
   }
   // Forearm, stitched cuff, leather wrap, reel, fingers and thumb.
   c.save();c.translate(x,y);c.rotate(angle+.8);

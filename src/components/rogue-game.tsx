@@ -3764,7 +3764,7 @@ export function RogueGame() {
         )}
         {game?.focus && (
           <div className={game.focus==="dock"?"absolute inset-0 flex items-center justify-center bg-[#040b19]/85 p-2 backdrop-blur-sm":"pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3"}>
-            <div className={game.focus==="dock"?"pointer-events-auto w-full max-w-[980px] max-h-[94dvh] overflow-y-auto rounded-2xl border border-sky-200/25 bg-[#0a1728] text-sky-50 shadow-2xl":"pointer-events-auto w-full max-w-md max-h-[70vh] overflow-y-auto rounded-card border border-line bg-surface"}>
+            <div className={game.focus==="dock"?"pointer-events-auto w-full max-w-[980px] max-h-[94dvh] overflow-y-auto rounded-2xl border border-amber-200/40 bg-gradient-to-b from-[#302538] to-[#141322] text-amber-100 shadow-2xl":"pointer-events-auto w-full max-w-md max-h-[70vh] overflow-y-auto rounded-card border border-line bg-surface"}>
               {!game.room && game.focus!=="dock" && <img
                 src={game.focus === "casino" ? "/home/casino.jpg" : game.focus === "farm" ? "/home/garden.jpg" : game.focus === "tailor" ? "/home/tailor.svg" : "/home/pets.jpg"}
                 alt=""

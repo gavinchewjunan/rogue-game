@@ -1584,7 +1584,7 @@ export function specialize(g:Game,path:"burst"|"tempo"):Game{
 export function ultimateName(g:Game,hero:Actor){
   return hero.classId==="fatfish"&&g.fatfishMode==="ranged"?(g.lang==="zh"?"万盆归宗":"Basin Salvo"):ultimates[hero.classId][g.lang==="zh"?0:1];
 }
-function unleash(g:Game,p:Actor){
+export function ultimatePreview(g:Game,p:Actor){
   const id=p.classId;
   const toss=id==="fatfish"&&g.fatfishMode==="ranged";
   const [range,cap,base]=toss?[7,6,24]:({
@@ -1594,7 +1594,13 @@ function unleash(g:Game,p:Actor){
   const distance=(a:Actor)=>Math.hypot(a.x-p.x,a.y-p.y);
   const targets=foes(g).filter(a=>distance(a)<=range)
     .sort((a,b)=>id==="assassin"?a.hp/a.maxHp-b.hp/b.maxHp:distance(a)-distance(b)).slice(0,cap);
-  if(!targets.length&&(id!=="cleric"||p.hp>=p.maxHp)){
+  const healing=id==="cleric"?Math.min(12,Math.max(0,p.maxHp-p.hp)):0;
+  return {targets,healing,range,base,toss};
+}
+function unleash(g:Game,p:Actor){
+  const id=p.classId;
+  const {targets,healing,range,base,toss}=ultimatePreview(g,p);
+  if(!targets.length&&!healing){
     L(g,"Move closer. Ultimate still ready.","靠近敌人再释放，终极技能仍可使用。");
     return;
   }
@@ -1602,7 +1608,7 @@ function unleash(g:Game,p:Actor){
   g.ultFx={id,toss,x:p.x,y:p.y,start:g.clock,range,points:targets.map(({x,y})=>({x,y}))};
   g.shake=Math.max(g.shake,.75);
   g.stopTime=.055;
-  if(id==="cleric")p.hp=Math.min(p.maxHp,p.hp+12);
+  p.hp+=healing;
   if(id==="assassin")g.iframe=Math.max(.35,g.iframe);
   const amount=Math.round((base+power(p)*.7)*(g.mastery==="burst"?1.4:1));
   for(const a of targets){

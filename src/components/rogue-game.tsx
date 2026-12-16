@@ -29,7 +29,7 @@ import {
   storePocket,
   takeChest,
   usePocket,
-  awakenings, ultimates, ultimateName, specialize, evolve, leaveCamp, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
+  awakenings, ultimates, ultimatePreview, ultimateName, specialize, evolve, leaveCamp, blessings, chooseBlessing, pairs, draftRecipes, canFuse, freeStacks, odds, greater, fuse, rarity, schools, dodgeCost, redrawBlessings,
   adoptPet,
   upgradeHearth,
   castLine,
@@ -1536,6 +1536,24 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.save();c.translate(px,py);c.rotate(Math.atan2(dy,dx));c.fillStyle=color;c.strokeStyle="#271120";c.lineWidth=2.5;
     c.beginPath();c.moveTo(9,0);c.lineTo(-7,7);c.lineTo(-4,0);c.lineTo(-7,-7);c.closePath();c.stroke();c.fill();c.restore();
   };
+  // Mark only enemies the current form can hit. Keep telegraphs and bodies clear.
+  const hero=g.actors.find(a=>a.id===g.playerId);
+  if(hero&&g.awake&&!g.spent&&!g.rest&&!g.fork&&!g.draft){
+    const {targets}=ultimatePreview(g,hero);
+    const accent=g.awake<=1.5?"#ffb15d":awakenings[hero.classId][4];
+    for(const target of targets){
+      const x=ox+(target.x+.5)*tile,y=oy+(target.y+.5)*tile;
+      if(x<10||x>w-10||y<10||y>h-10)continue;
+      const r=tile*(target.rank.includes("boss")?.91:.53);
+      c.save();c.translate(x,y);
+      c.lineJoin="round";c.lineCap="round";c.beginPath();
+      for(const side of [-1,1]){
+        c.moveTo(side*r,-5);c.lineTo(side*(r+4),0);c.lineTo(side*r,5);
+      }
+      c.strokeStyle="#130f20";c.lineWidth=4;c.stroke();
+      c.strokeStyle=accent;c.lineWidth=2;c.stroke();c.restore();
+    }
+  }
   for(const e of g.actors){
     if(!e.alive||e.kind==="player"||e.kind==="merchant"||e.kind==="chest"||e.kind==="potion")continue;
     arrow(ox+(e.x+.5)*tile,oy+(e.y+.5)*tile,e.rank.includes("boss")?"#f197ff":"#ff6b59");
@@ -2945,7 +2963,8 @@ export function RogueGame() {
         if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0);
         if (feedback.current.sound) playImpact(audio,g,next);
         acc += dt;
-        if (trialChanged || next.draft!==g.draft || next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
+        const awakeningChanged=!!next.awake!==!!g.awake || next.spent!==g.spent || !!next.fork!==!!g.fork || (next.charge===100)!==(g.charge===100) || (g.awake??0)>1.5&&(next.awake??0)<=1.5;
+        if (awakeningChanged || trialChanged || next.draft!==g.draft || next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
           acc = 0;
           setGame(next);
         }
@@ -3004,6 +3023,9 @@ export function RogueGame() {
   };
 
   const p = game?.actors.find((a) => a.id === game.playerId);
+  const activeFight=game?.zone==="dungeon"&&!game.fork&&!game.rest&&!game.over&&!game.draft;
+  const forecast=game&&p&&activeFight&&game.awake&&!game.spent?ultimatePreview(game,p):null;
+  const urgent=!!forecast&&(game?.awake??0)<=1.5;
   const selected=bag==null?null:game?.pocket[bag];
   const waiting=game?.actors.filter(a=>a.alive&&a.kind==="chest"&&a.name==="guardian chest").length??0;
   const foe = game?.battleId != null ? game.actors.find((a) => a.id === game.battleId && a.alive) : undefined;
@@ -3212,13 +3234,20 @@ export function RogueGame() {
             </div>
           </div>
         )}
-        {game?.zone==="dungeon"&&p&&!game.rest&&!game.over&&(
+        {game&&p&&activeFight&&(
           <button type="button" onClick={()=>{stickRef.current.awaken=true;}} disabled={game.awake?!!game.spent:(game.charge??0)<100}
             title={game.awake?ultimates[p.classId][lang==="zh"?2:3]:awakenings[p.classId][lang==="zh"?2:3]}
-            className="absolute left-3 bottom-3 rounded-lg border bg-black/80 px-3 py-2 text-xs font-bold enabled:animate-pulse"
-            style={{color:awakenings[p.classId][4],borderColor:awakenings[p.classId][4]}}>
-            {awakenings[p.classId][lang==="zh"?0:1]} · {game.awake?(game.spent?"✓ ":ultimateName(game,p)+" [F] ")+game.awake.toFixed(1)+"s":(game.charge??0)>=100?(lang==="zh"?"觉醒 [F]":"Awaken [F]"):(game.charge??0)+"/100"}
-            <span className="mt-1 block h-1 w-28 rounded bg-white/20"><span className="block h-full rounded bg-current" style={{width:(game.awake?game.awake/6*100:game.charge??0)+"%"}}/></span>
+            className="absolute left-3 bottom-3 rounded-lg border bg-black/85 px-3 py-2 text-left text-xs font-bold tabular-nums"
+            style={{color:urgent?"#ffbc70":awakenings[p.classId][4],borderColor:"currentColor",boxShadow:urgent||(game.charge??0)>=100?"0 0 12px currentColor":"none"}}>
+            {game.awake?(game.spent?(lang==="zh"?"终极已释放":"Ultimate used"):ultimateName(game,p)+" [F]")+" · "+(Math.ceil(game.awake*10)/10).toFixed(1)+"s"
+             :(game.charge??0)>=100?(lang==="zh"?"觉醒就绪 · 按 F":"Awaken ready · F"):awakenings[p.classId][lang==="zh"?0:1]+" · "+(game.charge??0)+"/100"}
+            {forecast&&<span className="mt-1 block">
+              {urgent?(lang==="zh"?"即将结束 · ":"Ending · "):""}
+              {forecast.targets.length?(lang==="zh"?"锁定 "+forecast.targets.length+" 个目标":forecast.targets.length+" in range")
+                :forecast.healing?"":(lang==="zh"?"靠近敌人":"Move closer")}
+              {forecast.healing?(forecast.targets.length?" · ":"")+"+"+forecast.healing+" HP":""}
+            </span>}
+            <span className="mt-1 block h-1 w-full min-w-28 rounded bg-white/20"><span className="block h-full rounded bg-current" style={{width:(game.awake?game.awake/6*100:game.charge??0)+"%"}}/></span>
           </button>
         )}
         {game?.rest && !game.fork && game.zone === "dungeon" && (

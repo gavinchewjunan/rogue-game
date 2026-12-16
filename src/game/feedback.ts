@@ -11,13 +11,6 @@ let nextSound = 0;
 export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
   if (!audio || audio.state !== "running" || game.zone !== "dungeon") return;
   const now = audio.currentTime;
-  const fresh = game.impacts?.filter(f => !prev.impacts?.includes(f));
-  if (!fresh?.length) return;
-  const f = fresh.find(e=>e.style==="dodge") ?? fresh.find(e=>e.style==="hurt")
-    ?? fresh.find(e=>e.heavy || e.style==="crit") ?? fresh[0];
-  if (!f || now < nextSound && f.style==="hit" && !f.heavy) return;
-  nextSound = now + .048;
-  const id = game.actors.find(a=>a.id===game.playerId)?.classId ?? "knight";
   const tone = (wave:OscillatorType, start:number, end:number, duration:number, level:number) => {
     const o=audio.createOscillator(), gain=audio.createGain();
     o.type=wave;
@@ -29,6 +22,17 @@ export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
     o.connect(gain).connect(audio.destination);
     o.start(now); o.stop(now+duration+.01);
   };
+  if(!game.fork&&!game.rest&&!game.draft){
+    if((prev.charge??0)<100&&(game.charge??0)>=100)tone("sine",660,1320,.23,.042);
+    if((prev.awake??0)>1.5&&game.awake&&game.awake<=1.5&&!game.spent)tone("sine",880,440,.19,.045);
+  }
+  const fresh = game.impacts?.filter(f => !prev.impacts?.includes(f));
+  if (!fresh?.length) return;
+  const f = fresh.find(e=>e.style==="dodge") ?? fresh.find(e=>e.style==="hurt")
+    ?? fresh.find(e=>e.heavy || e.style==="crit") ?? fresh[0];
+  if (!f || now < nextSound && f.style==="hit" && !f.heavy) return;
+  nextSound = now + .048;
+  const id = game.actors.find(a=>a.id===game.playerId)?.classId ?? "knight";
   if (f.style==="dodge") return tone("sine",440,1760,.26,.055);
   if (f.style==="hurt") return tone("triangle",190,42,.17,.085);
   const [wave,start,end,duration]=voices[id];

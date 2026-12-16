@@ -268,6 +268,9 @@ export type Game = {
   lang: Lang;
   embersGained: number;
   clock: number;
+  // Presentation continues between waves without spending the awakening buff.
+  awakeStart?:number;
+  peacefulSeconds?:number;
   lootAt: number;
   iframe: number;
   dash: number;
@@ -2897,7 +2900,6 @@ export function leaveCamp(g:Game):Game{
 function walkFork(g:Game,p:Actor,input:Stick,dt:number){
   const f=g.fork={...g.fork!,time:g.fork!.time+dt};
   const trip=f.travel;
-  g.clock+=dt;
   if(!trip){
     const len=Math.hypot(input.x,input.y);
     if(len>.12){
@@ -3039,22 +3041,26 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
   if(next.trial)return starTrial(next,p,stick,realDt);
-  if(next.fork)return walkFork(next,p,stick,realDt);
-  if(next.rest&&next.zone==="dungeon")return g;
+  const peaceful=next.zone==="dungeon"&&(next.rest||!!next.fork);
+  next.clock+=peaceful?realDt:stepDt;
+  if(next.ultFx&&next.clock-next.ultFx.start>=.72)next.ultFx=undefined;
+  if(next.castFx&&next.clock-next.castFx.time>=.48)next.castFx=undefined;
+  if(peaceful){
+    next.peacefulSeconds=(g.peacefulSeconds??0)+realDt;
+    return next.fork?walkFork(next,p,stick,realDt):next;
+  }
   if(stick.toggleMode&&p.classId==="hajimi")next.starMode=!next.starMode;
   next.fatfishMode ??= "melee";
   if (stick.toggleMode && p.classId === "fatfish") {
     next.fatfishMode = next.fatfishMode === "melee" ? "ranged" : "melee";
     L(next, next.fatfishMode === "ranged" ? "Big Fat Fish switches to Basin Toss!" : "Big Fat Fish returns to Basin Brawl!", next.fatfishMode === "ranged" ? "大肥鱼切换为铁盆投掷形态！" : "大肥鱼切换回铁盆近战形态！");
   }
-  next.clock += stepDt;
   if(next.zone==="dungeon"&&!next.rest&&p.alive){
-    if(next.ultFx&&next.clock-next.ultFx.start>.72)next.ultFx=undefined;
     next.awake=Math.max(0,(next.awake??0)-stepDt);
     if(g.awake&&!next.awake&&next.spent&&next.mastery==="tempo")gain(next,35);
     if(stick.awaken&&next.awake&&!next.spent)unleash(next,p);
     if(stick.awaken&&!next.awake&&(next.charge??0)>=100){
-      next.charge=0;next.spent=false;next.awake=6;next.element=0;
+      next.charge=0;next.spent=false;next.awake=6;next.awakeStart=next.clock;next.element=0;
       next.shake=Math.max(next.shake,.55);
       if(p.classId==="wizard")p.mana=p.maxMana;
       if(p.classId==="cleric")p.hp=Math.min(p.maxHp,p.hp+8);
@@ -3516,7 +3522,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
     next.basinShots = basinKept;
     next.basinImpacts = (next.basinImpacts ?? []).map((effect) => ({ ...effect, life: effect.life - stepDt })).filter((effect) => effect.life > 0);
-    const beat = Math.floor(next.clock / (next.arena===2?4:7));
+    const beat = Math.floor((next.clock-(next.peacefulSeconds??0)) / (next.arena===2?4:7));
     if (next.wave > 1 && beat > next.turn) {
       next.turn = beat;
       spawnHazard(next);
@@ -3564,7 +3570,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
   }
 
-  const due = Math.floor(next.clock / 12);
+  const due = Math.floor((next.clock-(next.peacefulSeconds??0)) / 12);
   if (due > next.lootAt && p.alive && !next.over) {
     next.lootAt = due;
     next.gold += 6 + due * 4;
@@ -3585,6 +3591,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if (!next.rest && !next.arrivals?.length && p.alive && foes(next).length === 0 && next.wave > 0) {
     // Exploration bypasses the combat regeneration tick. Settle once on clear.
     p.stamina=p.maxStamina;
+    next.swing=undefined;next.attackCd=0;next.combo=undefined;
     next.dodgeCd=next.dodgeBuffer=next.dash=next.perfectLeft=0;
     if(next.elitePrize){dropSealed(next,p.x,p.y);next.elitePrize=false;}
     if (next.wave % 5 === 0) {

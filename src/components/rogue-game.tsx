@@ -1365,7 +1365,7 @@ function awakenedFrame(c:CanvasRenderingContext2D,g:Game,id:string,x:number,y:nu
   const sheet=awakenedSheets[id];
   if(!sheet)return false;
   const cast=g.castFx?(g.clock-g.castFx.time)/.42:2;
-  const special=g.ultFx?(g.clock-g.ultFx.start)/.72:(6-(g.awake??0))/.48;
+  const special=g.ultFx?(g.clock-g.ultFx.start)/.72:(g.clock-(g.awakeStart??g.clock-6))/.48;
   let row=pose==="run"?1:0,frame=Math.floor(g.clock*(row?10:4))%4;
   if(special<1){row=3;frame=Math.floor(special*4);}
   else if(cast<1||pose==="attack"){
@@ -1424,7 +1424,7 @@ function paintPassages(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:n
 }
 
 function paintAwakening(c:CanvasRenderingContext2D,g:Game,a:Game["actors"][number],x:number,y:number,tile:number){
-  const id=a.classId,t=6-(g.awake??0),birth=Math.min(1,t/.48);
+  const id=a.classId,t=g.clock-(g.awakeStart??g.clock-6),birth=Math.min(1,t/.48);
   const tint=awakenings[id][4];
   c.save();c.translate(x,y);c.scale(tile,tile);
   c.globalAlpha=Math.min(1,(g.awake??0)*4);
@@ -2928,7 +2928,7 @@ export function RogueGame() {
           if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
             canvasRef.current?.animate([{filter:"brightness(0)"},{filter:"brightness(1)"}],{duration:310,easing:"ease-out"});
         }
-        if(next.draft){down.clear();setGearOpen(false);}
+        if(next.draft||(!g.rest&&next.rest)){down.clear();setGearOpen(false);}
         gameRef.current = next;
         const canvas = canvasRef.current;
         if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0);
@@ -3217,6 +3217,10 @@ export function RogueGame() {
               <p className="mt-2 text-sm text-muted">
                 {lang === "zh" ? "宝箱先收着，回家在炉火边再开。可以继续，也可以带着整备离开。" : "Chests stay sealed until the hearth. Continue, or leave with your gear."}
               </p>
+              {game.evolution&&<p className="mt-2 text-sm text-amber-200">
+                {lang==="zh"?"已选择 ":"Selected · "}{game.evolution==="power"?(lang==="zh"?"强袭":"Power"):(lang==="zh"?"回流":"Flow")}
+                {game.mastery&&(game.mastery==="burst"?(lang==="zh"?" · 爆发":" · Burst"):(lang==="zh"?" · 循环":" · Tempo"))}
+              </p>}
               {p && !game.evolution && game.wave>=5&&<div className="my-3 rounded-lg border border-amber-300/40 p-2 text-sm">
                 <p className="text-amber-200">{lang==="zh"?"第一阶 · 选择职业路线":"Tier I · Choose a path"}</p>
                 <div className="mt-2 grid grid-cols-2 gap-2">

@@ -49,7 +49,8 @@ export function reelFrame(r:Rig,angle:number){
     lineX:u*cos(theta)-v*sin(theta),lineY:u*sin(theta)+v*cos(theta)};
 }
 
-export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource,x:number,y:number,angle:number,reach:number,t:number){
+export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource,x:number,y:number,angle:number,reach:number,t:number,hajimi?:CanvasImageSource){
+  const manicure=r.hero==="hajimi"?hajimi:undefined;
   const style=styles[r.hero],col=style.trim,i=style.cell;
   const sx=(i%4)*360,sy=Math.floor(i/4)*360;
   const roll=pose(r,t)[3];
@@ -71,7 +72,8 @@ export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource
   stroke(-29,55,6,71,10,"#c47729");stroke(6,71,58,58,10,"#c47729");
   stroke(-28,52,6,68,3,"#ffe695");stroke(6,68,58,55,3,"#ffe695");
   disk(5,71,5,"#632811");disk(5,70,3,"#ffdc76");
-  c.drawImage(left,sx+2,sy+1,356,355,1.33-(socket+butt)/2,.67-94,237.33,236.67);
+  if(manicure)c.drawImage(manicure,0,0,360,360,-178,-94,240,240);
+  else c.drawImage(left,sx+2,sy+1,356,355,1.33-(socket+butt)/2,.67-94,237.33,236.67);
   c.restore();
   c.translate(axleX,axleY);
   const turn=r.turn, radius=37*style.reach;
@@ -95,7 +97,8 @@ export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource
   c.rotate(.2+roll+.06*sin(turn));
   c.scale(style.size*1.35,style.size*1.35);
   stroke(170,143,330,300,78,sleeve);
-  c.drawImage(right,sx+2,sy+2,356,356,-19,-55,238,238);
+  if(manicure)c.drawImage(manicure,360,0,360,360,-21,-55,240,240);
+  else c.drawImage(right,sx+2,sy+2,356,356,-19,-55,238,238);
   c.restore();
 }
 

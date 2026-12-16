@@ -1,4 +1,4 @@
-import {flourish,hands,lineMeter,pose,type Rig} from "./angler";
+import {reelFrame,flourish,hands,lineMeter,pose,type Rig} from "./angler";
 import type { Cast } from "../game/fishing";
 
 const tau=Math.PI*2, sin=Math.sin, cos=Math.cos;
@@ -31,7 +31,7 @@ function tools(c:Brush){
   return {dot,shape,bar,glow};
 }
 // Paint the distant bank once per weather change.
-export type PierArt={shore?:CanvasImageSource;left?:CanvasImageSource;right?:CanvasImageSource;fish?:CanvasImageSource};
+export type PierArt={lure?:CanvasImageSource;shore?:CanvasImageSource;left?:CanvasImageSource;right?:CanvasImageSource;fish?:CanvasImageSource};
 export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
   if(art.shore){
     c.save();c.drawImage(art.shore,0,0,800,450);
@@ -200,7 +200,7 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     const fy=won?310:by;
     for(let i=0;i<3;i++)ring(bx,fy,(t*1.05+i/3)%1,fight?68:39);
     if(!won){
-      c.save();c.translate(bx+(phase==="wait"?Math.min(128,a!.timer*98):12*sin(t*6)),fy+9);
+      c.save();c.translate(bx+(phase==="wait"?Math.min(138,32+a!.timer*75):12*sin(t*6)),fy+(phase==="wait"?34:9));
       c.rotate(.19*sin(t*5));c.scale(1,.5);
       if(art.fish&&a){
         c.globalAlpha=.38;
@@ -217,31 +217,141 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
       }
     }
   }
-  // Quadratic flex increases toward the tip. Loose line bows between guides and float.
-  c.lineCap="round";
-  c.beginPath();c.moveTo(tx,ty);c.quadraticCurveTo((tx+bx)/2,(ty+by)/2+(fight?8:flight?22:40),bx,by);
-  c.strokeStyle="#0c334ab0";c.lineWidth=3;c.stroke();
-  c.strokeStyle="#f8f5d9ef";c.lineWidth=1.5;c.stroke();
-  for(const [width,col] of [[9,"#180e24"],[6,"#71421e"],[3,"#b4712e"],[1.5,"#ffe2a2"]] as const){
-    c.strokeStyle=col;c.lineWidth=width;c.beginPath();c.moveTo(x,y);
-    c.quadraticCurveTo(x+span*.5*cos(angle),y+span*.5*sin(angle)-width*.2,tx,ty);c.stroke();
+  // Follow the local tangent of the flexing blank, including the guide eyes.
+  const enamel=["#144969","#127059","#49328c","#472957","#e3bc76","#9c2632","#21569c","#753b95"][
+    ["knight","archer","wizard","assassin","cleric","berserker","fatfish","hajimi"].indexOf(rig.hero)]??"#144969";
+  const gold="#ffc367",ink="#211126",ice="#99ffff";
+  function glint(px:number,py:number,size:number){
+    if(!fx||size<.6)return;
+    glow(px,py,size*2,"#6cfffba0");
+    shape("#ffffe3",px-size,py,px-1,py-1,px,py-size*1.4,px+1,py-1,px+size,py,px+1,py+1,px,py+size*1.4,px-1,py+1);
   }
-  for(let i=1;i<=5;i++){
-    const u=i/5;
-    c.save();c.translate(x+span*cos(angle)*u,y+span*sin(angle)*u+bend*u*u);
-    c.rotate(Math.atan2(span*sin(angle)+bend*2*u,span*cos(angle)));
-    bar(-7,-5,14,10,"#2f1526");bar(-6,-4,11,8,"#ad6c38");
-    for(let k=-5;k<=5;k+=5)bar(k,-4,1.5,8,"#ffdb7b");
-    c.restore();dot(x+span*cos(angle)*u,y+span*sin(angle)*u+bend*u*u,5,5,"#251f33");
-    dot(x+span*cos(angle)*u,y+span*sin(angle)*u+bend*u*u,3,3,"#f3b85e");
+  function station(u:number){
+    const theta=Math.atan2(span*sin(angle)+bend*2*u,span*cos(angle));
+    return {px:x+span*cos(angle)*u,py:y+span*sin(angle)*u+bend*u*u,theta,w:8.5-6*u};
+  }
+  function strip(a:number,b:number,top:number,base:number,col:string){
+    c.fillStyle=col;c.beginPath();
+    for(const side of [top,base]){
+      for(let j=0;j<=18;j++){
+        const u=a+(b-a)*(side===top?j:18-j)/18;
+        const {px,py,theta,w}=station(u);
+        c.lineTo(px-sin(theta)*side*w,py+cos(theta)*side*w);
+      }
+    }
+    c.closePath();c.fill();
+  }
+  strip(.18,1,-1.2,1.2,ink);
+  strip(.18,1,-.94,.91,enamel);
+  strip(.18,1,.25,.88,"#071627a0");
+  strip(.18,1,-.7,-.5,"#ffdb8b");
+  strip(.18,1,-.39,-.16,"#dbfff59e");
+  const guides=[.405,.60,.765,.90,1];
+  for(const u of [.46,.485,.51,.535,.56,.655,.68,.705]){
+    const {px,py,theta,w}=station(u);
+    c.save();c.translate(px,py);c.rotate(theta);
+    shape("#4d2133",-4,-w,0,-w,5,w,1,w);
+    shape("#e9b453",-3,-w,-1,-w,4,w,2,w);
+    c.restore();
+  }
+  const eyes:{x:number;y:number}[]=[];
+  for(const u of guides){
+    const {px,py,theta,w}=station(u);
+    const scale=.93-.37*u,off=w+7*scale;
+    eyes.push({x:px-sin(theta)*off,y:py+cos(theta)*off});
+    c.save();c.translate(px,py);c.rotate(theta);
+    shape(ink,-9*scale,0,0,off+3,9*scale,0);
+    shape(gold,-6*scale,1,0,off+1,6*scale,1);
+    for(const [radius,width,col] of [[4.8,3.2,ink],[4.5,1.5,gold]] as const){
+      c.beginPath();c.ellipse(0,off,radius*scale,radius*scale,0,0,tau);c.strokeStyle=col;c.lineWidth=width;c.stroke();
+    }
+    c.restore();
+  }
+  const end=eyes[eyes.length-1]!;
+  // Silk pays out through the guides. Tight lines have much less sag.
+  const floatY=by-(won?0:wet?14:17);
+  const sag=won?4:fight?3+(1-tension)*22:hook?6:flight?18+sin(air*Math.PI)*18:wet?31:7;
+  const cx=(end.x+bx)/2+(wet||won?0:sin(4*t)*9),cy=(end.y+floatY)/2+sag;
+  const spool=reelFrame(rig,angle);
+  c.beginPath();c.moveTo(x+spool.lineX,y+spool.lineY);
+  for(const eye of eyes)c.lineTo(eye.x,eye.y);
+  c.quadraticCurveTo(cx,cy,bx,floatY);
+  c.lineCap="round";c.lineJoin="round";
+  const silk=c.createLinearGradient(end.x,end.y,bx,floatY);
+  silk.addColorStop(0,"#ffecad");silk.addColorStop(.4,ice);silk.addColorStop(1,"#fffbd5");
+  c.strokeStyle="#032839d9";c.lineWidth=3.25;c.stroke();
+  c.strokeStyle=silk;c.lineWidth=1.55;c.stroke();
+  if(fx){
+    for(let i=0;i<3;i++){
+      const u=(i/3+1+((t*.25-rig.turn/tau)%1))%1,v=1-u;
+      glint(v*v*end.x+2*u*v*cx+u*u*bx,v*v*end.y+2*u*v*cy+u*u*floatY,
+        (fight?3.5:2.8)*sin(u*Math.PI));
+    }
+  }
+  for(const u of [.337,...guides]){
+    const {px,py,theta,w}=station(u),r=w+1.6;
+    c.save();c.translate(px,py);c.rotate(theta);
+    const len=u===.337?12:3+w*.7;
+    bar(-len,-r-1,len*2,2*r+2,ink);
+    bar(1-len,-r,2*len-2,2*r,"#914623");
+    bar(1-len,-r,2*len-2,r*.85,gold);
+    bar(1-len,1-r,2*len-2,1.4,"#fffcca");
+    for(const dx of [2-len,len-3])bar(dx,-r,1.4,r*2,"#ffd676");
+    if(u<.6){
+      const d=u===.337?17:8;
+      if(d>10){
+        for(const side of [-1,1]){
+          c.save();c.scale(1,side);
+          shape(ink,-14,1,-13,-9,-2,-14,23,-16,11,-6,-3,-1);
+          shape(gold,-12,0,-11,-8,-2,-12,20,-14,9,-6,-3,-1);
+          shape("#a15823",-8,-4,1,-10,14,-12,7,-8);
+          shape("#fff3b1",-9,-8,-3,-12,19,-14,-1,-10);
+          c.restore();
+        }
+      }
+      shape(ink,-d,0,0,-r-2,d,0,0,r+2);
+      shape(gold,2-d,0,0,-r,d-2,0,0,r);
+      shape("#075778",4-d,0,0,2-r,d-4,0,0,r-2);
+      shape("#43e9ee",4-d,0,0,2-r,d-4,0,0,1);
+      glint(-2,-2,5*Math.max(0,sin(t*3+u*12))**4);
+    }
+    c.restore();
   }
   if(!won){
-    glow(bx,by,24,bite?"#ff6544":"#ffb94a50");
-    dot(bx,by-8,8,13,"#302032");bar(bx-2,by-25,4,10,"#361832");
-    bar(bx-1,by-25,2,25,"#ffce6b");dot(bx,by-8,6,11,"#ff583d");dot(bx,by-4,6,5,"#fff1bd");bar(bx-4,by-14,2,4,"#fff5ec");
+    
+    const scale=wet?.87:1.07;
+    const tilt=flight?sin(Math.PI*air)*.9:(fight?.24*sin(t*9):.11*sin(t*3.8));
+    const tailX=bx+sin(t*3.1)*(wet?8:14)-(flight?32*sin(air*Math.PI):0);
+    const tailY=by+32+sin(t*4)*3;
+    if(!fight&&!hook&&!bite&&art.lure){
+      c.save();
+      c.globalAlpha=wet?.79:1;
+      c.beginPath();c.moveTo(bx,by);c.lineTo(tailX,tailY);
+      c.strokeStyle="#123a4e";c.lineWidth=2.5;c.stroke();
+      c.strokeStyle="#ffe4ae";c.lineWidth=1;c.stroke();
+      c.translate(tailX,tailY);c.rotate(.23*sin(t*4.3)+tilt);
+      const size=wet?51:68;
+      // The eyelet stays fixed while the feathered tail flicks.
+      for(let j=0;j<16;j++){
+        const q=Math.max(0,(j-9)/6);
+        const flutter=q*q*sin(t*10-q*2)*3;
+        c.drawImage(art.lure,384+24*j,0,24,384,size*(j/16-.38),-size*.33+flutter,size/16+.32,size);
+      }
+      c.restore();
+    }
+    glow(bx,by-9,26,bite?"#ff6629bd":"#ffcb4b50");
+    c.save();c.translate(bx,by);c.rotate(tilt);c.scale(scale,scale);
+    if(art.lure){
+      c.drawImage(art.lure,0,0,384,384,-27,-45,54,54);
+      glint(-2,-19,3+2*sin(t*4));
+    }else{
+      dot(0,-10,10,15,ink);dot(0,-10,8,13,"#ef462c");bar(-7,-9,14,4,gold);
+    }
+    c.restore();
     if(wet){
-      dot(bx,by+4,12,1.5,"#08294488");
-      bar(bx-10,by+1,20,1.2,"#efffff");
+      dot(bx,by+4,13,2,"#08294488");
+      bar(bx-12,by+1,24,1.2,"#efffff");
+      if(fx)for(let i=0;i<4;i++)bar(bx-6+sin(t*4+i)*3,by+5+i*3,12-i*2,1.5,i%2?"#ffb4679c":"#ff52498c");
     }
     if(bite){
       const yy=by-71+sin(age*17)*5;

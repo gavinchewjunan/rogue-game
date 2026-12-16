@@ -38,6 +38,17 @@ export function drive(r:Rig,s:Cast|null,held:boolean,dt:number){
 }
 export function pose(r:Rig,time:number){return styles[r.hero].pose(r.turn,r.grip,time)}
 
+export function reelFrame(r:Rig,angle:number){
+  const style=styles[r.hero],i=style.cell;
+  const socket=i===6?218:i===7?220:219,butt=i===7?138:137;
+  const grip=1.02*style.size,theta=angle+Math.atan2(162,socket-butt);
+  const axleX=57*grip,axleY=58*grip;
+  // Thread unwinds from the back edge of the spool, behind the rotating crank.
+  const u=axleX-15,v=axleY-26;
+  return {socket,butt,grip,theta,axleX,axleY,
+    lineX:u*cos(theta)-v*sin(theta),lineY:u*sin(theta)+v*cos(theta)};
+}
+
 export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource,x:number,y:number,angle:number,reach:number,t:number){
   const style=styles[r.hero],col=style.trim,i=style.cell;
   const sx=(i%4)*360,sy=Math.floor(i/4)*360;
@@ -50,12 +61,7 @@ export function hands(c:Ctx,r:Rig,left:CanvasImageSource,right:CanvasImageSource
   }
   // Socket and butt centers in the 240-unit source cells. Rotate around the grip,
   // then attach the reel foot just below the little finger.
-  const socket=[219,219,219,219,219,219,218,220][i]!;
-  const butt=[137,137,137,137,137,137,137,138][i]!;
-  const grip=1.02*style.size;
-  const axis=Math.atan2(162,socket-butt);
-  const theta=angle+axis;
-  const axleX=57*grip,axleY=58*grip;
+  const {socket,butt,grip,theta,axleX,axleY}=reelFrame(r,angle);
   c.save();c.translate(x,y);c.rotate(theta);
   c.lineCap="round";
   const sleeve=["#526382","#2f4727","#40216e","#241836","#c8aa79","#7d2423","#192a58","#603281"][i]!;

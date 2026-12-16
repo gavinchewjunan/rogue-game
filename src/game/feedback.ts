@@ -23,6 +23,9 @@ export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
     o.start(now); o.stop(now+duration+.01);
   };
   if(!game.fork&&!game.rest&&!game.draft){
+    for(const n of [5,3])if((prev.chain??0)<n&&(game.chain??0)>=n){
+      tone("sine",440,n===5?1320:880,.16,.035);break;
+    }
     if((prev.charge??0)<100&&(game.charge??0)>=100)tone("sine",660,1320,.23,.042);
     if((prev.awake??0)>1.5&&game.awake&&game.awake<=1.5&&!game.spent)tone("sine",880,440,.19,.045);
   }

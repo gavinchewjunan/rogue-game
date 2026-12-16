@@ -242,6 +242,8 @@ export type Game = {
   eruptions?:{x:number;y:number;r:number;sigil:number;until:number}[];
   redrawn?:boolean; fullChest?:number;
   arena?:number; draft?:number[]; runes?:number[];
+  falls?:{kind:Kind;x:number;y:number;left:boolean;elite:boolean;start:number}[];
+  contract?:{target:number|null;until:number;paid?:boolean};
   chain?:number; chainUntil?:number;
   floor: number;
   tiles: Tile[];
@@ -1080,7 +1082,7 @@ function spawnWave(g: Game) {
   }
   const w = Math.max(1, g.wave);
   const angle=APPROACH[Math.floor(Math.random()*8)]!.angle+Math.random()*.6;
-  g.arrivals=[];g.pursuit=0;
+  g.arrivals=[];g.pursuit=0;g.falls=[];g.contract=undefined;
   const index=regionIndex(w), area=regions[index];
   if(w%5===0){
     const spot=surround(g,angle,6.1,[]);
@@ -1108,6 +1110,10 @@ function spawnWave(g: Game) {
       const j=i-first;
       g.arrivals.push({kind,angle:angle+2.4*(j+1),due:g.clock+1.85+j*Math.max(.38,1.12-w*.035),x:0,y:0,marked:false});
     }
+  }
+  if(w>=2&&Math.random()<.35){
+    const bounty=Math.random()<.5;
+    g.contract={target:bounty?g.actors[g.actors.length-first+1]!.id:null,until:g.clock+(bounty?9:12)};
   }
   L(g,"Wave "+w+" · Encirclement. Watch the amber markers.","第 "+w+" 波 · 多路包夹，留意金色增援标记。");
 
@@ -1478,6 +1484,15 @@ function xpFor(rank: Rank, kind: Kind) {
 function killReward(g: Game, target: Actor) {
   g.chain=(g.chainUntil??0)>g.clock?(g.chain??0)+1:1;
   g.chainUntil=g.clock+3;
+  if(!target.rank.includes("boss")){
+    g.falls=[...(g.falls??[]).slice(-15),{kind:target.kind,x:target.x,y:target.y,left:player(g).x<target.x,elite:target.rank==="elite",start:g.clock}];
+  }
+  const job=g.contract;
+  if(job&&!job.paid&&job.until>g.clock&&(job.target===null?g.chain>=3:job.target===target.id)){
+    g.gold+=18;
+    g.contract={...job,paid:true,until:g.clock+1.6};
+    L(g,"Contract fulfilled · +18 gold","委托完成 · +18 金币");
+  }
   const coins = (goldFor(target.rank, g.floor)+Math.min(8,g.chain-1))*(g.runes?.includes(23)?2:1);
   const hero=player(g);
   if(g.evolution==="flow"&&hero.classId==="berserker")hero.stamina=Math.min(hero.maxStamina,hero.stamina+3);
@@ -3103,6 +3118,8 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.eruptions=g.eruptions?.filter(f=>f.until>g.clock);
   next.fusionFx=g.fusionFx?.filter(f=>f.until>g.clock);
   next.arcs=g.arcs?.filter(a=>a.until>g.clock);
+  next.falls=g.falls?.filter(f=>g.clock-f.start<.58);
+  if(next.contract&&next.contract.until<=g.clock)next.contract=undefined;
   next.impacts=g.impacts?.filter(f=>f.until>g.clock);
   const p = player(next);
   if(next.trial)return starTrial(next,p,stick,realDt);
@@ -3280,6 +3297,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   }
   reinforcements(next);
   const bodies=foes(next);
+  // One nearby guard screens the caster during its telegraph. Others keep pursuing.
+  const caster=bodies.find(a=>a.intent?.mode==="shot"&&!hasStatus(a,"stun"));
+  const guard=caster&&bodies.find(a=>!a.rank.includes("boss")&&["orc","brute","champion","skeleton"].includes(a.kind)&&
+    !hasStatus(a,"stun")&&Math.hypot(a.x-caster.x,a.y-caster.y)<4);
   syncShop(next, stick.interact);
   if (next.shopOpen) return next;
   for (const e of bodies) {
@@ -3339,8 +3360,16 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       const lead=Math.min(1,Math.max(0,(dist-1.2)/3));
       const side=(e.id%3)-1;
       const predict=side===0?0:lead*.82;
-      const tx=dx+next.motionX*predict-side*dy/dist*lead*1.12;
-      const ty=dy+next.motionY*predict+side*dx/dist*lead*1.12;
+      let tx=dx+next.motionX*predict-side*dy/dist*lead*1.12;
+      let ty=dy+next.motionY*predict+side*dx/dist*lead*1.12;
+      if(caster&&guard===e&&dist>1.5){
+        tx=dx+.38*(caster.x-p.x);
+        ty=dy+.38*(caster.y-p.y);
+      }else if(e.kind==="goblin"&&bodies.some(a=>a.intent?.mode==="rush")){
+        const flank=e.id%2?1:-1;
+        tx-=flank*dy/dist*lead*2;
+        ty+=flank*dx/dist*lead*2;
+      }
       const norm=Math.hypot(tx,ty)||1;
       const speed=foeSpeed(e,next)*stepDt;
       const beforeX=e.x,beforeY=e.y;
@@ -3654,6 +3683,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   next.actors=next.actors.filter(a=>a.alive||a.id===next.playerId);
 
   if (!next.rest && !next.arrivals?.length && p.alive && foes(next).length === 0 && next.wave > 0) {
+    if(!next.contract?.paid)next.contract=undefined;
     // Exploration bypasses the combat regeneration tick. Settle once on clear.
     p.stamina=p.maxStamina;
     next.swing=undefined;next.attackCd=0;next.combo=undefined;

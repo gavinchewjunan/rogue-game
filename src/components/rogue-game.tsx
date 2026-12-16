@@ -1224,6 +1224,23 @@ function drawRegion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:n
 }
 
 const folkAtlas=loadCanvasImage("/harbor-folk.webp");
+const monsterArt=["wild","dark","heavy"].map(id=>loadCanvasImage("/foes-"+id+".webp"));
+const monsterKinds=["rat","spider","goblin","skeleton","cultist","wraith","orc","brute","champion"];
+// Individually measured column seams keep extended attacks in their own frames.
+const seams=[
+  [0,128,254,379,525,640,768],[0,128,254,383,520,636,768],[0,118,261,379,523,631,768],
+  [0,128,256,385,526,640,768],[0,128,255,384,515,640,768],[0,128,256,375,517,642,768],
+  [0,130,266,390,514,641,768],[0,128,256,379,515,640,768],[0,128,256,384,518,638,768]
+];
+function monsterFrame(c:CanvasRenderingContext2D,kind:Kind,frame:number,x:number,y:number,size:number,left:boolean){
+  const i=monsterKinds.indexOf(kind),art=monsterArt[Math.floor(i/3)];
+  if(!art?.complete||art.naturalWidth!==768)return false;
+  const cuts=seams[i]!,sx=cuts[frame]!,width=cuts[frame+1]!-sx;
+  c.save();c.translate(x,y);c.scale((left?-1:1)*size/128,size/128);
+  c.imageSmoothingEnabled=true;
+  c.drawImage(art,sx,128*(i%3),width,128,-width/2+(frame===3?12:0),i<3?-115:-108,width,128);
+  c.restore();return true;
+}
 const creatureRows:Partial<Record<Kind,number>>={rat:3,spider:4,skeleton:5,goblin:6,cultist:7,orc:8,wraith:9,brute:10,champion:11,chest:19,merchant:2};
 function folk(c:CanvasRenderingContext2D,row:number,frame:number,x:number,y:number,size:number,left:boolean){
   if(!folkAtlas?.complete||folkAtlas.naturalWidth!==512||folkAtlas.naturalHeight!==2560)return false;
@@ -1654,8 +1671,19 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.fillStyle="#fff1ba";for(const point of [.3,.68])c.fillRect(left+width*point,71,2,9);
   }else if((g.chain??0)>1&&(g.chainUntil??0)>time){
     c.font="bold 15px system-ui";c.fillStyle="#ffdc80";c.strokeStyle="#241522";c.lineWidth=4;
-    const label=(g.lang==="zh"?"连杀 ":"Chain ")+g.chain+"   +"+Math.min(8,(g.chain??1)-1)+(g.lang==="zh"?" 金币":" gold");
+    const label=(g.lang==="zh"?"连杀 ":"Chain ")+g.chain+"   +"+(Math.min(8,(g.chain??1)-1)*(g.runes?.includes(23)?2:1))+(g.lang==="zh"?" 金币":" gold");
+    c.fillStyle=(g.chain??0)>=5?"#ff936a":(g.chain??0)>=3?"#ffe578":"#fff4ce";
+    c.fillRect(w/2-55,81,110*((g.chainUntil??time)-time)/3,3);
     c.strokeText(label,w/2,76);c.fillText(label,w/2,76);
+  }
+  const job=g.contract;
+  if(!boss&&job&&job.until>time){
+    const zh=g.lang==="zh";
+    const title=job.paid?(zh?"委托完成":"Complete"):
+      (job.target===null?(zh?"达成三连杀":"Chain 3 kills"):(zh?"击杀 ◆ 标记目标":"Hunt ◆ target"))+" · "+Math.ceil(job.until-time)+"s";
+    c.font="bold 13px system-ui";c.textAlign="center";c.fillStyle="#140d20da";
+    c.fillRect(w/2-108,90,216,23);c.fillStyle=job.paid?"#9affcc":"#ffdf80";
+    c.fillText(title+(zh?"  +18 金币":"  +18 gold"),w/2,106);
   }
   if(boss?.plan){
     const label=(g.lang==="zh"?["荆棘合围 · 离开中心","晶脉十字 · 斜向躲避","断空剑阵 · 侧闪","熔星坠落 · 避开落点","霜环封锁 · 找缺口","虚空螺旋 · 撤出中心","三重海啸 · 穿过缺口"]:["Briar cage · Move out","Crystal cross · Diagonal","Blade line · Sidestep","Meteor rain · Keep moving","Frost cage · Find a gap","Void spiral · Move out","Tidal wall · Find a gap"])[regionIndex(g.wave)]!;
@@ -1990,6 +2018,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
   }
 
+  for(const f of g.falls??[]){
+    const t=(g.clock-f.start)/.58;
+    if(t<0||t>=1)continue;
+    ctx.save();ctx.globalAlpha=Math.min(1,(1-t)*1.65);
+    monsterFrame(ctx,f.kind,t<.29?4:5,ox+(f.x+.5+(f.left?1:-1)*Math.min(.16,t*.6))*tile,
+      oy+(f.y+.82)*tile,tile*(f.elite?1.27:f.kind==="rat"?.87:1.06),f.left);
+    ctx.restore();
+  }
   if(g.fork)paintPassages(ctx,g,ox,oy,tile,w,h);
   const drawables = g.actors.filter((a) => a.alive && (a.kind === "player" || g.visible[tileIndex(a.x, a.y)]));
   // Painter's order: actors farther north render first, actors farther south render over them.
@@ -2155,6 +2191,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     }
     const flash = a.kind!=="player" && (a.flashUntil ?? 0)>g.clock;
     if (flash) {ctx.save();ctx.filter="brightness(2.1) saturate(.45)";}
+    if(!drawn&&!guardian)drawn=monsterFrame(ctx,a.kind,frame,actorX,actorY+tile*.32,tile*scale,p.x<a.x);
     if(!drawn&&(row==null||!folk(ctx,row,frame,actorX,actorY+tile*(guardian? .45:.32),tile*scale,p.x<a.x))){
     drawGlyph(ctx, a.kind, a.classId, actorX, actorY, tile, a.rank, g.clock, attackProgress, g.fatfishMode ?? "melee", playerPose, g.aimX < 0, Math.max(0,1-((g.hurtUntil??0)-g.clock)/.32));
     }
@@ -2169,12 +2206,25 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       }
       ctx.restore();
     }
-    if (a.affix) {
+    if(a.affix||(!g.contract?.paid&&g.contract?.target===a.id)){
       ctx.save();
-      ctx.fillStyle = a.affix === "swift" ? "#a7c7e7" : a.affix === "bulwark" ? "#d9ad70" : a.affix === "siphon" ? "#c96b72" : "#ef985a";
-      ctx.font = `bold ${Math.max(8, Math.floor(tile * 0.22))}px ui-monospace`;
-      ctx.textAlign = "center";
-      ctx.fillText(a.affix === "swift" ? "S" : a.affix === "bulwark" ? "B" : a.affix === "siphon" ? "V" : a.affix==="split"?"×2":a.affix==="rage"?"R":"!", ox + a.x * tile + tile / 2, oy + a.y * tile + tile * 0.18);
+      const mark=g.contract?.target===a.id&&!g.contract.paid;
+      const color=a.affix?{swift:"#87efff",bulwark:"#ffd48a",siphon:"#ff69a2",split:"#97faac",rage:"#fc523a",volatile:"#ff9c46"}[a.affix]:"#ffee80";
+      ctx.fillStyle=color;ctx.strokeStyle="#160f23";ctx.lineWidth=3;
+      ctx.font="bold "+Math.max(11,tile*.18)+"px system-ui";ctx.textAlign="center";
+      const label=(mark?"◆ ":"")+(a.affix?(g.lang==="zh"?
+        {swift:"迅捷",bulwark:"铁壁",siphon:"汲取",split:"分裂",rage:"狂怒",volatile:"爆裂"}:
+        {swift:"Swift",bulwark:"Guard",siphon:"Drain",split:"Split",rage:"Rage",volatile:"Blast"})[a.affix]:"");
+      const top=actorY-tile*(guardian?1.12:.79);
+      ctx.strokeText(label,actorX,top);ctx.fillText(label,actorX,top);
+      if(a.affix){
+        const burst=Math.max(0,Math.min(1,((a.attackUntil??0)-g.clock)/.24));
+        for(let k=0;k<6;k++){
+          const angle=k*Math.PI/3+g.clock*1.5,r=tile*(.46+(burst? .35*(1-burst):0));
+          ctx.globalAlpha=burst?1:.64;
+          ctx.fillRect(actorX+r*Math.cos(angle),actorY+r*.72*Math.sin(angle),3,burst?7:3);
+        }
+      }
       ctx.restore();
     }
     if(!transformed&&a.kind==="player"&&a.classId!=="knight"){

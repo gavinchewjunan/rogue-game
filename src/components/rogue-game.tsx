@@ -3443,7 +3443,7 @@ export function RogueGame() {
         if(next.draft||(!g.rest&&next.rest)){down.clear();}
         gameRef.current = next;
         const canvas = canvasRef.current;
-        if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0,feedback.current.fullFx,lodge.current);
+        if (canvas&&next.focus!=="dock") paint(canvas, next, feedback.current.shake ? next.shake : 0,feedback.current.fullFx,lodge.current);
         if (feedback.current.sound) playImpact(audio,g,next);
         acc += dt;
         const awakeningChanged=!!next.awake!==!!g.awake || next.spent!==g.spent || !!next.fork!==!!g.fork || (next.charge===100)!==(g.charge===100) || (g.awake??0)>1.5&&(next.awake??0)<=1.5;
@@ -3763,17 +3763,17 @@ export function RogueGame() {
           </div>
         )}
         {game?.focus && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3">
-            <div className="pointer-events-auto w-full max-w-md max-h-[70vh] overflow-y-auto rounded-card border border-line bg-surface">
-              {!game.room && <img
-                src={game.focus === "dock" ? "/home/dock.jpg" : game.focus === "casino" ? "/home/casino.jpg" : game.focus === "farm" ? "/home/garden.jpg" : game.focus === "tailor" ? "/home/tailor.svg" : "/home/pets.jpg"}
+          <div className={game.focus==="dock"?"absolute inset-0 flex items-center justify-center bg-[#040b19]/85 p-2 backdrop-blur-sm":"pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3"}>
+            <div className={game.focus==="dock"?"pointer-events-auto w-full max-w-[980px] max-h-[94dvh] overflow-y-auto rounded-2xl border border-sky-200/25 bg-[#0a1728] text-sky-50 shadow-2xl":"pointer-events-auto w-full max-w-md max-h-[70vh] overflow-y-auto rounded-card border border-line bg-surface"}>
+              {!game.room && game.focus!=="dock" && <img
+                src={game.focus === "casino" ? "/home/casino.jpg" : game.focus === "farm" ? "/home/garden.jpg" : game.focus === "tailor" ? "/home/tailor.svg" : "/home/pets.jpg"}
                 alt=""
                 className="h-28 w-full object-cover"
               />}
               <div className="p-4">
                 <div className="flex items-center justify-between">
                   <p className="font-display text-2xl leading-none">
-                    {game.focus === "farm" ? (lang === "zh" ? "回声田" : "Echo field") : game.focus === "dock" ? (lang === "zh" ? "夜码头" : "Night dock") : game.focus === "casino" ? (lang === "zh" ? "赌桌" : "Table") : game.focus === "kennel" ? (lang === "zh" ? "伙伴" : "Companions") : game.focus === "tailor" ? (lang === "zh" ? "换角色" : "Change role") : lang === "zh" ? "炉火" : "Hearth"}
+                    {game.focus === "farm" ? (lang === "zh" ? "回声田" : "Echo field") : game.focus === "dock" ? (lang === "zh" ? "潮汐码头" : "Tidewater Pier") : game.focus === "casino" ? (lang === "zh" ? "赌桌" : "Table") : game.focus === "kennel" ? (lang === "zh" ? "伙伴" : "Companions") : game.focus === "tailor" ? (lang === "zh" ? "换角色" : "Change role") : lang === "zh" ? "炉火" : "Hearth"}
                   </p>
                   <button type="button" className="h-9 rounded-card border border-line px-3 text-sm" onClick={() => (stickRef.current.interact = true)}>
                     {copy.leave}
@@ -3820,7 +3820,7 @@ export function RogueGame() {
                     ))}
                   </div>
                 )}
-                {game.focus==="dock"&&<Tide game={game} paused={()=>!!(overlay.current?.open||book.current?.open||ceremony.current?.open)}
+                {game.focus==="dock"&&<Tide game={game} cue={freq=>{if(feedback.current.sound)blip(freq)}} full={settings.fullFx} paused={()=>!!(overlay.current?.open||book.current?.open||ceremony.current?.open)}
                   act={fn=>apply(g=>{
                     const next=fn(g);
                     if(next!==g)setSaveFailed(!saveProgress(next));
@@ -4292,7 +4292,7 @@ export function RogueGame() {
 .portrait .class-portrait-badge{width:64px;height:64px}
 .hud-nav{z-index:45;top:10px;left:50%;right:auto;transform:translateX(-50%);gap:5px;white-space:nowrap}
 .hud-nav button{font-size:12px;padding:7px 11px;background:#10121cda}
-.hud-nav kbd{color:var(--gold);margin-left:3px}
+.expedition:has(.river-view) .hud-nav{position:absolute;top:auto;bottom:5px;left:auto;right:8px;transform:none}.hud-nav kbd{color:var(--gold);margin-left:3px}
 .folio{padding:0;width:min(94vw,900px);max-height:90dvh;overflow:auto;color-scheme:dark;--muted:#c6b9ac;--surface-2:#282637;--line:#e5c89233}
 .folio[data-panel=pause]{width:min(94vw,440px)}
 .folio::backdrop{background:#030411ae;backdrop-filter:blur(5px)}

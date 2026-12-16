@@ -45,13 +45,21 @@ export function chooseFish(j:Journal,fat:boolean,now=Date.now(),roll=Math.random
 }
 export function cast(j:Journal,fat:boolean,now=Date.now()){
   const id=chooseFish(j,fat,now),rank=species[id]![4];
-  return {id,rank,phase:"wait" as "wait"|"bite"|"fight"|"lost"|"snap"|"miss"|"land",
-    timer:1.2+Math.random()*2,elapsed:0,tension:48,progress:0,force:0,burst:0,
+  return {id,rank,phase:"cast" as "cast"|"hook"|"wait"|"bite"|"fight"|"lost"|"snap"|"miss"|"land",
+    timer:1.05,wait:1.6+Math.random()*2,elapsed:0,tension:48,progress:0,force:0,burst:0,
     weight:Math.round(species[id]![5]*(.45+Math.random()*.55)*100)/100,
     rod:j.rod,line:j.line};
 }
 export type Cast=ReturnType<typeof cast>;
 export function tick(a:Cast,dt:number,held:boolean,rng=Math.random){
+  if(a.phase==="cast"||a.phase==="hook"){
+    a.timer-=dt;
+    if(a.timer<=0){
+      a.phase=a.phase==="cast"?"wait":"fight";
+      a.timer=a.wait;
+    }
+    return;
+  }
   if(a.phase==="wait"||a.phase==="bite"){
     a.timer-=dt;
     if(a.timer<=0){a.phase=a.phase==="wait"?"bite":"miss";a.timer=1.65}

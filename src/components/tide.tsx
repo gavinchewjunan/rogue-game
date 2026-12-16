@@ -1,3 +1,4 @@
+import {bank,paintRiver} from "./river";
 import {useEffect,useRef,useState} from "react";
 import {dockAction,type Game} from "../game/dungeon";
 import {harborForecast} from "../game/home";
@@ -12,30 +13,41 @@ function Fish({id,known}:{id:number;known:boolean}){
     {known&&<><path stroke="#13243c" opacity=".4" strokeWidth="3" d="M21 9l-3 11m10-11-3 14"/><circle cx="36" cy="14" r="2" fill="#0f1627"/></>}
   </svg>
 }
-export function Tide({game,act,paused}:{game:Game;act:(fn:(g:Game)=>Game)=>void;paused:()=>boolean}){
+export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(freq:number)=>void;act:(fn:(g:Game)=>Game)=>void;paused:()=>boolean}){
   const zh=game.lang==="zh",tr=(cn:string,en:string)=>zh?cn:en;
   const p=game.actors.find(a=>a.id===game.playerId)!;
   const [book,refresh]=useState(journal),[weather,forecast]=useState(()=>harborForecast());
   const current=useRef<Cast|null>(null),held=useRef(false);
   const [view,draw]=useState<Cast|null>(null),[notice,say]=useState("");
-  const a=view,active=a&&["bite","wait","fight"].includes(a.phase);
+  const a=view,active=a&&["cast","hook","bite","wait","fight"].includes(a.phase);
+  const canvas=useRef<HTMLCanvasElement>(null),lastFrame=useRef<Cast|null>(null);
+  const time=useRef(0),age=useRef(0);
+  const sky=useRef<HTMLCanvasElement|null>(null);
+  useEffect(()=>{
+    const layer=document.createElement("canvas");
+    layer.width=1600;layer.height=900;
+    const ctx=layer.getContext("2d");
+    if(ctx){ctx.scale(2,2);bank(ctx,weather.phase,weather.rain);sky.current=layer}
+  },[weather.phase,weather.rain]);
   const [first,setFirst]=useState(false),[failed,setFailed]=useState(false);
   function start(){
-    if(current.current||paused())return;
+    if(current.current||paused()||(lastFrame.current?.phase==="land"&&age.current<.88))return;
     act(g=>{
       const next=dockAction(g,0,2);
       if(next===g)return g;
       held.current=false;say("");setFirst(false);setFailed(false);
       current.current=cast(book,p.classId==="fatfish");
-      draw({...current.current});return next;
+      age.current=0;cue(192);draw({...current.current});return next;
     });
   }
   function pull(){
     if(paused())return;
     const s=current.current;
     if(!s){start();return}
-    if(s.phase==="bite")s.phase="fight";
-    held.current=s.phase==="fight";
+    if(s.phase==="bite"){
+      s.phase="hook";s.timer=.46;age.current=0;cue(520);draw({...s});
+    }
+    held.current=s.phase==="fight"||s.phase==="hook";
   }
   useEffect(()=>{
     const release=()=>{held.current=false};
@@ -49,14 +61,29 @@ export function Tide({game,act,paused}:{game:Game;act:(fn:(g:Game)=>Game)=>void;
     window.addEventListener("keyup",up);
     window.addEventListener("blur",release);
     const clock=window.setInterval(()=>forecast(harborForecast()),1000);
-    let last=performance.now();
-    const timer=window.setInterval(()=>{
-      const now=performance.now(),dt=Math.min(.08,(now-last)/1000);last=now;
-      const s=current.current;
-      if(!s)return;
+    let last=performance.now(),raf=0;
+    const c=canvas.current?.getContext("2d");
+    const frame=(now:number)=>{
+      raf=requestAnimationFrame(frame);
+      const dt=Math.max(0,Math.min(.06,(now-last)/1000));last=now;
       if(document.hidden||paused()){release();return}
+      const s=current.current;
+      time.current+=dt;age.current+=dt;
+      if(c&&sky.current){
+        c.setTransform(2,0,0,2,0,0);
+        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full);
+      }
+      if(!s)return;
+      const old=s.phase;
       tick(s,dt,held.current);
-      if(!["bite","wait","fight"].includes(s.phase)){
+      if(s.phase!==old){
+        age.current=0;
+        if(s.phase==="bite")cue(920);
+        if(s.phase==="wait")cue(115);
+      }
+      if(!["cast","hook","bite","wait","fight"].includes(s.phase)){
+        lastFrame.current=s;
+        cue(s.phase==="land"?740:95);
         current.current=null;release();
         if(s.phase==="land"){
           setFirst(!book.records[s.id]?.count);
@@ -68,49 +95,64 @@ export function Tide({game,act,paused}:{game:Game;act:(fn:(g:Game)=>Game)=>void;
           });
         }
       }
-      draw({...s});
-    },33);
+      if(s.phase!==old||(s.phase==="fight"&&Math.floor(time.current*30)!==Math.floor((time.current-dt)*30)))draw({...s});
+    };
+    raf=requestAnimationFrame(frame);
     return ()=>{
-      clearInterval(timer);clearInterval(clock);
+      cancelAnimationFrame(raf);clearInterval(clock);
       window.removeEventListener("keydown",down,true);window.removeEventListener("keyup",up);
       window.removeEventListener("blur",release);
     };
-  },[book,zh,p.classId]);
-  const phase=a?.phase,rare=a&&a.rank>0&&phase!=="wait",color=rare?colors[a.rank]:"#8ce6de";
+  },[book,zh,p.classId,weather.phase,weather.rain,full]);
+  const phase=a?.phase,rare=a&&a.rank>0&&phase!=="wait"&&phase!=="cast",color=rare?colors[a.rank]:"#8ce6de";
   const ranks=zh?["普通","稀有","史诗","传奇","神话","隐藏"]:["Common","Rare","Epic","Legend","Mythic","Secret"];
   const result=a&&phase==="land"&&!failed;
   const pct=(n:number)=>Math.round(Math.max(0,Math.min(n,100)))+"%";
   return <div className="mt-3 space-y-3 text-xs text-sky-100">
     <div className="flex justify-between"><span>◈ {tr("潮汐水域","Tidal waters")} · {(zh?["清晨","白昼","黄昏","深夜"]:["Dawn","Day","Dusk","Night"])[weather.phase]} · {weather.rain?tr("雨","Rain"):tr("晴","Clear")}</span><span>{game.gold} G · {Math.floor(p.stamina)}/{p.maxStamina} {tr("体力","STA")}</span></div>
-    <div className="relative h-24 overflow-hidden rounded-xl" style={{background:"linear-gradient(#29345a 46%,#4da1a5 47%,#103958 50%,#091527)",boxShadow:rare?"inset 0 0 24px "+color+"66":"none"}}>
-      <div style={{position:"absolute",left:"15%",top:12,width:23,height:23,borderRadius:"50%",background:weather.phase===3?"#def4ff":"#ffcd87",boxShadow:"0 0 24px #fff5bb99"}}/>
-      <div style={{position:"absolute",left:pct(72-(a?.progress??0)*.54),top:phase==="bite"?43:31,transition:"left .1s"}} className={phase==="bite"?"animate-bounce":""}>
-        <div className="h-5 w-2 rounded-full border-b-8 border-white bg-red-400"/>
-        {a&&phase!=="wait"&&active&&<div style={{transform:"translateX("+Math.round(a.force*.55)+"px)"}}><Fish id={a.id} known={false}/></div>}
-      </div>
-      {rare&&a&&<strong className="absolute right-3 top-2 motion-safe:animate-pulse" style={{color}}>✦ {ranks[a.rank]}</strong>}
-      {result&&a&&<div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/65 text-sm" style={{color}}><Fish id={a.id} known/>{species[a.id]![zh?0:1]} · {a.weight} kg · {species[a.id]![3]} G</div>}
-    </div>
-    <div role="status" style={{color}}>
-      {phase==="wait"?tr("等浮标下沉…","Watch the float…"):phase==="bite"?tr("咬钩了！立即扬竿！","Bite! Hook now!"):
-       phase==="fight"&&a?(a.force>15?tr("冲刺！松开卸力","Surge! Release"):tr("按住收线，保持在绿区","Hold to reel in the green zone")):
-       phase==="miss"?tr("错过咬钩","Missed bite"):phase==="snap"?tr("张力过高，断线了","Line snapped"):phase==="lost"?tr("鱼挣脱了","Fish escaped"):
-       failed?"":result?(first?tr("首次发现 +10 G","First catch +10 G"):tr("捕获成功","Landed")):tr("按空格或点击抛竿，咬钩后再按住收线。","Space or tap to cast. Hold again on a bite.")} {notice}
-    </div>
-    {phase==="fight"&&a&&<>
-      <p>{tr("张力","Tension")} {pct(a.tension)} · {tr("收线","Reeled")} {pct(a.progress)}</p>
-      <div className="relative h-3 rounded" style={{background:"linear-gradient(90deg,#9c4851 22%,#327566 22% 40%,#6bdbac 40% 64%,#327566 64% 80%,#9c4851 80%)"}}>
-        <div className="absolute -top-1 h-5 w-1 bg-white" style={{left:pct(a.tension)}}/>
-      </div>
-      <div className="h-1 rounded bg-black"><div className="h-full bg-sky-300" style={{width:pct(a.progress)}}/></div>
-    </>}
-    <button className="h-12 w-full touch-none select-none rounded-lg font-bold text-slate-950 disabled:opacity-60" style={{background:color}}
-      disabled={!active&&p.stamina<2}
+    <style>{`
+    .river-view{position:relative;isolation:isolate;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;cursor:pointer;box-shadow:0 0 0 1px #bce2ff32}
+    .river-view canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:55dvh;object-fit:contain;background:#06142a}
+    .river-view:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent 62%,#020818ba)}
+    .river-instrument{position:absolute;z-index:1;bottom:12px;left:50%;transform:translateX(-50%);width:min(92%,450px);padding:10px 15px;border:1px solid #c5eaff33;border-radius:12px;background:#06142ae3;box-shadow:0 5px 32px #0006}
+    .river-control{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}
+    .river-control button{min-width:34%;padding:0 16px;box-shadow:inset 0 -3px #0c173833}
+    .river-bite{animation:tugFlash .42s ease-out infinite alternate}
+    @keyframes tugFlash{to{box-shadow:inset 0 0 25px #ffc05b,0 0 18px #ffc05b88}}
+    @media(max-width:700px),(max-height:600px){.river-view canvas{height:auto;aspect-ratio:16/9;object-fit:fill}.river-control{flex-direction:column;gap:6px}.river-control button{width:100%}.river-instrument{padding:5px 9px;bottom:4px}}
+    @media(prefers-reduced-motion:reduce){.river-bite{animation:none}}
+    `}</style>
+    <div className={"river-view "+(phase==="bite"&&full?"river-bite":"")}
       onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pull()}}
-      onLostPointerCapture={()=>held.current=false} onPointerUp={()=>held.current=false} onPointerCancel={()=>held.current=false}
-      onContextMenu={e=>e.preventDefault()} onClick={e=>{if(e.detail===0)pull()}}>
-      {phase==="wait"?tr("等待鱼讯","Waiting"):phase==="bite"?tr("扬竿！","Hook!"):phase==="fight"?tr("按住收线 · 松开卸力","Hold to reel · Release to ease"):tr("抛竿 · 2 体力","Cast · 2 STA")}
-    </button>
+      onPointerUp={()=>held.current=false} onLostPointerCapture={()=>held.current=false} onPointerCancel={()=>held.current=false}
+      onContextMenu={e=>e.preventDefault()}>
+      <canvas ref={canvas} width={1600} height={900} aria-label={tr("第一人称垂钓，点击水面或按空格操作","Fishing · tap water or use Space")}/>
+      {rare&&a&&<strong className="absolute right-3 top-3 rounded-full bg-black/60 px-3 py-1" style={{color}}>✦ {ranks[a.rank]}</strong>}
+      {result&&a&&<div className="river-instrument text-center text-base" style={{color}}>{species[a.id]![zh?0:1]}　{a.weight} kg　·　{species[a.id]![3]} G</div>}
+      {phase==="fight"&&a&&<div className="river-instrument">
+        <div className="mb-2 flex justify-between tabular-nums"><span>{tr("张力","Tension")} {pct(a.tension)}</span><span>{tr("收线","Reeled")} {pct(a.progress)}</span></div>
+        <div className="relative h-2 rounded" style={{background:"linear-gradient(90deg,#a34c57 22%,#327566 22% 40%,#6bdbac 40% 64%,#327566 64% 80%,#a34c57 80%)"}}>
+          <div className="absolute -top-1 h-4 w-1 rounded bg-white" style={{left:pct(a.tension)}}/>
+        </div>
+        <div className="mt-2 h-1 rounded bg-black"><div className="h-full bg-sky-300" style={{width:pct(a.progress)}}/></div>
+      </div>}
+    </div>
+    <div className="river-control">
+      <div role="status" className="text-sm" style={{color:phase==="bite"?"#ffd585":color}}>
+        {phase==="cast"?tr("抛竿中…","Casting…"):phase==="hook"?tr("上钩了！准备收线","Hooked! Get ready"):
+        phase==="wait"?tr("留意浮漂，等它下沉…","Watch the float…"):phase==="bite"?tr("咬钩了！点击水面扬竿！","Bite! Tap the water!"):
+        phase==="fight"&&a?(a.force>15?tr("鱼在冲刺，松开卸力","Surge! Release"):tr("控制张力，保持在绿区","Keep tension in the green")):
+        phase==="miss"?tr("错过咬钩","Missed bite"):phase==="snap"?tr("张力过高，断线了","Line snapped"):phase==="lost"?tr("鱼挣脱了","Fish escaped"):
+        failed?"":result?(first?tr("首次发现 +10 G","First catch +10 G"):tr("捕获成功","Landed")):tr("点击水面或按空格抛竿","Tap the water or press Space")} {notice}
+      </div>
+      <button className="h-12 touch-none select-none rounded-lg text-sm font-bold text-slate-950 disabled:opacity-60"
+        style={{background:phase==="bite"?"#ffce73":color}} disabled={!active&&p.stamina<2}
+        onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pull()}}
+        onLostPointerCapture={()=>held.current=false} onPointerUp={()=>held.current=false} onPointerCancel={()=>held.current=false}
+        onContextMenu={e=>e.preventDefault()} onClick={e=>{if(e.detail===0)pull()}}>
+        {phase==="cast"||phase==="wait"?tr("等待鱼讯","Waiting"):phase==="bite"?tr("扬竿！","Hook!"):phase==="fight"||phase==="hook"?tr("按住收线 · 松开卸力","Hold to reel · Release to ease"):tr("抛竿 · 2 体力","Cast · 2 STA")}
+      </button>
+    </div>
     {!active&&<>
       <details><summary className="cursor-pointer py-2 text-amber-200">{tr("鱼类图鉴","Fish journal")} · {book.records.filter(r=>r.count).length}/{species.length}</summary>
         {species.map((fish,i)=>{

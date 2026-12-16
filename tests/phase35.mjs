@@ -28,7 +28,7 @@ for(const [action,result] of [[()=>true,"snap"],[()=>false,"lost"],[a=>a.tension
   for(let i=0;i<1100;i++)tick(a,.033,action(a),()=>.6);
   assert.equal(a.phase,result);
 }
-const bad=cast(j,false);tick(bad,4);tick(bad,2);assert.equal(bad.phase,"miss");
+const bad=cast(j,false);tick(bad,1.1);assert.equal(bad.phase,"wait");tick(bad,4);tick(bad,2);assert.equal(bad.phase,"miss");
 let g=newGame("knight","zh");
 g.gold=300;
 assert.equal(upgrade(g,"rod"),g);
@@ -53,3 +53,11 @@ g=land(g,{...a,weight:95});
 assert.equal(g.gold,265);
 assert.deepEqual(journal().records[9],{count:2,best:123});
 console.log("Weather, secret catch, tension, gear, first reward, saves, sale and full bag passed");
+const hooked={...fight(),phase:"hook",timer:.46};
+tick(hooked,.25,true);
+assert.equal(hooked.phase,"hook");
+assert.equal(hooked.tension,48);
+tick(hooked,.22,false);
+assert.equal(hooked.phase,"fight");
+assert.equal(hooked.elapsed,0);
+console.log("Cast flight, bite timeout and hook grace passed");

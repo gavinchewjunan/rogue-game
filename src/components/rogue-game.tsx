@@ -1,7 +1,7 @@
 import { playImpact } from "../game/feedback";
 import { safeCell } from "../game/frames";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
+import { petLevel, petVisible, homeUpgradeCost, PETS, loadHome, type Home } from "../game/home";
 import {
   CLASSES, catProgress,
   passageNames, route, residents, villageDeal,
@@ -1146,7 +1146,41 @@ function roomAction(g:Game){
   if(room.y<=.62)return info[zh?3:4];
   return zh?"向上互动 · 向下离开":"Walk up to interact · Down to exit";
 }
-function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
+const petArt=loadCanvasImage("/companions.webp");
+const petColors=["#ffc34b","#ff9568","#a9efff","#ce98ff"];
+const petRows=[0,148,256,374,512];
+const petColumns=[
+ [0,128,250,381,506,630,768],[0,123,250,381,504,626,768],
+ [0,124,243,380,504,625,768],[0,123,241,390,501,618,768]
+];
+function petFrame(c:CanvasRenderingContext2D,row:number,pose:number,evolved:boolean,x:number,y:number,size:number,left:boolean){
+  if(!petArt?.complete||petArt.naturalWidth!==768||row<0)return;
+  const col=pose+(evolved?3:0),cuts=petColumns[row]!;
+  const sx=cuts[col]!,sy=petRows[row]!,sw=cuts[col+1]!-sx,sh=petRows[row+1]!-sy;
+  c.save();c.translate(x,y);if(left)c.scale(-1,1);
+  c.drawImage(petArt,sx,sy,sw,sh,-sw*size/256,-sh*size/256,sw*size/128,sh*size/128);
+  c.restore();
+}
+function paintCompanion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:number,fx:boolean){
+  const a=g.companion;
+  if(!a||!g.pet||g.fork?.travel)return;
+  const row=PETS.findIndex(p=>p.id===g.pet),evolved=petLevel(g.petXp??0)===5;
+  const t=g.clock,x=ox+(a.x+.5)*s,y=oy+(a.y+.5+(row===1?0:-.24+.05*Math.sin(t*6)))*s;
+  const u=a.hit?Math.min(1,(t-a.hit.at)/.32):1;
+  c.save();
+  c.fillStyle="#100d2259";c.beginPath();c.ellipse(x,oy+(a.y+.73)*s,.22*s,.07*s,0,0,Math.PI*2);c.fill();
+  if(fx&&a.hit&&u<1){
+    const dx=ox+(a.hit.x+.5)*s-x,dy=oy+(a.hit.y+.5)*s-y;
+    for(let j=0;j<5;j++){
+      const v=Math.min(1,Math.max(0,u*1.7-j*.07));
+      sparkle(c,x+dx*v,y+dy*v-s*.36*Math.sin(v*Math.PI),s*(.15-.02*j)*(1-u),petColors[row]!);
+    }
+  }
+  if(g.awake&&fx){c.shadowColor=petColors[row]!;c.shadowBlur=s*.22;}
+  petFrame(c,row,u<1?2:Math.floor(t*6)%2,evolved,x,y,s*(evolved?.76:.63),a.left);
+  c.restore();
+}
+function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number,lodge?:Home){
   const room=g.room!,i=roomInfo.findIndex(r=>r[0]===room.id),t=g.clock;
   const span=Math.floor(Math.min(w,h)),x=Math.floor((w-span)/2),y=Math.floor((h-span)/2);
   c.save();
@@ -1176,15 +1210,16 @@ function renderRoom(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
   if(i===1||i===3){
     if(i===1)folk(c,2,Math.floor(t)%5===0?3:0,span*.5,span*.395,size*1.12,false);
   }
-  if(i===4){
-    for(let k=0;k<3;k++){
-      c.save();c.translate(span*(.34+.16*k+.06*Math.sin(t+k)),span*(.46+.065*Math.cos(t*2+k)));
-      c.scale(size/26,size/26);
-      c.fillStyle="#513041";c.fillRect(-7,-4,14,10);c.fillRect(-6,-8,3,5);c.fillRect(3,-8,3,5);
-      c.fillStyle=["#fff3ce","#b1a6a3","#e2944b"][k];c.fillRect(-6,-3,12,8);
-      c.fillStyle="#321c28";c.fillRect(-4,-1,2,2);c.fillRect(2,-1,2,2);c.fillStyle="#ed8b8b";c.fillRect(-1,1,2,1);
-      c.restore();
-    }
+  if(i===4&&lodge){
+    PETS.forEach((pet,k)=>{
+      if(!petVisible(lodge,pet.id))return;
+      const info=lodge.companions[pet.id],u=t*1.4+k;
+      const x=span*(.25+.16*k+.052*Math.sin(u)),y=span*(.47+.06*Math.cos(u*1.5));
+      if(lodge.pet===pet.id){
+        c.strokeStyle=petColors[k]!;c.beginPath();c.ellipse(x,y+size*.31,size*.41,size*.11,0,0,Math.PI*2);c.stroke();
+      }
+      petFrame(c,k,Math.floor(t*5+k)%2,petLevel(info?.xp??0)===5,x,y,size*.94,Math.cos(u)<0);
+    });
   }
   const player=g.actors.find(a=>a.id===g.playerId)!;
   const px=span*room.x,py=span*room.y;
@@ -1964,7 +1999,7 @@ function paintTerrain(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,s:nu
   c.restore();
 }
 
-function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
+function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lodge?:Home) {
   if(!fullFx)shake*=.35;
   const parent = canvas.parentElement;
   if (!parent) return;
@@ -1991,7 +2026,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
   }
   previousPlayerSample = { x: p.x, y: p.y };
   const town=g.zone==="town";
-  if(g.room){renderRoom(ctx,g,w,h);return;}
+  if(g.room){renderRoom(ctx,g,w,h,lodge);return;}
   const tile = town ? Math.max(18,Math.ceil(w/MAP_W),Math.ceil(h/MAP_H),Math.floor(Math.min(w/19,h/14))) : Math.max(18,Math.min(92,Math.floor(Math.min(w/10.8,h/8.1))));
   let ox = town ? Math.round(Math.max(w-MAP_W*tile,Math.min(0,w/2-p.x*tile))) : Math.floor(w / 2 - p.x * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
   let oy = town ? Math.round(Math.max(h-MAP_H*tile,Math.min(0,h/2-p.y*tile))) : Math.floor(h / 2 - p.y * tile - tile / 2 + (shake ? (Math.random() - 0.5) * 8 * shake : 0));
@@ -2574,12 +2609,6 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
       }
       ctx.restore();
     }
-    if (g.pet) {
-      ctx.fillStyle = g.pet === "dove" ? PARCHMENT : g.pet === "rat" ? "#c4a574" : EMBER;
-      ctx.beginPath();
-      ctx.arc(ox + p.x * tile + tile * 0.9, oy + p.y * tile + tile * 0.2, tile * 0.16, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.beginPath();
     const displayReach = p.classId==="hajimi"?(g.starMode?5.4:1.55):p.classId === "fatfish" && g.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
     ctx.arc(ox + p.x * tile + tile / 2, oy + p.y * tile + tile / 2, displayReach * tile, 0, Math.PI * 2);
@@ -2686,6 +2715,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true) {
   ctx.fillStyle = PARCHMENT;
   ctx.font = "12px IBM Plex Mono, ui-monospace, monospace";
   ctx.textAlign = "left";
+  if(!town)paintCompanion(ctx,g,ox,oy,tile,fullFx&&!auraMotion?.matches);
   if(!town)paintUltimate(ctx,g,ox,oy,tile);
   if(!town&&!g.fork) combatOverlay(ctx,g,w,h,ox,oy,tile,fullFx);
   const travel=g.fork?.travel;
@@ -3071,6 +3101,8 @@ export function RogueGame() {
   const [gearOpen, setGearOpen] = useState(false);
   const [hasSave, setHasSave] = useState(() => loadProgress() != null);
   const [home, setHome] = useState<Home>(loadHome);
+  const lodge=useRef(home);
+  useEffect(()=>{lodge.current=home;},[home]);
   const [fishingStage, setFishingStage] = useState<"idle" | "waiting" | "bite" | "fight" | "result">("idle");
   const [fishingTension, setFishingTension] = useState(52);
   const [fishingQuality, setFishingQuality] = useState(0);
@@ -3112,7 +3144,7 @@ export function RogueGame() {
     const c = canvasRef.current;
     const g = gameRef.current;
     if (!c || !g) return;
-    paint(c, g, feedback.current.shake ? g.shake : 0,feedback.current.fullFx);
+    paint(c, g, feedback.current.shake ? g.shake : 0,feedback.current.fullFx,lodge.current);
   }, []);
 
   useEffect(() => {
@@ -3281,7 +3313,7 @@ export function RogueGame() {
         if(next.draft||(!g.rest&&next.rest)){down.clear();setGearOpen(false);}
         gameRef.current = next;
         const canvas = canvasRef.current;
-        if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0,feedback.current.fullFx);
+        if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0,feedback.current.fullFx,lodge.current);
         if (feedback.current.sound) playImpact(audio,g,next);
         acc += dt;
         const awakeningChanged=!!next.awake!==!!g.awake || next.spent!==g.spent || !!next.fork!==!!g.fork || (next.charge===100)!==(g.charge===100) || (g.awake??0)>1.5&&(next.awake??0)<=1.5;
@@ -3798,14 +3830,26 @@ export function RogueGame() {
                   </div>
                 )}
                 {game.focus === "kennel" && (
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    {PETS.map((pet) => (
-                      <button key={pet.id} type="button" disabled={home.pet === pet.id || game.gold < pet.cost} className="min-h-20 rounded-card border border-line bg-surface-2 p-2 text-xs disabled:opacity-45" onClick={() => { apply((g) => adoptPet(g, pet.id)); setHome(loadHome()); }}>
-                        <span className="block font-medium">{lang === "zh" ? pet.zh : pet.en}</span>
-                        <span className="mt-1 block text-muted">{lang === "zh" ? pet.zhEffect : pet.enEffect}</span>
-                        <span className="mt-1 block text-ember">{home.pet === pet.id ? (lang === "zh" ? `同行中 · 羁绊 ${home.petBond}/10` : `Active · Bond ${home.petBond}/10`) : `${pet.cost}g`}</span>
-                      </button>
-                    ))}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {PETS.filter(pet=>petVisible(home,pet.id)).map((pet,row)=>{
+                      const info=home.companions[pet.id],active=home.pet===pet.id;
+                      const level=petLevel(info?.xp??0),zh=lang==="zh";
+                      return <button key={pet.id} type="button" disabled={active||(!info&&game.gold<pet.cost)}
+                        className="rounded-xl border p-2 text-xs" style={{borderColor:active?petColors[row]:"#514756",background:active?"#352539":"#171520"}}
+                        onClick={()=>{
+                          const current=gameRef.current;if(!current||current.focus!=="kennel")return;
+                          const next=adoptPet(current,pet.id);
+                          gameRef.current=next;setGame(next);setHome(loadHome());
+                        }}>
+                        <span className="mx-auto block h-12 w-12" style={{backgroundImage:"url(/companions.webp)",backgroundSize:"600% 400%",backgroundPosition:(level===5?"60% ":"0% ")+row*100/3+"%"}}/>
+                        <strong style={{color:petColors[row]}}>{zh?pet.zh:pet.en} · Lv.{level}</strong>
+                        <span className="my-1 block text-muted">{zh?pet.zhEffect:pet.enEffect}</span>
+                        {info&&<span className="block">{zh?"羁绊":"Bond"} {info.bond}/10 · {level===5?(zh?"已进化":"Evolved"):info.xp+"/40 XP"}</span>}
+                        <span className="block text-amber-200">{active?(zh?"同行中":"Active"):info?(zh?"免费换回":"Switch free"):pet.cost?pet.cost+" G":(zh?"领养":"Adopt")}</span>
+                      </button>;
+                    })}
+                    <p className="col-span-2 text-xs text-muted">{lang==="zh"?"击杀 +1 XP，首领 +5 XP。40 XP 进化。觉醒时伙伴攻击更快、伤害更高。":"Kills +1 XP, bosses +5 XP. Evolve at 40 XP. Awakening boosts companion speed and damage."}</p>
+                    {!petVisible(home,"dragon")&&<p className="col-span-2 text-xs text-purple-200">{lang==="zh"?"神秘伙伴 · 累计击败 3 位首领，并与任一伙伴达到满羁绊。":"Mystery companion · Defeat 3 bosses and reach 10 bond with one pet."}</p>}
                   </div>
                 )}
                 <p className="mt-2 text-xs text-muted">{home.pet ? (lang === "zh" ? `当前伙伴会随你进入地牢。羁绊通过击败敌人提升。` : `Your companion joins each dive. Bond grows when you defeat foes.`) : lang === "zh" ? "还没有伙伴。" : "No companion yet."} {lang === "zh" ? `上一缕回声：${home.lastEcho}` : `Last echo: ${home.lastEcho}`}</p>
@@ -3901,6 +3945,7 @@ export function RogueGame() {
         </div>
         {p && (
           <>
+            {game?.pet&&<p className="text-xs text-amber-200">{PETS.find(a=>a.id===game.pet)?.[lang==="zh"?"zh":"en"]} · Lv.{petLevel(game.petXp??0)} · {lang==="zh"?"羁绊":"Bond"} {game.petBond??0}/10 {game.awake?(lang==="zh"?"✦ 共鸣":"✦ Linked"):""}</p>}
             <Bar label={copy.life} value={p.hp} max={p.maxHp} tone="blood" />
             <Bar label={copy.stamina} value={p.stamina} max={p.maxStamina} tone="ember" />
             <Bar label={copy.manaBar} value={p.mana} max={p.maxMana} tone="fg" />

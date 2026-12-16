@@ -1,6 +1,6 @@
 import { readSlot, writeSlot } from "./storage";
 export type Echo = "bleed" | "ward" | "slow" | "shock";
-export type PetId = "moth" | "rat" | "dove";
+export type PetId = "moth" | "rat" | "dove" | "dragon";
 export type Favor = "none" | "chest" | "calm" | "elite";
 export type PlaceId = "farm" | "dock" | "casino" | "kennel" | "hearth" | "gate" | "tailor";
 export type Plot = { echo: Echo | null; grow: number };
@@ -11,6 +11,7 @@ export type Home = {
   favor: Favor;
   lastEcho: Echo;
   petBond: number;
+  companions:Partial<Record<PetId,{xp:number;bond:number}>>;
   homeLevel: number;
   totalKills: number;
   bossKills: number;
@@ -34,8 +35,12 @@ export const PETS: { id: PetId; cost: number; zh: string; en: string; zhEffect: 
   { id: "moth", cost: 30, zh: "灯蛾", en: "Lamp moth", zhEffect: "缓慢恢复生命；羁绊越高，恢复越快", enEffect: "Slowly restores health; bond improves healing" },
   { id: "rat", cost: 40, zh: "钱鼠", en: "Coin rat", zhEffect: "击败敌人获得额外金币", enEffect: "Finds bonus gold from defeated foes" },
   { id: "dove", cost: 50, zh: "赦鸽", en: "Mercy dove", zhEffect: "每次远征替你挡下一次致命攻击", enEffect: "Blocks one lethal hit per expedition" },
+  {id:"dragon",cost:0,zh:"星屑龙",en:"Stardust drake",zhEffect:"命中蓄能，进化后攻击第二个目标",enEffect:"Charges awakening. Evolved attacks chain to a second foe."},
 ];
-
+export function petLevel(xp:number){return Math.min(5,1+Math.floor(xp/10));}
+export function petVisible(h:Home,id:PetId){
+  return id!=="dragon"||!!h.companions.dragon||(h.bossKills>=3&&Object.values(h.companions).some(p=>p&&p.bond>=10));
+}
 export function loadHome(): Home {
   const fresh = (): Home => ({
     plots: [
@@ -47,7 +52,7 @@ export function loadHome(): Home {
     pet: null,
     favor: "none",
     lastEcho: "ward",
-    petBond: 0,
+    petBond: 0,companions:{},
     homeLevel: 0,
     totalKills: 0,
     bossKills: 0,
@@ -66,6 +71,13 @@ export function loadHome(): Home {
     base.favor = ["none", "chest", "calm", "elite"].includes(raw.favor ?? "none") ? raw.favor ?? "none" : "none";
     base.lastEcho = ["bleed", "ward", "slow", "shock"].includes(raw.lastEcho ?? "ward") ? raw.lastEcho ?? "ward" : "ward";
     base.petBond = Math.max(0, Math.min(10, Number(raw.petBond) || 0));
+    for(const {id} of PETS){
+      const entry=raw.companions?.[id];
+      if(entry||id===base.pet){
+        const bond=id===base.pet?base.petBond:Math.max(0,Math.min(10,Number(entry?.bond)||0));
+        base.companions[id]={xp:Math.min(40,Math.max(0,Number(entry?.xp??bond)||0)),bond};
+      }
+    }
     base.homeLevel = Math.max(0, Math.min(3, Number(raw.homeLevel) || 0));
     base.totalKills = Math.max(0, Number(raw.totalKills) || 0);
     base.bossKills = Math.max(0, Number(raw.bossKills) || 0);
@@ -142,7 +154,9 @@ export function rollFish(skill = 0) {
 
 export function setPet(id: PetId) {
   const home = loadHome();
-  if (home.pet !== id) home.petBond = 0;
+  if(!petVisible(home,id))return home;
+  home.companions[id]??={xp:0,bond:0};
+  home.petBond=home.companions[id]!.bond;
   home.pet = id;
   saveHome(home);
   return home;
@@ -153,7 +167,11 @@ export function recordKill(isBoss: boolean, wave: number) {
   home.totalKills += 1;
   if (isBoss) home.bossKills += 1;
   home.bestWave = Math.max(home.bestWave, wave);
-  if (home.pet) home.petBond = Math.min(10, home.petBond + (isBoss ? 2 : 1));
+  if(home.pet){
+    const pet=home.companions[home.pet]!;
+    pet.xp=Math.min(40,pet.xp+(isBoss?5:1));
+    pet.bond=home.petBond=Math.min(10,home.petBond+(isBoss?2:1));
+  }
   saveHome(home);
   return home;
 }
@@ -161,7 +179,7 @@ export function recordKill(isBoss: boolean, wave: number) {
 export function gainPetBond(amount = 1) {
   const home = loadHome();
   if (!home.pet || amount <= 0) return home;
-  home.petBond = Math.min(10, home.petBond + amount);
+  home.companions[home.pet]!.bond=home.petBond = Math.min(10, home.petBond + amount);
   saveHome(home);
   return home;
 }

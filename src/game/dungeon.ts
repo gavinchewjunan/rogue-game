@@ -1,5 +1,5 @@
 import { readSlot, writeSlot } from "./storage";
-import { harvestPlot, homeUpgradeCost, loadHome, PETS, placeAt, plantPlot, recordKill, rememberEcho, rollFish, setFavor, setPet, takeFavor, upgradeHome, waterPlot, type Favor, type PetId, type PlaceId } from "./home";
+import { petLevel, petVisible, harvestPlot, homeUpgradeCost, loadHome, PETS, placeAt, plantPlot, recordKill, rememberEcho, rollFish, setFavor, setPet, takeFavor, upgradeHome, waterPlot, type Favor, type PetId, type PlaceId } from "./home";
 
 export const MAP_W = 34;
 export const MAP_H = 22;
@@ -298,6 +298,8 @@ export type Game = {
   room?: { id: PlaceId | "shop"; x: number; y: number; facing: boolean; walking: boolean };
   favor: Favor;
   pet: PetId | null;
+  petXp?:number;petBond?:number;
+  companion?:{x:number;y:number;next:number;left:boolean;hit?:{x:number;y:number;at:number}};
   guard: boolean;
   wave: number;
   rest: boolean;
@@ -1218,6 +1220,7 @@ function visitChamber(g:Game,p:Actor,interact:boolean){
 }
 
 function spawnWave(g: Game) {
+  g.companion=undefined;
   scatter(g);
   g.wardUsed=false;
   if(g.runes?.includes(37))player(g).stamina=Math.min(player(g).maxStamina,player(g).stamina+5);
@@ -1330,11 +1333,43 @@ function spawnHazard(g: Game) {
   else L(g, "A crack lights. Move.", "一条裂隙在亮。躲开。");
 }
 
+function doveRescue(g:Game,a:Actor){
+  if(a.kind!=="player"||a.hp>0||g.pet!=="dove"||!g.guard)return;
+  g.guard=false;a.hp=Math.min(a.maxHp,1+Math.floor((g.petBond??0)/2));
+  g.iframe=Math.max(g.iframe,1);
+  L(g,"Mercy dove saved you!","赦鸽挡下致命一击！");
+}
+function companionTick(g:Game,p:Actor,dt:number){
+  const id=g.pet;
+  if(!id||!p.alive||g.execution)return;
+  const c:NonNullable<Game["companion"]>=g.companion={...(g.companion??{x:p.x-.7,y:p.y+.45,next:g.clock+.6,left:false})};
+  const dx=p.x+(g.aimX<0?.78:-.78)-c.x,dy=p.y+.56-c.y;
+  const d=Math.hypot(dx,dy);
+  const follow=d>5?1:Math.min(1,dt*7);
+  c.x+=dx*follow;c.y+=dy*follow;
+  if(c.hit&&g.clock-c.hit.at>.32)c.hit=undefined;
+  if(!c.hit)c.left=g.aimX<0;
+  if(c.next>g.clock||g.fork||g.rest||(g.guardianEntry??0)>g.clock)return;
+  const near=foes(g).filter(e=>Math.hypot(e.x-p.x,e.y-p.y)<(g.awake?6:4.5))
+    .sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y));
+  const target=near[0];
+  if(!target){c.next=g.clock+.16;return;}
+  const level=petLevel(g.petXp??0),bond=g.petBond??0;
+  const damage=level+(id==="dragon"?4:id==="rat"?2:1)+(bond>=5?1:0);
+  c.left=target.x<c.x;c.hit={x:target.x,y:target.y,at:g.clock};
+  c.next=g.clock+(id==="rat"?1.65:2.1)*(g.awake?.58:1);
+  if(id==="dragon")gain(g,2);
+  if(id==="dove"&&bond>=5)p.stamina=Math.min(p.maxStamina,p.stamina+1);
+  if(id==="moth"&&bond>=5)applyStatus(target,"slow",.55);
+  pulse(g,target,damage+(g.awake?3:0));
+  if(id==="dragon"&&level>=5&&near[1])pulse(g,near[1],Math.ceil(damage*.6));
+}
+
 function hurtByHazard(g: Game, p: Actor, dmg: number) {
   if (!p.alive || g.iframe > 0 || (g.hurtUntil??0)>g.clock) return;
   g.hurtUntil=g.clock+.32;
   dmg=incoming(g,dmg-(g.runes?.includes(35)?3:0));
-  p.hp -= dmg;
+  p.hp -= dmg;doveRescue(g,p);
   impact(g,p,dmg,"hurt");
   g.shake = 1;
   if (p.hp <= 0) {
@@ -1657,7 +1692,12 @@ function killReward(g: Game, target: Actor) {
     }
   }
   const who = actorLabel(target, g.lang);
-  recordKill(target.rank === "boss" || target.rank === "elite-boss", g.wave);
+  const progress=recordKill(target.rank === "boss" || target.rank === "elite-boss", g.wave);
+  if(g.pet&&progress.pet===g.pet){
+    const old=petLevel(g.petXp??0);
+    g.petXp=progress.companions[g.pet]!.xp;g.petBond=progress.petBond;
+    if(petLevel(g.petXp)>old)L(g,g.petXp>=40?"Companion evolved!":"Companion level up!",g.petXp>=40?"伙伴进化！":"伙伴升级！");
+  }
   L(g, `${who} falls. +${coins} gold.`, `${who}倒下了。+${coins} 金币。`);
   g.gold += coins;
   if (target.affix === "volatile") {
@@ -1684,7 +1724,7 @@ function tickStatus(a: Actor, id: StatusId) {
 }
 function bleedTick(g: Game, a: Actor) {
   if (!hasStatus(a, "bleed") || !a.alive) return;
-  a.hp -= 2;
+  a.hp -= 2;doveRescue(g,a);
   L(g, `${actorLabel(a, g.lang)} bleeds for 2.`, `${actorLabel(a, g.lang)}流血，受到 2 点伤害。`);
   tickStatus(a, "bleed");
   if (a.hp <= 0) {
@@ -1993,7 +2033,7 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
       target.intent=undefined;
     }
   }
-  target.hp-=dmg;
+  target.hp-=dmg;doveRescue(g,target);
   if(dmg>0){
     target.flashUntil = g.clock + (heavy ? .075 : .05);
     impact(g,target,dmg,target.kind==="player"?"hurt":crit?"crit":"hit",heavy,cue);
@@ -2342,12 +2382,15 @@ export function adoptPet(g: Game, id: PetId): Game {
   const next = clone(g);
   const pet = PETS.find((p) => p.id === id);
   if (!pet || next.focus !== "kennel") return next;
-  if (loadHome().pet === id) { L(next, "Your companion is already by your side.", "这位伙伴已经与你同行了。"); return next; }
-  if (next.gold < pet.cost) {
+  const home=loadHome();
+  if(!petVisible(home,id))return next;
+  const cost=home.companions[id]?0:pet.cost;
+  if (home.pet === id) { L(next, "Your companion is already by your side.", "这位伙伴已经与你同行了。"); return next; }
+  if (next.gold < cost) {
     L(next, "Not enough gold.", "金币不够。");
     return next;
   }
-  next.gold -= pet.cost;
+  next.gold -= cost;
   setPet(id);
   L(next, `${pet.en} stays with you.`, `${pet.zh}留下了。`);
   return next;
@@ -2867,7 +2910,7 @@ function decayStatuses(g: Game, dt: number) {
       return left > 0 ? [{ id: s.id, turns: left }] : [];
     });
     if (!bleedPulse) continue;
-    a.hp -= 2;
+    a.hp -= 2;doveRescue(g,a);
     if (a.hp <= 0) {
       a.hp = 0;
       a.alive = false;
@@ -2970,6 +3013,7 @@ function startDungeon(g: Game): Game {
   dive.quick = [...g.quick];
   const home = loadHome();
   dive.pet = home.pet;
+  dive.petXp=home.pet?home.companions[home.pet]?.xp:0;dive.petBond=home.petBond;
   dive.guard = home.pet === "dove";
   dive.favor = takeFavor();
   if (dive.favor === "chest") {
@@ -3340,6 +3384,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
   if(next.castFx&&next.clock-next.castFx.time>=.48)next.castFx=undefined;
   if(peaceful){
     next.peacefulSeconds=(g.peacefulSeconds??0)+realDt;
+    companionTick(next,p,realDt);
     return next.fork?walkFork(next,p,stick,realDt):next;
   }
   if(stick.toggleMode&&p.classId==="hajimi")next.starMode=!next.starMode;
@@ -3390,7 +3435,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
     return next;
   }
-  if (next.pet === "moth" && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + (1.2 + loadHome().petBond * 0.08) * stepDt);
+  if (next.pet === "moth" && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + (1.2 + (next.petBond??0) * 0.08) * stepDt);
   next.iframe = Math.max(0, next.iframe - stepDt);
   const reflexRank = loadMeta().ranks.reflex ?? 0;
   next.dodgeCd = Math.max(0, next.dodgeCd - stepDt * (1 + reflexRank * 0.05));
@@ -3517,6 +3562,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     !hasStatus(a,"stun")&&Math.hypot(a.x-caster.x,a.y-caster.y)<4);
   syncShop(next, stick.interact);
   if (next.shopOpen) return next;
+  companionTick(next,p,stepDt);
   for (const e of bodies) {
     if((e.brokenUntil??0)>next.clock||(e.recoilUntil??0)>next.clock)continue;
     if (!e.alive || hasStatus(e, "stun")) {e.intent=undefined;continue;}
@@ -3609,10 +3655,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       } else {
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
         e.attackUntil=next.clock+.24;
-        if (next.pet === "dove" && next.guard) {
-          next.guard = false;
-          L(next, "The dove takes the blow.", "赦鸽替你挡下了这一下。");
-        } else {
+        {
           const hpBefore = p.hp;
           strike(next, e, p);
           if (e.affix === "siphon" && e.alive) e.hp = Math.min(e.maxHp, e.hp + Math.ceil(Math.max(0, hpBefore - p.hp) * 0.35));
@@ -3785,7 +3828,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         else if((next.hurtUntil??0)<=next.clock){
           const damage=incoming(next,s.dmg-(next.runes?.includes(31)?2:0));
           impact(next,p,damage,"hurt");next.hurtUntil=next.clock+.32;
-          p.hp -= damage;
+          p.hp -= damage;doveRescue(next,p);
           next.shake = 1;
           if (p.hp <= 0) {
             p.hp = 0;

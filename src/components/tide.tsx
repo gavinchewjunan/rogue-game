@@ -22,10 +22,10 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
   const [art,setArt]=useState<PierArt>({});
   useEffect(()=>{
     let live=true;
-    for(const [key,src] of [["shore","tidebank"],["lure","tidelure"],["grips","pixel-grips"],["fish","tidefish"]] as const){
+    for(const [key,src] of [["shore","tidebank"],["lure","tidelure"],["grips","fine-grips"],["fish","tidefish"]] as const){
       const image=new Image();
       image.onload=()=>{if(live&&image.naturalWidth)setArt(old=>({...old,[key]:image}))};
-      image.src="/"+src+(key==="grips"?".png":".webp");
+      image.src="/"+src+".webp";
     }
     return ()=>{live=false};
   },[]);

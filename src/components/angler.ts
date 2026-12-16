@@ -51,7 +51,7 @@ export function reelFrame(r:Rig,angle:number){
 
 export function hands(c:Ctx,r:Rig,grips:CanvasImageSource,x:number,y:number,angle:number,reach:number,t:number){
   const style=styles[r.hero],col=style.trim,i=style.cell;
-  const sx=(i%4)*64,sy=Math.floor(i/4)*110;
+  const sx=(i%4)*168,sy=Math.floor(i/4)*292;
   const roll=pose(r,t)[3];
   function disk(x:number,y:number,radius:number,color:string){
     c.fillStyle=color;c.beginPath();c.arc(x,y,radius,0,tau);c.fill();
@@ -71,8 +71,8 @@ export function hands(c:Ctx,r:Rig,grips:CanvasImageSource,x:number,y:number,angl
   stroke(-29,55,6,71,10,"#c47729");stroke(6,71,58,58,10,"#c47729");
   stroke(-28,52,6,68,3,"#ffe695");stroke(6,68,58,55,3,"#ffe695");
   disk(5,71,5,"#632811");disk(5,70,3,"#ffdc76");
-  c.imageSmoothingEnabled=false;
-  c.drawImage(grips,sx,sy,62,109,-117,-135,178,313);
+  c.imageSmoothingEnabled=true;
+  c.drawImage(grips,sx,sy,165,289,-117,-135,178,313);
   c.restore();
   c.translate(axleX,axleY);
   const turn=r.turn, radius=37*style.reach;
@@ -96,8 +96,8 @@ export function hands(c:Ctx,r:Rig,grips:CanvasImageSource,x:number,y:number,angl
   c.rotate(.2+roll+.06*sin(turn));
   c.scale(style.size*1.35,style.size*1.35);
   stroke(84,142,184,352,66,sleeve);
-  c.imageSmoothingEnabled=false;
-  c.drawImage(grips,sx,sy+220,55,109,-27,-141,154,305);
+  c.imageSmoothingEnabled=true;
+  c.drawImage(grips,sx,sy+584,147,289,-24,-141,154,305);
   c.restore();
 }
 

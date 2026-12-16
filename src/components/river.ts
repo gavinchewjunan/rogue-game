@@ -31,7 +31,7 @@ function tools(c:Brush){
   return {dot,shape,bar,glow};
 }
 // Paint the distant bank once per weather change.
-export type PierArt={hajimi?:CanvasImageSource;lure?:CanvasImageSource;shore?:CanvasImageSource;left?:CanvasImageSource;right?:CanvasImageSource;fish?:CanvasImageSource};
+export type PierArt={grips?:CanvasImageSource;lure?:CanvasImageSource;shore?:CanvasImageSource;fish?:CanvasImageSource};
 export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
   if(art.shore){
     c.save();c.drawImage(art.shore,0,0,800,450);
@@ -388,9 +388,9 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     dot(-25,-5,6,6,"#141828");dot(-27,-7,2,2,"white");}c.restore();
   }
   if(fight&&a)lineMeter(c,tx,ty,bx,by,a,rig.zh);
-  if(art.left&&art.right){
+  if(art.grips){
     const reach=hook?ease(age/.36):fight?1:won||phase==="lost"||phase==="snap"?1-ease(age/.34):0;
-    hands(c,rig,art.left,art.right,x,y,angle,reach,t,art.hajimi);
+    hands(c,rig,art.grips,x,y,angle,reach,t);
     c.restore();return;
   }
   // Forearm, stitched cuff, leather wrap, reel, fingers and thumb.

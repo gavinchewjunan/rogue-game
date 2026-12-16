@@ -1223,6 +1223,35 @@ function drawRegion(c:CanvasRenderingContext2D,g:Game,ox:number,oy:number,tile:n
   c.restore();return true;
 }
 
+const guardianTitles=[
+  ["荆棘王座","Throne of Thorns"],["地脉之心","Heart of Stone"],["背誓之刃","Oathbreaker"],
+  ["焚城者","City Eater"],["永冬之翼","Wings of Winter"],["群星终焉","End of Stars"],["溺亡舰队","The Drowned Fleet"]
+];
+const guardianSheets=guardianTitles.map((_,i)=>loadCanvasImage("/guardian-"+i+".webp"));
+const guardianCells:number[][][]=[
+[[32, 7, 90, 124], [176, 10, 116, 118], [345, 5, 96, 125], [491, 18, 145, 110], [648, 79, 145, 53], [27, 153, 97, 130], [171, 157, 126, 124], [333, 149, 119, 134], [481, 165, 158, 118], [644, 219, 152, 70], [6, 306, 131, 150], [165, 313, 139, 141], [322, 301, 139, 154], [473, 317, 171, 136], [644, 371, 153, 88]],
+[[23, 21, 99, 109], [177, 29, 111, 101], [316, 6, 123, 124], [465, 32, 157, 97], [634, 68, 161, 65], [13, 165, 114, 125], [171, 171, 119, 119], [312, 153, 131, 137], [459, 175, 167, 115], [630, 218, 167, 72], [1, 312, 134, 152], [160, 321, 140, 141], [307, 303, 144, 161], [451, 322, 186, 140], [637, 378, 163, 88]],
+[[37, 18, 105, 125], [166, 34, 120, 107], [327, 13, 112, 130], [483, 39, 170, 102], [653, 67, 137, 76], [7, 167, 140, 129], [157, 177, 133, 118], [321, 163, 122, 133], [471, 189, 193, 105], [664, 221, 129, 77], [6, 322, 152, 143], [158, 332, 135, 132], [313, 320, 139, 145], [464, 338, 199, 126], [663, 368, 131, 99]],
+[[28, 29, 109, 113], [179, 45, 118, 93], [329, 12, 110, 131], [474, 44, 154, 100], [643, 74, 150, 71], [18, 176, 125, 122], [174, 190, 129, 105], [325, 159, 118, 140], [467, 192, 170, 107], [638, 224, 158, 78], [8, 325, 141, 141], [165, 339, 145, 125], [317, 311, 131, 156], [455, 342, 195, 125], [650, 381, 147, 88]],
+[[23, 5, 97, 127], [175, 16, 113, 116], [333, 4, 113, 128], [482, 19, 161, 113], [648, 78, 145, 56], [9, 148, 115, 138], [158, 158, 138, 128], [322, 148, 130, 139], [471, 162, 177, 125], [648, 208, 149, 78], [4, 300, 136, 160], [147, 311, 152, 149], [306, 300, 148, 162], [458, 312, 191, 148], [649, 370, 146, 89]],
+[[35, 6, 82, 142], [168, 11, 127, 131], [332, 8, 121, 140], [487, 15, 152, 133], [648, 67, 147, 80], [28, 161, 92, 145], [164, 160, 127, 140], [327, 160, 122, 144], [478, 161, 161, 144], [641, 213, 157, 91], [15, 318, 115, 159], [154, 317, 147, 155], [316, 314, 140, 162], [472, 319, 172, 154], [644, 366, 153, 101]],
+[[31, 30, 111, 115], [163, 42, 125, 102], [314, 14, 123, 130], [475, 44, 160, 99], [643, 84, 149, 63], [26, 174, 121, 121], [160, 182, 131, 112], [310, 163, 127, 132], [464, 190, 175, 104], [643, 222, 152, 74], [4, 319, 147, 141], [151, 333, 143, 124], [307, 314, 144, 144], [456, 334, 189, 124], [645, 379, 154, 81]]
+];
+function guardianPose(plan:boolean,attacking:boolean,moving:boolean,time:number){
+  return plan?2:attacking?3:moving&&Math.floor(time*7)%2?1:0;
+}
+function guardianSprite(c:CanvasRenderingContext2D,k:number,phase:number,pose:number,x:number,feet:number,size:number,left:boolean){
+  const art=guardianSheets[k];
+  if(!art?.complete||art.naturalWidth!==800||art.naturalHeight!==480)return false;
+  const row=(Math.min(3,Math.max(1,phase))-1)*5;
+  const [sx,sy,w,h]=guardianCells[k]![row+pose]! as [number,number,number,number];
+  const idle=guardianCells[k]![row]!;
+  const ratio=size/Math.max(idle[3]!,idle[2]!*.82,w*.68);
+  c.save();c.translate(x,feet);c.scale(left?-ratio:ratio,ratio);
+  c.imageSmoothingEnabled=true;
+  c.drawImage(art,sx,sy,w,h,-w*(pose===3?.41:.5),-h,w,h);
+  c.restore();return true;
+}
 const folkAtlas=loadCanvasImage("/harbor-folk.webp");
 const monsterArt=["wild","dark","heavy"].map(id=>loadCanvasImage("/foes-"+id+".webp"));
 const monsterKinds=["rat","spider","goblin","skeleton","cultist","wraith","orc","brute","champion"];
@@ -1677,10 +1706,15 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     c.strokeText(label,w/2,76);c.fillText(label,w/2,76);
   }
   if(g.execution||(g.guardianEntry??0)>time){
-    c.save();c.textAlign="center";c.font="bold 18px system-ui";
-    c.fillStyle="#140d20dd";c.fillRect(w/2-124,92,248,32);
-    c.fillStyle=bossInk[regionIndex(g.wave)]!;
-    c.fillText(g.execution?(g.lang==="zh"?"守卫陨落":"Guardian slain"):(g.lang==="zh"?"守卫降临":"Guardian descends"),w/2,115);
+    const k=regionIndex(g.wave),zh=g.lang==="zh",ink=bossInk[k]!;
+    c.save();c.textAlign="center";
+    const cx=w/2,cy=117;
+    c.fillStyle="#100c19e8";c.fillRect(cx-137,89,274,56);
+    c.fillStyle=ink;c.fillRect(cx-137,89,274,1);c.fillRect(cx-137,144,274,1);
+    guardianSprite(c,k,g.execution?.phase??1,0,cx-101,cy+24,50,false);
+    c.font="bold 12px system-ui";c.fillText(guardianTitles[k]![zh?0:1]!,cx+21,cy-7);
+    c.fillStyle="#fff4da";c.font="bold 17px system-ui";
+    c.fillText(regions[k][zh?2:3]+(g.execution?(zh?" · 陨落":" · Slain"):""),cx+21,cy+15);
     c.restore();
   }
   const job=g.contract;
@@ -2039,7 +2073,8 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     const f=g.execution,u=1-f.remaining/.62,k=regionIndex(g.wave);
     const x=ox+(f.x+.5)*tile,y=oy+(f.y+.5)*tile;
     ctx.save();ctx.globalAlpha=Math.min(1,(1-u)*2);
-    folk(ctx,12+k,3,x,y+tile*.45,tile*1.88*(1-u*u),f.left);
+    if(!guardianSprite(ctx,k,f.phase,u<.2?0:4,x,y+tile*.45,tile*1.55,f.left))
+      folk(ctx,12+k,3,x,y+tile*.45,tile*1.88*(1-u*u),f.left);
     sigilFx(ctx,k,x,y,tile*1.45,u,true);
     ctx.translate(x,y);ctx.rotate(-.63);ctx.fillStyle="#fff6dc";
     ctx.fillRect(-tile*1.5,-2,tile*3*Math.min(1,u*5),4);
@@ -2108,6 +2143,14 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
     if(a.kind==="chest"&&a.name==="guardian chest"){
       ctx.save();ctx.translate(actorX,actorY);
       const color=regions[regionIndex(a.xp)][4];
+      if(g.execution){
+        const u=1-g.execution.remaining/.62;
+        ctx.fillStyle=color;
+        for(let j=0;j<12;j++){
+          const angle=j*Math.PI/6;
+          ctx.fillRect(tile*Math.cos(angle)*u*1.35,tile*(Math.sin(angle)*u*.55-3*u*(1-u)),4,4);
+        }
+      }
       const beam=ctx.createLinearGradient(0,0,0,-tile*2.4);
       beam.addColorStop(0,color);beam.addColorStop(1,color+"00");
       ctx.fillStyle=beam;ctx.globalAlpha=.36;ctx.fillRect(-tile*.25,-tile*2.4,tile*.5,tile*2.4);
@@ -2230,16 +2273,9 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number) {
       if(descent)sigilFx(ctx,regionIndex(g.wave),actorX,actorY+tile*.35,tile*1.3,1-descent,false);
       ctx.save();ctx.translate(actorX,actorY-tile*1.6*descent**3);
       ctx.shadowColor=ink;ctx.shadowBlur=stage*4;
-      if(stage>1){
-        ctx.fillStyle=ink;ctx.globalAlpha=.8;
-        for(const side of [-1,1])for(let i=0;i<stage+1;i++){
-          ctx.save();ctx.scale(side,1);ctx.rotate(i*.33-.52+.07*Math.sin(g.clock*5));
-          ctx.beginPath();ctx.moveTo(tile*.31,0);ctx.lineTo(tile*(stage===3?1.15:.93),-tile*.52);
-          ctx.lineTo(tile*.61,tile*.05);ctx.fill();ctx.restore();
-        }
-        ctx.globalAlpha=1;
-      }
-      drawn=folk(ctx,12+regionIndex(g.wave),frame,0,tile*.45,tile*scale,p.x<a.x);
+      const pose=guardianPose(!!a.plan,(a.attackUntil??0)>g.clock,!!a.striding,g.clock);
+      drawn=guardianSprite(ctx,regionIndex(g.wave),stage,pose,0,tile*.45,tile*scale*.81,p.x<a.x);
+      if(!drawn)drawn=folk(ctx,12+regionIndex(g.wave),frame,0,tile*.45,tile*scale,p.x<a.x);
       ctx.restore();
     }
     if(!drawn&&!guardian)drawn=monsterFrame(ctx,a.kind,frame,actorX,actorY+tile*.32,tile*scale,p.x<a.x);

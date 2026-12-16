@@ -226,7 +226,7 @@ export function chooseBlessing(g:Game,id:number){
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
   guardianEntry?:number;
-  execution?:{x:number;y:number;left:boolean;remaining:number};
+  execution?:{phase:number;x:number;y:number;left:boolean;remaining:number};
   castFx?:{time:number;x:number;y:number;heal:boolean};
   arcs?: {x:number;y:number;tx:number;ty:number;until:number;fire:boolean}[];
   wardUsed?:boolean; assuredUntil?:number; rain?:number;
@@ -1489,7 +1489,7 @@ function killReward(g: Game, target: Actor) {
   g.chain=(g.chainUntil??0)>g.clock?(g.chain??0)+1:1;
   g.chainUntil=g.clock+3;
   if(target.rank.includes("boss")){
-    g.execution={x:target.x,y:target.y,left:player(g).x<target.x,remaining:.62};
+    g.execution={phase:target.phase??1,x:target.x,y:target.y,left:player(g).x<target.x,remaining:.62};
     g.guardianEntry=undefined;
     g.hazards=g.hazards.filter(h=>!h.fractured);
   }else{

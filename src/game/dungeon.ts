@@ -2953,7 +2953,7 @@ function walkFork(g:Game,p:Actor,input:Stick,dt:number){
 }
 
 type TrialStage="result"|"shrine"|"talk"|"run"|"lost"|"ready"|"duel"|"defeat"|"won";
-type Trial={score:number;best:number;reward:number;endless:boolean;crystals:Crystal[];stage:TrialStage;x:number;line:number;time:number;height:number;vy:number;hp:number;boss:number;cool:number;inv:number;mark:number;cycle:number;shot:number;distance:number;moving:boolean};
+type Trial={left:boolean;score:number;best:number;reward:number;endless:boolean;crystals:Crystal[];stage:TrialStage;x:number;line:number;time:number;height:number;vy:number;hp:number;boss:number;cool:number;inv:number;mark:number;cycle:number;shot:number;distance:number;moving:boolean};
 const catKey="rogue-star-cat-v1";
 let catMemory=0;
 export function catProgress(){
@@ -2982,7 +2982,7 @@ function crystal(d:number,i:number):Crystal{
   return {d,wide:pattern===1?.61:pattern===3?.51:.35,high:pattern===2?.62:pattern===4?.53:.39};
 }
 function trial(stage:TrialStage,endless=false):Trial{
-  return {stage,x:.22,line:0,time:0,height:0,vy:0,hp:stage==="run"?2:3,boss:12,cool:0,inv:0,mark:.22,cycle:0,shot:2,distance:0,moving:false,
+  return {stage,left:false,x:.22,line:0,time:0,height:0,vy:0,hp:stage==="run"?2:3,boss:12,cool:0,inv:0,mark:.22,cycle:0,shot:2,distance:0,moving:false,
     endless,score:0,best:trailBest(),reward:0,crystals:stage==="run"?hurdles.map(crystal):[]};
 }
 function runTrail(g:Game,a:Trial,dt:number,hurt:()=>void){
@@ -3011,12 +3011,19 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
   const action=input.interact;
   if(input.exitTrial||(action&&a.stage==="won")){
     if(a.stage==="run"&&a.endless)finishTrail(a);
-    g.trial=undefined;p.x=6;p.y=10.15;g.west=0;return g;
+    g.trial=undefined;p.x=6;p.y=10.15;g.west=0;
+    g.aimX=1;g.aimY=0;g.dash=g.dodgeBuffer=g.attackCd=0;
+    g.swing=undefined;g.castFx=undefined;
+    return g;
   }
   if(a.stage==="shrine"){
-    a.moving=Math.abs(input.x)>.15;
-    a.x=Math.min(.89,Math.max(.08,a.x+input.x*dt*.38));
-    if(action&&Math.abs(a.x-.65)<.17){a.stage=catProgress()>=1?"ready":"talk";a.line=0;}
+    // Match the harbor's 3.55 tiles/s across a 19-tile view.
+    const direction=Math.abs(input.x)>.12?Math.sign(input.x):0;
+    const previous=a.x;
+    if(direction)a.left=direction<0;
+    a.x=Math.min(.89,Math.max(.08,a.x+direction*dt*(3.55/19)));
+    a.moving=a.x!==previous;
+    if(action&&Math.abs(a.x-.65)<.17){a.moving=false;a.stage=catProgress()>=1?"ready":"talk";a.line=0;}
     return g;
   }
   if(a.stage==="talk"){
@@ -3039,13 +3046,18 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
   const hurt=()=>{
     if(a.inv>0)return;
     a.inv=.65;
-    if(--a.hp===0)a.stage=a.stage==="run"?"lost":"defeat";
+    if(--a.hp===0){
+      a.stage=a.stage==="run"?"lost":"defeat";
+      a.height=a.vy=a.cool=a.inv=0;
+      a.moving=false;
+    }
   };
   if(a.stage==="run"){
     runTrail(g,a,dt,hurt);
     return g;
   }
   a.moving=Math.abs(input.x)>.15;
+  if(a.moving)a.left=input.x<0;
   a.x=Math.max(.06,Math.min(.74,a.x+input.x*dt*.54));
   const period=a.boss>6?2.3:1.85;
   const old=a.cycle;
@@ -3059,7 +3071,7 @@ function starTrial(g:Game,p:Actor,input:Stick,dt:number){
     if(Math.abs(a.shot-a.x)<.045&&a.height<.38)hurt();
   }
   if(a.hp&&action&&!a.cool&&a.height<.25){
-    a.cool=.42;
+    a.left=false;a.cool=.42;
     if(a.x>.53&&--a.boss===0){rememberCat(2);a.stage="won";}
   }
   return g;

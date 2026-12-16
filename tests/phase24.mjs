@@ -19,7 +19,7 @@ function press(){step({interact:true})}
 for(let i=0;i<400&&!g.trial;i++)step({x:-1});
 assert.equal(g.trial?.stage,"shrine");
 press();assert.equal(g.trial.stage,"shrine");
-for(let i=0;i<65;i++)step({x:1});
+for(let i=0;i<130;i++)step({x:1});
 for(let i=0;i<4;i++)press();
 assert.equal(g.trial.stage,"run");
 while(g.trial.stage==="run")step();

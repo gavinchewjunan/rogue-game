@@ -1732,7 +1732,7 @@ function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
       talk:talks[a.line]!,lost:line("星轨中断 · E 重试","Trail lost · E to retry"),
       ready:line("星轨已通关 · E 挑战哈基米　R 无尽跑酷","E · Duel Hajimi     R · Endless run"),
       result:line("无尽星轨 · ","Endless · ")+a.score+line(" 分　纪录 "," pts · Best ")+a.best+"   +"+a.reward+line(" 金币"," gold"),
-      defeat:line("再试一次喵？ E 重新挑战","Another round? E to retry"),
+      defeat:line("挑战失败 · E 重试　Esc 回港","E to retry · Esc to return"),
       won:line("哈基米已解锁！回港后可在换角大厅使用","Hajimi unlocked! Visit the Guild to switch.")
     };
     text(caption[a.stage]!,h*.14,19);
@@ -1750,7 +1750,7 @@ function trialScene(c:CanvasRenderingContext2D,g:Game,w:number,h:number){
     if(a.stage==="won"||a.stage==="ready")catSprite(c,bw*.45-pan,ground,s*1.4,0,t*4%4,true);
   }
   c.save();if(a.inv)c.globalAlpha=.6+.25*Math.cos(t*32);
-  drawGlyph(c,"player",p.classId,heroX,ground-s*.39-a.height*bh*.48,s,p.rank,t,1-a.cool/.42,"melee",a.cool>0?"attack":a.moving||run?"run":"idle",false);
+  drawGlyph(c,"player",p.classId,heroX,ground-s*.39-a.height*bh*.48,s,p.rank,t,1-a.cool/.42,"melee",a.cool>0?"attack":a.moving||run?"run":"idle",a.left&&a.cool<=0);
   c.restore();
 }
 
@@ -2906,13 +2906,15 @@ export function RogueGame() {
     let last = performance.now();
     let acc = 0;
     const release = () => {
-      down.clear();
+      down.clear();exitStar.current=endlessStar.current=false;
       stickRef.current = { awaken:false, x:0, y:0, pointer:false, skill:null, dodge:false, interact:false, toggleMode:false };
       last = performance.now();
     };
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", release);
     const loop = (now: number) => {
+      // A failed paint must not strand the exit control without another frame.
+      raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const g = gameRef.current;
@@ -2937,8 +2939,12 @@ export function RogueGame() {
         if(g.trial?.endless&&(g.gold!==next.gold||next.trial?.stage!==g.trial.stage)){
           const ok=saveProgress(next);setSaveFailed(!ok);if(ok)setHasSave(true);
         }
-        if(next.trial?.stage!==g.trial?.stage){
-          down.clear();
+        const trialChanged=next.trial?.stage!==g.trial?.stage;
+        if(trialChanged){
+          release();
+          setGearOpen(false);
+          previousPlayerSample=null;
+          playerMotionUntil=0;
           if(next.trial?.stage==="won")setCatUnlocked(true);
         }
         if(g.fork?.travel&&!next.fork){
@@ -2957,12 +2963,11 @@ export function RogueGame() {
         if (canvas) paint(canvas, next, feedback.current.shake ? next.shake : 0);
         if (feedback.current.sound) playImpact(audio,g,next);
         acc += dt;
-        if (next.draft!==g.draft || next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
+        if (trialChanged || next.draft!==g.draft || next.over || next.talking!==g.talking || next.resident!==g.resident || next.room?.id!==g.room?.id || next.shopOpen !== g.shopOpen || next.shopNear !== g.shopNear || next.focus !== g.focus || next.place !== g.place || next.rest !== g.rest || next.wave !== g.wave || next.floor !== g.floor || acc > 0.12) {
           acc = 0;
           setGame(next);
         }
       }
-      raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -3094,7 +3099,7 @@ export function RogueGame() {
           <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"} · Esc</button>
           {["run","duel"].includes(game.trial.stage)&&<button className="touch-none rounded bg-violet-700 px-4 py-2" onPointerDown={()=>{stickRef.current.dodge=true}}>{lang==="zh"?"跳跃":"Jump"} · Space</button>}
           {["ready","result","won","defeat"].includes(game.trial.stage)&&<button className="rounded bg-violet-700 px-3 py-2" onClick={()=>{endlessStar.current=true}}>{lang==="zh"?"无尽跑酷":"Endless"} · R</button>}
-          {game.trial.stage!=="run"&&<button className="rounded bg-amber-200 px-4 py-2 text-black" onClick={()=>{stickRef.current.interact=true}}>{game.trial.stage==="ready"?(lang==="zh"?"挑战":"Duel"):game.trial.stage==="result"?(lang==="zh"?"返回":"Back"):game.trial.stage==="duel"?(lang==="zh"?"攻击":"Hit"):(lang==="zh"?"互动":"Action")} · E</button>}
+          {game.trial.stage!=="run"&&<button className="rounded bg-amber-200 px-4 py-2 text-black" onClick={()=>{stickRef.current.interact=true}}>{game.trial.stage==="defeat"?(lang==="zh"?"重试":"Retry"):game.trial.stage==="ready"?(lang==="zh"?"挑战":"Duel"):game.trial.stage==="result"?(lang==="zh"?"返回":"Back"):game.trial.stage==="duel"?(lang==="zh"?"攻击":"Hit"):(lang==="zh"?"互动":"Action")} · E</button>}
         </div>}
         {game?.room && !game.focus && !game.shopOpen && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2">

@@ -19,7 +19,7 @@ function press(){step({interact:true})}
 function visit(){
  for(let i=0;i<450&&!g.trial;i++)step({x:-1});
  assert.equal(g.trial.stage,"shrine");
- for(let i=0;i<65;i++)step({x:1});
+ for(let i=0;i<130;i++)step({x:1});
  press();
 }
 function jump(){

@@ -31,7 +31,7 @@ function tools(c:Brush){
   return {dot,shape,bar,glow};
 }
 // Paint the distant bank once per weather change.
-export type PierArt={astral?:CanvasImageSource;grips?:CanvasImageSource;lure?:CanvasImageSource;shore?:CanvasImageSource;fish?:CanvasImageSource};
+export type PierArt={zoom?:boolean;spool?:CanvasImageSource;parts?:CanvasImageSource;gear?:CanvasImageSource;wheel?:CanvasImageSource;astral?:CanvasImageSource;grips?:CanvasImageSource;lure?:CanvasImageSource;shore?:CanvasImageSource;fish?:CanvasImageSource};
 export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
   if(art.shore){
     c.save();c.drawImage(art.shore,0,0,800,450);
@@ -186,21 +186,23 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   const weight=fight?ease(age/.36):0;
   const [dx,dy,twist]=flourish(rig.hero,lift,flight?flick*(1-air):0,tug);
   const follow=flight?flick*(1-air):0;
-  const mage=rig.hero==="wizard"?art.astral:undefined;
-  const x=(mage?210:132)+dx+shift*weight-52*lift+12*follow-23*tug+sin(t*2)*2;
-  const y=(mage?265:317)+dy+liftY*weight-29*lift-32*tug-33*jump+sin(t*2.2)*3;
-  // A longer blank points out over the water. Only foreshorten during the
-  // overhead cast, hook set and final lift, never when paying out line.
-  const span=(mage?495:530)-227*lift-74*tug-98*jump;
-  const bend=(fight?32+tension*109+sin(t*15)*4:bite?102:hook?90:30)+lift*34;
-  const aim=-.545+twist-lift*.96+follow*.18-tug*.24+pitch*weight*.66-jump*.19;
-  const angle=Math.max(-1.50,aim,-Math.asin(Math.min(1,(y+bend-21)/span)));
-  const tx=x+span*cos(angle),ty=y+span*sin(angle)+bend;
+  const mage=art.gear&&art.spool&&art.parts&&art.astral;
+  const x=(mage?253:132)+dx+shift*weight*.55-52*lift+12*follow-23*tug+sin(t*2)*2;
+  const y=(mage?311:317)+dy+liftY*weight-29*lift-17*tug-10*jump+sin(t*2.2)*3;
+  // Aim into the centre of the river. Perspective shortens the projected blank.
+  const pullIn=(fight||won)?progress:0;
+  // A supple tip bends more than the stiffer butt.
+  const flex=15+weight*(11+23*tension)+8*Number(bite)+4*tug;
+  const bend=7+flex*.85;
+  const tx=387+3*sin(2*t)+pitch*21-96*lift+12*follow-7*tug-10*jump;
+  const ty=29+pullIn*11+sin(3*t)*2+Number(bite)*11-10*tug+4*lift+twist*8;
+  const ax=tx-x-flex,ay=ty-y-bend;
+  const angle=Math.atan2(ay,ax);
   const wet=phase==="wait"||bite||hook||fight;
-  const target=643-(fight||won?progress*204:0)+(fight?sin(t*3)*18:sin(t)*5);
-  const bx=flight?tx+(target-tx)*air-27*lift+31*sin(air*Math.PI):wet||won?target+jump*36:tx+9*sin(t*1.6);
-  const by=flight?ty+(1-air)*77+(276-ty)*air-122*sin(air*Math.PI):
-    wet||won?275+sin(t*4)*3+(bite?19:0)+progress*36-jump*150-93*sin(jump*Math.PI):ty+77;
+  const target=tx+24+3*sin(t*1.7);
+  const bx=flight?tx+(target-tx)*air-27*lift+31*sin(air*Math.PI):wet||won?target+jump*6:tx+9*sin(t*1.6);
+  const by=flight?ty+(1-air)*77+(239-ty)*air-122*sin(air*Math.PI):
+    wet||won?239+sin(t*4)*3+(bite?19:0)+progress*20-jump*150-93*sin(jump*Math.PI):ty+77;
   if(wet||won){
     const fy=won?310:by;
     for(let i=0;i<3;i++)ring(bx,fy,(t*1.05+i/3)%1,fight?68:39);
@@ -232,14 +234,14 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     shape("#ffffe3",px-size,py,px-1,py-1,px,py-size*1.4,px+1,py-1,px+size,py,px+1,py+1,px,py+size*1.4,px-1,py+1);
   }
   function station(u:number){
-    const theta=Math.atan2(span*sin(angle)+bend*2*u,span*cos(angle));
-    return {px:x+span*cos(angle)*u,py:y+span*sin(angle)*u+bend*u*u,theta,w:8.1-6.5*u};
+    const theta=Math.atan2(ay+3*bend*u*u,ax+3*flex*u*u);
+    return {px:x+ax*u+flex*u*u*u,py:y+ay*u+bend*u*u*u,theta,w:.76+6.9*(1-u)**1.7};
   }
   function strip(a:number,b:number,top:number,base:number,col:string){
     c.fillStyle=col;c.beginPath();
     for(const side of [top,base]){
-      for(let j=0;j<=18;j++){
-        const u=a+(b-a)*(side===top?j:18-j)/18;
+      for(let j=0;j<=64;j++){
+        const u=a+(b-a)*(side===top?j:64-j)/64;
         const {px,py,theta,w}=station(u);
         c.lineTo(px-sin(theta)*side*w,py+cos(theta)*side*w);
       }
@@ -251,31 +253,51 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   strip(mage?0:.10,1,.25,.88,"#071627a0");
   strip(mage?0:.10,1,-.7,-.5,"#ffdb8b");
   strip(mage?0:.10,1,-.39,-.16,"#dbfff59e");
-  const guides=[.31,.465,.605,.73,.84,.93,1];
-  for(const u of [.245,.26,.275,.36,.375,.39,.405,.42,.52,.535,.55,.66,.675]){
-    const {px,py,theta,w}=station(u);
-    c.save();c.translate(px,py);c.rotate(theta);
-    shape("#4d2133",-4,-w,0,-w,5,w,1,w);
-    shape("#e9b453",-3,-w,-1,-w,4,w,2,w);
-    c.restore();
+  const guides=[.49,.66,.797,.909,1];
+  if(art.gear){
+    for(let j=0;j<16;j++){
+      const u=.104+.896*j/54, v=u+.896/54;
+      const p=station(u),q=station(v);
+      c.save();c.translate(p.px,p.py);c.rotate(p.theta);
+      c.drawImage(art.gear,7+j*28,144,30,106,-.3,-13.25,Math.hypot(q.px-p.px,q.py-p.py)+.85,26.5);c.restore();
+    }
   }
+  // Near the grip the larger stripping guide gathers line from the spool.
+  // Small running guides follow the local tangent; the tip-top ends the blank.
   const eyes:{x:number;y:number}[]=[];
   for(const u of guides){
-    const {px,py,theta,w}=station(u);
-    const scale=.93-.37*u,off=w+7*scale;
-    eyes.push({x:px-sin(theta)*off,y:py+cos(theta)*off});
-    c.save();c.translate(px,py);c.rotate(theta);
-    shape(ink,-9*scale,0,0,off+3,9*scale,0);
-    shape(gold,-6*scale,1,0,off+1,6*scale,1);
-    for(const [radius,width,col] of [[4.8,3.2,ink],[4.5,1.5,gold]] as const){
-      c.beginPath();c.ellipse(0,off,radius*scale,radius*scale,0,0,tau);c.strokeStyle=col;c.lineWidth=width;c.stroke();
+    const {px,py,theta,w}=station(u),tip=u===1;
+    const r=tip?2.05:1.4+10*(1-u)**1.65;
+    const off=tip?1.55:w+r*2.08,lead=tip?1.65:0;
+    eyes.push({x:px+cos(theta)*lead-sin(theta)*off,y:py+sin(theta)*lead+cos(theta)*off});
+    c.save();c.translate(px,py);c.rotate(theta);c.lineCap="round";
+    const l=tip?6:4.2+2*r;
+    const metal=c.createLinearGradient(0,-w-1,0,w+1);
+    ["#392039","#ffeaac","#bc884e","#563040"].forEach((col,j)=>metal.addColorStop(j/3,col));
+    if(!tip){
+      c.beginPath();c.moveTo(-l*.52,w*.75);c.quadraticCurveTo(-r,w+1,-.45*r,off-r*.5);
+      c.moveTo(.22*r,w);c.lineTo(0,off-r*.65);
+      c.strokeStyle="#221a33";c.lineWidth=1.9;c.stroke();
+      c.strokeStyle="#efc17e";c.lineWidth=.74;c.stroke();
     }
-    c.restore();
+    const h=w+.32;
+    bar(-l,-h,l,h*2,"#24182d");
+    c.fillStyle=metal;c.fillRect(-l+.35,-h,l-.5,2*h);
+    if(!tip){
+      bar(-l+1,-h,l-2,2*h,"#301b42");
+      bar(-l+1,-h*.61,l-2,h*.43,"#805782");
+    }
+    c.translate(lead,off);
+    c.beginPath();c.ellipse(0,0,r*(tip?.85:.59),r,0,0,tau);
+    c.strokeStyle="#211932";c.lineWidth=tip?1.85:1.7;c.stroke();
+    c.strokeStyle="#e8b877";c.lineWidth=.72;c.stroke();
+    c.beginPath();c.ellipse(0,0,r*(tip?.85:.59),r,0,Math.PI,Math.PI*1.65);
+    c.strokeStyle="#fff2bf";c.lineWidth=.68;c.stroke();c.restore();
   }
   const end=eyes[eyes.length-1]!;
   // Silk pays out through the guides. Tight lines have much less sag.
   const floatY=by-(won?0:wet?14:17);
-  const sag=won?4:fight?3+(1-tension)*22:hook?6:flight?18+sin(air*Math.PI)*18:wet?31:7;
+  const sag=flight?18+sin(air*Math.PI)*18:wet?3:6;
   const cx=(end.x+bx)/2+(wet||won?0:sin(4*t)*9),cy=(end.y+floatY)/2+sag;
   const spool=mage?astralFrame(rig,angle):reelFrame(rig,angle);
   c.beginPath();c.moveTo(x+spool.lineX,y+spool.lineY);
@@ -284,44 +306,27 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   c.lineCap="round";c.lineJoin="round";
   const silk=c.createLinearGradient(end.x,end.y,bx,floatY);
   silk.addColorStop(0,"#ffecad");silk.addColorStop(.4,ice);silk.addColorStop(1,"#fffbd5");
-  c.strokeStyle="#032839d9";c.lineWidth=3.25;c.stroke();
-  c.strokeStyle=silk;c.lineWidth=1.55;c.stroke();
-  if(fx){
+  c.strokeStyle="#10213fc9";c.lineWidth=1.96;c.stroke();
+  c.strokeStyle=silk;c.lineWidth=.88;c.stroke();
+  if(fx&&!fight){
     for(let i=0;i<3;i++){
       const u=(i/3+1+((t*.25-rig.turn/tau)%1))%1,v=1-u;
       glint(v*v*end.x+2*u*v*cx+u*u*bx,v*v*end.y+2*u*v*cy+u*u*floatY,
         (fight?3.5:2.8)*sin(u*Math.PI));
     }
   }
-  const collar=.21;
-  for(const u of [collar,...guides]){
-    const {px,py,theta,w}=station(u),r=w+1.6;
-    c.save();c.translate(px,py);c.rotate(theta);
-    const len=u===collar?12:3+w*.7;
-    bar(-len,-r-1,len*2,2*r+2,ink);
-    bar(1-len,-r,2*len-2,2*r,"#914623");
-    bar(1-len,-r,2*len-2,r*.85,gold);
-    bar(1-len,1-r,2*len-2,1.4,"#fffcca");
-    for(const dx of [2-len,len-3])bar(dx,-r,1.4,r*2,"#ffd676");
-    if(u<.47){
-      const d=u===collar?17:8;
-      if(d>10){
-        for(const side of [-1,1]){
-          c.save();c.scale(1,side);
-          shape(ink,-14,1,-13,-9,-2,-14,23,-16,11,-6,-3,-1);
-          shape(gold,-12,0,-11,-8,-2,-12,20,-14,9,-6,-3,-1);
-          shape("#a15823",-8,-4,1,-10,14,-12,7,-8);
-          shape("#fff3b1",-9,-8,-3,-12,19,-14,-1,-10);
-          c.restore();
-        }
+  // Light ticks travel from the fish to the roller in response to line travel.
+  if(fight){
+    const track=[{x:bx,y:floatY},...eyes.slice().reverse(),{x:x+spool.lineX,y:y+spool.lineY}];
+    let passed=0;
+    for(let i=1;i<track.length;i++){
+      const p=track[i-1]!,q=track[i]!,len=Math.hypot(q.x-p.x,q.y-p.y);
+      for(let k=(progress*580-passed%51+51)%51;k<len;k+=51){
+        const u=k/len,v=i===1?2*sag*u*(1-u):0;
+        dot(p.x+(q.x-p.x)*u,p.y+(q.y-p.y)*u+v,1,1,"#fffcc8");
       }
-      shape(ink,-d,0,0,-r-2,d,0,0,r+2);
-      shape(gold,2-d,0,0,-r,d-2,0,0,r);
-      shape("#075778",4-d,0,0,2-r,d-4,0,0,r-2);
-      shape("#43e9ee",4-d,0,0,2-r,d-4,0,0,1);
-      glint(-2,-2,5*Math.max(0,sin(t*3+u*12))**4);
+      passed+=len;
     }
-    c.restore();
   }
   if(!won){
     
@@ -388,10 +393,10 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     for(let i=0;i<4;i++)shape("#12244270",-9+i*10,-17,-2+i*10,-16,-4+i*10,4);
     dot(-25,-5,6,6,"#141828");dot(-27,-7,2,2,"white");}c.restore();
   }
-  if(fight&&a)lineMeter(c,tx,ty,bx,by,a,rig.zh);
+  if(fight&&a&&!art.zoom)lineMeter(c,tx,ty,bx,by,a,rig.zh);
   if(mage||art.grips){
-    const reach=hook?ease(age/.36):fight?1:won||phase==="lost"||phase==="snap"?1-ease(age/.34):0;
-    if(mage)astralHands(c,rig,mage,x,y,angle,reach,hook?age>.045:reach>0);
+    const reach=hook?ease(age/.43):fight?1:won||phase==="lost"||phase==="snap"?1-ease(age/.34):0;
+    if(mage)astralHands(c,rig,mage,art.gear!,art.parts!,art.spool!,x,y,angle,reach,hook?age>.045:reach>0,wet||won?progress:1-air);
     else if(art.grips)hands(c,rig,art.grips,x,y,angle,reach,t);
     c.restore();return;
   }

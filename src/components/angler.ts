@@ -29,9 +29,8 @@ const styles:Record<ClassId,Motion>={
 };
 export function drive(r:Rig,s:Cast|null,held:boolean,dt:number){
   const style=styles[r.hero],f=s?.phase==="fight",pull=f&&held;
-  const surge=(s?.force??0)>15;
   const pulse=r.hero==="hajimi"?.38*cos(2*r.turn):r.hero==="berserker"?.27*sin(r.turn):.09*sin(r.turn);
-  const target=f?(pull?style.rpm*tau/60*(1+pulse):surge?-5.1:-2.7):0;
+  const target=f?(pull?style.rpm*tau/60*(1+pulse):0):0;
   r.speed+=(target-r.speed)*(1-Math.exp(-dt*19));
   r.turn=(r.turn+r.speed*dt)%tau;
   r.grip+=(Number(pull)-r.grip)*(1-Math.exp(-dt*12));
@@ -103,7 +102,7 @@ export function hands(c:Ctx,r:Rig,grips:CanvasImageSource,x:number,y:number,angl
 
 export function lineMeter(c:Ctx,tx:number,ty:number,bx:number,by:number,s:Cast,zh:boolean){
   const value=Math.min(100,Math.max(0,s.tension)),progress=Math.min(100,Math.max(0,s.progress));
-  const x=Math.round(Math.max(tx,bx)+29),y=Math.round(Math.min(300,Math.max(95,(ty+by)/2-55)));
+  const x=Math.round(Math.min(703,Math.max(tx,bx)+48)),y=Math.round(Math.min(300,Math.max(95,(ty+by)/2-55)));
   c.save();c.translate(x,y);c.fillStyle="#081326df";c.strokeStyle="#ffdb91";c.lineWidth=1.6;
   c.beginPath();c.roundRect(-8,-28,96,160,12);c.fill();c.stroke();
   c.font="bold 15px system-ui";c.textAlign="center";c.fillStyle="#ffe6b2";
@@ -136,46 +135,110 @@ export function flourish(hero:ClassId,wind:number,throwing:number,hook:number){
 
 // Keep the guide and the start of the fishing line on the same rotating bail.
 export function astralFrame(r:Rig,angle:number){
-  const a=angle+.45,s=sin(a),c=cos(a);
-  const hubX=17*c-136*s,hubY=17*s+136*c;
-  const spin=2*r.turn+2.33;
-  const u=44+39*cos(spin),v=-60+24*sin(spin)-23;
-  return {a,hubX,hubY,spin,lineX:hubX+u*c-v*s,lineY:hubY+u*s+v*c};
+ const u=82,v=34;
+ return {lineX:u*cos(angle)-v*sin(angle),lineY:u*sin(angle)+v*cos(angle)};
 }
-export function astralHands(c:Ctx,r:Rig,sheet:CanvasImageSource,x:number,y:number,angle:number,reach:number,tight:boolean){
-  const {a,hubX:h,hubY:k,lineX:gx,lineY:gy,spin}=astralFrame(r,angle);
-  c.save();c.translate(x,y);c.lineCap="round";c.imageSmoothingEnabled=true;
-  function brass(ax:number,ay:number,bx:number,by:number,w:number){
-    c.beginPath();c.moveTo(ax,ay);c.lineTo(bx,by);
-    for(const [width,col] of [[w+2,"#66394c"],[w,"#c68c68"],[w*.55,"#ffe2ae"]] as const){
-      c.lineWidth=width;c.strokeStyle=col;c.stroke();
-    }
-  }
-  function stud(px:number,py:number,size:number){
-    c.beginPath();c.arc(px,py,size,0,tau);c.fillStyle="#eabd88";c.fill();
-    c.strokeStyle="#734455";c.lineWidth=1;c.stroke();
-    c.beginPath();c.arc(px-1,py-1,size*.42,0,tau);c.fillStyle="#fff4d2";c.fill();
-  }
-  c.save();c.rotate(a);brass(0,0,4,18,10);
-  c.drawImage(sheet,550,319,300,317,-46,-.5,154,163);
+export function astralHands(c:Ctx,r:Rig,sheet:CanvasImageSource,gear:CanvasImageSource,parts:CanvasImageSource,spoolArt:CanvasImageSource,x:number,y:number,a:number,reach:number,tight:boolean,amount:number){
+ const ink="#291d32",gold="#dfae65",light="#fff1bc",z=r.turn;
+ c.save();c.translate(x,y);c.rotate(a);c.lineCap="round";
+ function stroke(ax:number,ay:number,bx:number,by:number,w:number,col:string){
+  c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(ax,ay);c.lineTo(bx,by);c.stroke();
+ }
+ function ring(x:number,y:number,w:number,h:number,col:string){
+  c.fillStyle=col;c.beginPath();c.ellipse(x,y,w,h,0,0,tau);c.fill();
+ }
+ function barrel(x:number,y:number,w:number,h:number,palette:string[]){
+  const g=c.createLinearGradient(0,y-h,0,y+h);
+  palette.forEach((v,i)=>g.addColorStop(i/(palette.length-1),v));
+  c.beginPath();c.roundRect(x,y-h,w,2*h,Math.min(5,w/2));c.fillStyle=g;c.fill();c.lineWidth=1.4;c.strokeStyle=ink;c.stroke();
+ }
+ const gilt=["#8c483a","#ffe6a3","#fff9d1","#efbf70","#a56847","#603543"],carbon=["#18182f","#676288","#363551","#131529","#363148"],cork=["#a55e37","#ffe1a9","#e9ac65","#b46837","#703725"];
+ barrel(-204,0,235,12,carbon);barrel(-210,0,98,15,cork);
+ barrel(-217,0,14,17,carbon);barrel(-208,0,5,16,gilt);
+ // Hardware painted in one palette. Anchor every arm to its two actual bearings.
+ function link(ax:number,ay:number,bx:number,by:number,second=false){
+  const length=Math.hypot(bx-ax,by-ay);
+  c.save();c.translate(ax,ay);c.rotate(Math.atan2(by-ay,bx-ax));
+  if(second)c.drawImage(parts,64,288,1396,157,-length*.054,-6.8,length*1.108,14.5);
+  else c.drawImage(parts,62,18,1410,214,-length*.071,-9,length*1.142,18);
   c.restore();
-  const side=cos(spin);
-  const bx=h+(44+44*side)*cos(a)+42*sin(a),by=k+(44+44*side)*sin(a)-42*cos(a);
-  c.beginPath();c.moveTo(bx,by);c.quadraticCurveTo(gx+23*cos(spin),gy-12*sin(spin),gx,gy);
-  c.strokeStyle="#734359";c.lineWidth=4;c.stroke();c.strokeStyle="#fbd8a2";c.lineWidth=2;c.stroke();
-  stud(gx,gy,3);stud(bx,by,4);
-  c.save();c.rotate(angle+.78);
-  if(tight)c.drawImage(sheet,0,319,410,313,-383,-28,422,322);
-  else c.drawImage(sheet,0,0,410,311,-389,-25,422,320);
-  c.restore();
-  const turn=r.turn,px=h+58,py=k+8;
-  const ex=px+28*cos(turn),ey=py+38*sin(turn),nx=ex+36,ny=ey+11*sin(turn);
-  brass(h,k,px,py,10);brass(px,py,ex,ey,7);brass(ex,ey,nx,ny,6);
-  stud(h,k,8);stud(px,py,5);stud(ex,ey,4);stud(nx,ny,7);
-  if(reach>0){
-    c.translate(nx+432*(1-reach),ny+253*(1-reach));
-    c.rotate(.31+.13*sin(turn));
-    c.drawImage(sheet,560,0,400,312,-49,-175,526,410);
-  }
-  c.restore();
+ }
+ // The foot supports the housing at two points, behind the rotor.
+ for(const [width,color] of [[11,ink],[9,"#a37243"],[8,"#fff0ba"],[6,"#57386b"]] as const){
+  c.beginPath();c.moveTo(20,8);c.bezierCurveTo(15,27,-8,23,-6,59);
+  c.lineWidth=width;c.strokeStyle=color;c.stroke();
+ }
+ c.drawImage(parts,104,487,1320,250,-12,-14,60,28);
+ const off=2.1*sin(amount*22),rad=16+amount*6.6;
+ const left=43+off,right=67+off,entry=55+off+8*sin(22*amount),rim=70-rad;
+ // Wide rotor skirt, short recessed spool and drag cap share one axis.
+ barrel(2,70,41,23,carbon);
+ barrel(19,70,17,28,carbon);
+ barrel(29,70,4,28,gilt);
+ c.drawImage(spoolArt,134,151,243,308,18,49,20,42);
+ c.drawImage(spoolArt,524,109,616,412,left-1,rim,26,rad*2);
+ c.drawImage(spoolArt,134,0,388,632,17+off,41,27,58);
+ c.drawImage(spoolArt,1154,0,236,632,right-1,41,16,58);
+ for(let j=0;j<6;j++){
+   const v=(amount*10+j/6)%1;
+   stroke(left+1,70-rad*cos(v*PI),right-1,70-rad*cos(v*PI)+.35,.55,"#fff7f288");
+ }
+ // A short arched bail starts at the rotor shoulder rather than the crank.
+ c.save();c.translate(27,47);c.rotate(.012);
+ c.drawImage(spoolArt,0,636,1536,382,-2.4,-27,62.5,32);
+ c.restore();
+ ring(27,47,5,5,ink);ring(27,47,4,4,gold);ring(27,47,2.5,2.5,"#453570");
+ stroke(82,34,entry,rim,2.6,"#493454");stroke(82,34,entry,rim,1.32,"#fff7dc");
+ stroke(entry,rim,entry+1,70+rad-1,1,"#fffbe8");
+ const travel=amount*44%1;
+ ring(82+(entry-82)*travel,34+(rim-34)*travel,1.2,1.2,light);
+ c.save();c.rotate(.78);c.scale(.65,.65);
+ if(r.hero==="archer")c.translate(tight?-54:-49,0);
+ const fabric=["#213587","#354521","#56418b","#2e1c41","#e6d7cf","#882431","#18285c","#682c90"][styles[r.hero].cell]!;
+ // Continue the forearm behind the painted cuff, past the viewport edge.
+ stroke(-258,161,-690,356,113,ink);stroke(-258,161,-690,356,106,fabric);
+ stroke(-294,196,-465,614,142,ink);stroke(-294,196,-465,614,136,fabric);
+ stroke(-245,238,-410,640,7,gold);
+ if(tight)c.drawImage(sheet,0,319,410,313,-383,-28,422,322);
+ else c.drawImage(sheet,0,0,410,311,-389,-25,422,320);
+ c.restore();
+ // Project a circular crank around a fixed drive shaft. The crank does not
+ // reverse while the drag slips.
+ // Round side cover. Project a short drive shaft toward the camera.
+ ring(1,70,32,32,ink);ring(1,70,30.5,30.5,gold);
+ c.save();c.beginPath();c.arc(1,70,30,0,tau);c.clip();
+ c.drawImage(gear,553,392,500,500,-31,38,64,64);c.restore();
+ const px=1,py=112,nx=px+29*cos(z),ny=py+18*sin(z);
+ link(1,70,px,py,true);
+ ring(1,70,5,5,"#99623f");ring(1,70,4,4,gold);ring(0,69,2,2,light);
+ link(px,py,nx,ny);
+ const kx=nx+9,ky=ny+29;
+ stroke(nx,ny,kx,ky,7,ink);stroke(nx,ny,kx,ky,4,gold);
+ c.translate(kx,ky);c.rotate(-a);
+ c.save();c.rotate(a+Math.atan2(29,9));
+ c.drawImage(parts,390,767,664,244,-26,-10,42,20);c.restore();
+ if(reach>0){
+  c.translate(386*(1-reach),207*(1-reach)+23*sin(PI*reach));
+  c.rotate(.55+.08*sin(z));c.scale(.61,.61);
+  stroke(326,129,620,462,145,ink);stroke(326,129,620,462,138,fabric);
+  stroke(292,172,580,508,6,gold);
+  // The transparent cutout follows the negative space between thumb and index.
+  const gaps:Record<ClassId,number[][]>={
+   wizard:[[0, 76], [33, 73], [50, 63], [60, 58], [85, 59], [85, 72], [61, 75], [48, 80], [42, 88], [47, 95], [67, 106], [0, 111]],
+   archer:[[0,28],[41,28],[38,37],[62,39],[48,43],[39,48],[40,56],[47,64],[0,68]],
+   knight:[[0, 73], [30, 70], [47, 60], [79, 57], [78, 72], [61, 75], [50, 79], [43, 89], [53, 99], [70, 111], [0, 112]],
+   assassin:[[0, 77], [31, 75], [56, 59], [86, 60], [84, 73], [65, 75], [49, 81], [42, 89], [53, 98], [70, 108], [0, 111]],
+   cleric:[[0, 77], [34, 75], [57, 62], [88, 61], [84, 72], [64, 74], [48, 81], [43, 87], [48, 94], [70, 105], [0, 111]],
+   berserker:[[0, 76], [31, 74], [60, 61], [87, 61], [84, 72], [64, 74], [51, 80], [44, 94], [50, 104], [72, 115], [0, 118]],
+   fatfish:[[0, 76], [35, 72], [59, 61], [88, 61], [84, 72], [60, 76], [45, 82], [41, 89], [49, 98], [70, 108], [0, 111]],
+   hajimi:[[0, 78], [30, 71], [40, 69], [60, 59], [88, 59], [84, 72], [61, 75], [42, 85], [42, 88], [60, 101], [75, 106], [0, 111]],
+  };
+  const bow=r.hero==="archer";
+  c.scale(1.315,1.315);c.translate(bow?-36:-48,bow?-46:-79);
+  c.beginPath();c.rect(-1,-51,402,314);
+  gaps[r.hero].forEach(([u,v],i)=>i?c.lineTo(u!,v!):c.moveTo(u!,v!));
+  c.closePath();c.clip("evenodd");
+  c.drawImage(sheet,560,0,400,312,0,-50,400,312);
+ }
+ c.restore();
 }

@@ -1,4 +1,4 @@
-import {drive,rig} from "./angler";
+import {drive,rig,lineMeter} from "./angler";
 import {bank,paintRiver,type PierArt} from "./river";
 import {useEffect,useRef,useState} from "react";
 import {dockAction,type Game} from "../game/dungeon";
@@ -19,16 +19,27 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
   const a=view,active=a&&["cast","hook","bite","wait","fight"].includes(a.phase);
   const canvas=useRef<HTMLCanvasElement>(null),lastFrame=useRef<Cast|null>(null);
   const time=useRef(0),age=useRef(0);
+  const [wide,setWide]=useState(true);
+  const [zoom,setZoom]=useState(0);
   const [art,setArt]=useState<PierArt>({});
   useEffect(()=>{
     let live=true;
-    for(const [key,src] of [["shore","tidebank"],["lure","tidelure"],["grips","fine-grips"],["astral","astral-grip"],["fish","tidefish"]] as const){
+    for(const [key,src] of [["shore","tidebank"],["lure","tidelure"],["grips","fine-grips"],["parts","tackle/parts"],["spool","tackle/spool"],["gear","tackle/gear"],["fish","tidefish"]] as const){
       const image=new Image();
       image.onload=()=>{if(live&&image.naturalWidth)setArt(old=>({...old,[key]:image}))};
       image.src="/"+src+".webp";
     }
     return ()=>{live=false};
   },[]);
+  useEffect(()=>{
+    let live=true;
+    setArt(old=>({...old,astral:undefined}));
+
+    const img=new Image();
+    img.onload=()=>{if(live)setArt(old=>({...old,astral:img}))};
+    img.src=p.classId==="wizard"?"/astral-grip.webp":"/tackle/"+p.classId+".webp";
+    return ()=>{live=false};
+  },[p.classId]);
   const cycle=useRef(rig(p.classId,zh));
   const sky=useRef<HTMLCanvasElement|null>(null);
   useEffect(()=>{
@@ -39,6 +50,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
   },[weather.phase,weather.rain,art.shore]);
   const [first,setFirst]=useState(false),[failed,setFailed]=useState(false);
   function start(){
+    if(!wide)setWide(true);
     if(current.current||paused()||(lastFrame.current?.phase==="land"&&age.current<.88))return;
     act(g=>{
       const next=dockAction(g,0,2);
@@ -82,7 +94,15 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
         if(cycle.current.hero!==p.classId)cycle.current=rig(p.classId,zh);
         cycle.current.zh=zh;
         drive(cycle.current,s,held.current,dt);
-        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full,art,cycle.current);
+        const focus=wide&&s?.phase!=="cast"&&(s||!lastFrame.current)?zoom:0;
+        paintRiver(c,sky.current,time.current,s??lastFrame.current,age.current,held.current,weather.rain,weather.phase===3,full,focus?{...art,zoom:true}:art,cycle.current);
+        if(focus&&canvas.current){
+          c.save();c.setTransform(1,0,0,1,0,0);
+          if(focus===1)c.drawImage(canvas.current,390,0,720,405,0,0,1600,900);
+          else c.drawImage(canvas.current,290,324,800,450,0,0,1600,900);
+          c.restore();
+          if(s?.phase==="fight")lineMeter(c,630,110,630,300,s,zh);
+        }
       }
       if(!s)return;
       const old=s.phase;
@@ -114,12 +134,12 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       window.removeEventListener("keydown",down,true);window.removeEventListener("keyup",up);
       window.removeEventListener("blur",release);
     };
-  },[book,zh,p.classId,weather.phase,weather.rain,full,art]);
+  },[book,zh,p.classId,weather.phase,weather.rain,full,art,wide,zoom]);
   const phase=a?.phase,rare=a&&a.rank>0&&phase!=="wait"&&phase!=="cast",color=rare?colors[a.rank]:"#8ce6de";
   const ranks=zh?["普通","稀有","史诗","传奇","神话","隐藏"]:["Common","Rare","Epic","Legend","Mythic","Secret"];
   const result=a&&phase==="land"&&!failed;
   const pct=(n:number)=>Math.round(Math.max(0,Math.min(n,100)))+"%";
-  return <div className="mt-3 space-y-3 text-xs text-amber-100">
+  return <div className={"mt-3 space-y-3 text-xs text-amber-100 "+(wide?"tide-wide":"")}>
     <div className="flex justify-between"><span>◈ {tr("潮汐水域","Tidal waters")} · {(zh?["清晨","白昼","黄昏","深夜"]:["Dawn","Day","Dusk","Night"])[weather.phase]} · {weather.rain?tr("雨","Rain"):tr("晴","Clear")}</span><span>{game.gold} G · {Math.floor(p.stamina)}/{p.maxStamina} {tr("体力","STA")}</span></div>
     <style>{`
     .river-view{position:relative;isolation:isolate;border:2px solid #bd894b;outline:1px solid #593120;outline-offset:2px;border-radius:8px;overflow:hidden;touch-action:none;user-select:none;cursor:pointer;box-shadow:0 0 0 1px #bce2ff32}
@@ -132,7 +152,24 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
     @keyframes tugFlash{to{box-shadow:inset 0 0 25px #ffc05b,0 0 18px #ffc05b88}}
     @media(max-width:700px),(max-height:600px){.river-view canvas{height:auto;aspect-ratio:16/9;object-fit:fill}.river-control{flex-direction:column;gap:6px}.river-control button{width:100%}.river-instrument{padding:5px 9px;bottom:4px}}
     @media(prefers-reduced-motion:reduce){.river-bite{animation:none}}
+    div:has(>div>div>.tide-wide){backdrop-filter:none!important}
+    .tide-wide{position:fixed;inset:0;z-index:10;margin:0!important;background:#091424;isolation:isolate}
+    .tide-wide>*{margin:0!important}
+    .tide-wide>.river-view{position:absolute;inset:0;border:none;outline:none;border-radius:0}
+    .tide-wide>.river-view canvas{width:100%;height:100%;max-height:none;object-fit:contain}
+    .tide-wide>.river-view:after{display:none}
+    .tide-wide>details,.tide-wide>div:first-child,.tide-wide .river-control button{display:none}
+    .tide-wide>.river-control,.tide-tools{position:absolute;top:10px;z-index:3;display:flex;gap:6px}
+    .tide-tools{right:10px}
+    .tide-tools button,.tide-wide>.river-control{background:#10182ce8;border:1px solid #bda36c;border-radius:9px;padding:8px 12px}
+    .tide-wide>.river-control{pointer-events:none;left:10px;min-height:0;max-width:43%}
+    .tide-wide .river-view strong{top:56px}
+    @media(max-width:650px){.tide-wide>.river-control{top:60px;max-width:90%}.tide-tools{font-size:11px}.tide-wide .river-view strong{top:102px}}
     `}</style>
+    {wide?<section className="tide-tools">
+      <button type="button" onClick={()=>setZoom(z=>(z+1)%3)}>{zoom===0?tr("竿梢特写","Tip"):zoom===1?tr("线杯特写","Spool"):tr("返回全景","Wide")}</button>
+      <button type="button" onClick={()=>{held.current=false;setWide(false);setZoom(0)}}>{tr("码头面板","Pier menu")}</button>
+    </section>:<button type="button" className="rounded-lg border px-3 py-2" onClick={()=>setWide(true)}>{tr("全景钓鱼","Panoramic fishing")}</button>}
     <div className={"river-view "+(phase==="bite"&&full?"river-bite":"")}
       onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pull()}}
       onPointerUp={()=>held.current=false} onLostPointerCapture={()=>held.current=false} onPointerCancel={()=>held.current=false}

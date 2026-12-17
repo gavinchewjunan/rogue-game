@@ -78,7 +78,7 @@ export function tick(a:Cast,dt:number,held:boolean,rng=Math.random){
   if(a.tension>=100){a.phase="snap";return}
   if(a.tension<=0||a.elapsed>=32){a.phase="lost";return}
   const safe=a.tension>=22&&a.tension<=80;
-  const speed=held&&safe?(Math.abs(a.tension-52)<12?1.35:1):safe?0:-.55;
+  const speed=held&&safe?(Math.abs(a.tension-52)<12?1.35:1):safe?(a.force>15?-.23:0):-.55;
   a.progress=Math.max(0,a.progress+dt*speed*(35+5*a.rod)/(1+.29*a.rank));
   if(a.progress>=100)a.phase="land";
 }

@@ -60,6 +60,12 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
       age.current=0;cue(192);draw({...current.current});return next;
     });
   }
+  function leaveDock(){
+    if(paused())return;
+    held.current=false;
+    current.current=null;
+    act(g=>g.focus==="dock"?{...g,focus:null}:g);
+  }
   function pull(){
     if(paused())return;
     const s=current.current;
@@ -72,7 +78,14 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
   useEffect(()=>{
     const release=()=>{held.current=false};
     function down(e:KeyboardEvent){
-      if(e.code!=="Space"||paused())return;
+      if(paused())return;
+      if(e.key==="Escape"){
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if(!e.repeat)leaveDock();
+        return;
+      }
+      if(e.code!=="Space")return;
       e.preventDefault();e.stopImmediatePropagation();
       if(!e.repeat)pull();
     }
@@ -169,6 +182,7 @@ export function Tide({game,act,paused,full,cue}:{game:Game;full:boolean;cue:(fre
     {wide?<section className="tide-tools">
       <button type="button" onClick={()=>setZoom(z=>(z+1)%3)}>{zoom===0?tr("竿梢特写","Tip"):zoom===1?tr("线杯特写","Spool"):tr("返回全景","Wide")}</button>
       <button type="button" onClick={()=>{held.current=false;setWide(false);setZoom(0)}}>{tr("码头面板","Pier menu")}</button>
+      <button type="button" onClick={leaveDock}>{tr("回村 · Esc","Village · Esc")}</button>
     </section>:<button type="button" className="rounded-lg border px-3 py-2" onClick={()=>setWide(true)}>{tr("全景钓鱼","Panoramic fishing")}</button>}
     <div className={"river-view "+(phase==="bite"&&full?"river-bite":"")}
       onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);pull()}}

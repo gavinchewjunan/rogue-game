@@ -1,4 +1,4 @@
-import {reelFrame,flourish,hands,lineMeter,pose,type Rig} from "./angler";
+import {astralHands,astralFrame,reelFrame,flourish,hands,lineMeter,pose,type Rig} from "./angler";
 import type { Cast } from "../game/fishing";
 
 const tau=Math.PI*2, sin=Math.sin, cos=Math.cos;
@@ -31,7 +31,7 @@ function tools(c:Brush){
   return {dot,shape,bar,glow};
 }
 // Paint the distant bank once per weather change.
-export type PierArt={grips?:CanvasImageSource;lure?:CanvasImageSource;shore?:CanvasImageSource;fish?:CanvasImageSource};
+export type PierArt={astral?:CanvasImageSource;grips?:CanvasImageSource;lure?:CanvasImageSource;shore?:CanvasImageSource;fish?:CanvasImageSource};
 export function bank(c:Brush,phase:number,rain:boolean,art:PierArt={}){
   if(art.shore){
     c.save();c.drawImage(art.shore,0,0,800,450);
@@ -186,11 +186,12 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   const weight=fight?ease(age/.36):0;
   const [dx,dy,twist]=flourish(rig.hero,lift,flight?flick*(1-air):0,tug);
   const follow=flight?flick*(1-air):0;
-  const x=132+dx+shift*weight-52*lift+12*follow-23*tug+sin(t*2)*2;
-  const y=317+dy+liftY*weight-29*lift-32*tug-33*jump+sin(t*2.2)*3;
+  const mage=rig.hero==="wizard"?art.astral:undefined;
+  const x=(mage?210:132)+dx+shift*weight-52*lift+12*follow-23*tug+sin(t*2)*2;
+  const y=(mage?265:317)+dy+liftY*weight-29*lift-32*tug-33*jump+sin(t*2.2)*3;
   // A longer blank points out over the water. Only foreshorten during the
   // overhead cast, hook set and final lift, never when paying out line.
-  const span=530-227*lift-74*tug-98*jump;
+  const span=(mage?495:530)-227*lift-74*tug-98*jump;
   const bend=(fight?32+tension*109+sin(t*15)*4:bite?102:hook?90:30)+lift*34;
   const aim=-.545+twist-lift*.96+follow*.18-tug*.24+pitch*weight*.66-jump*.19;
   const angle=Math.max(-1.50,aim,-Math.asin(Math.min(1,(y+bend-21)/span)));
@@ -245,11 +246,11 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     }
     c.closePath();c.fill();
   }
-  strip(.10,1,-1.2,1.2,ink);
-  strip(.10,1,-.94,.91,enamel);
-  strip(.10,1,.25,.88,"#071627a0");
-  strip(.10,1,-.7,-.5,"#ffdb8b");
-  strip(.10,1,-.39,-.16,"#dbfff59e");
+  strip(mage?0:.10,1,-1.2,1.2,ink);
+  strip(mage?0:.10,1,-.94,.91,enamel);
+  strip(mage?0:.10,1,.25,.88,"#071627a0");
+  strip(mage?0:.10,1,-.7,-.5,"#ffdb8b");
+  strip(mage?0:.10,1,-.39,-.16,"#dbfff59e");
   const guides=[.31,.465,.605,.73,.84,.93,1];
   for(const u of [.245,.26,.275,.36,.375,.39,.405,.42,.52,.535,.55,.66,.675]){
     const {px,py,theta,w}=station(u);
@@ -276,7 +277,7 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
   const floatY=by-(won?0:wet?14:17);
   const sag=won?4:fight?3+(1-tension)*22:hook?6:flight?18+sin(air*Math.PI)*18:wet?31:7;
   const cx=(end.x+bx)/2+(wet||won?0:sin(4*t)*9),cy=(end.y+floatY)/2+sag;
-  const spool=reelFrame(rig,angle);
+  const spool=mage?astralFrame(rig,angle):reelFrame(rig,angle);
   c.beginPath();c.moveTo(x+spool.lineX,y+spool.lineY);
   for(const eye of eyes)c.lineTo(eye.x,eye.y);
   c.quadraticCurveTo(cx,cy,bx,floatY);
@@ -388,9 +389,10 @@ export function paintRiver(c:Brush,sky:HTMLCanvasElement,t:number,a:Cast|null,ag
     dot(-25,-5,6,6,"#141828");dot(-27,-7,2,2,"white");}c.restore();
   }
   if(fight&&a)lineMeter(c,tx,ty,bx,by,a,rig.zh);
-  if(art.grips){
+  if(mage||art.grips){
     const reach=hook?ease(age/.36):fight?1:won||phase==="lost"||phase==="snap"?1-ease(age/.34):0;
-    hands(c,rig,art.grips,x,y,angle,reach,t);
+    if(mage)astralHands(c,rig,mage,x,y,angle,reach,hook?age>.045:reach>0);
+    else if(art.grips)hands(c,rig,art.grips,x,y,angle,reach,t);
     c.restore();return;
   }
   // Forearm, stitched cuff, leather wrap, reel, fingers and thumb.

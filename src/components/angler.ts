@@ -133,3 +133,49 @@ export function flourish(hero:ClassId,wind:number,throwing:number,hook:number){
     case "hajimi":return [9*sin(hook*PI),-12*sin(throwing*PI),.11*sin(wind*tau)];
   }
 }
+
+// Keep the guide and the start of the fishing line on the same rotating bail.
+export function astralFrame(r:Rig,angle:number){
+  const a=angle+.45,s=sin(a),c=cos(a);
+  const hubX=17*c-136*s,hubY=17*s+136*c;
+  const spin=2*r.turn+2.33;
+  const u=44+39*cos(spin),v=-60+24*sin(spin)-23;
+  return {a,hubX,hubY,spin,lineX:hubX+u*c-v*s,lineY:hubY+u*s+v*c};
+}
+export function astralHands(c:Ctx,r:Rig,sheet:CanvasImageSource,x:number,y:number,angle:number,reach:number,tight:boolean){
+  const {a,hubX:h,hubY:k,lineX:gx,lineY:gy,spin}=astralFrame(r,angle);
+  c.save();c.translate(x,y);c.lineCap="round";c.imageSmoothingEnabled=true;
+  function brass(ax:number,ay:number,bx:number,by:number,w:number){
+    c.beginPath();c.moveTo(ax,ay);c.lineTo(bx,by);
+    for(const [width,col] of [[w+2,"#66394c"],[w,"#c68c68"],[w*.55,"#ffe2ae"]] as const){
+      c.lineWidth=width;c.strokeStyle=col;c.stroke();
+    }
+  }
+  function stud(px:number,py:number,size:number){
+    c.beginPath();c.arc(px,py,size,0,tau);c.fillStyle="#eabd88";c.fill();
+    c.strokeStyle="#734455";c.lineWidth=1;c.stroke();
+    c.beginPath();c.arc(px-1,py-1,size*.42,0,tau);c.fillStyle="#fff4d2";c.fill();
+  }
+  c.save();c.rotate(a);brass(0,0,4,18,10);
+  c.drawImage(sheet,550,319,300,317,-46,-.5,154,163);
+  c.restore();
+  const side=cos(spin);
+  const bx=h+(44+44*side)*cos(a)+42*sin(a),by=k+(44+44*side)*sin(a)-42*cos(a);
+  c.beginPath();c.moveTo(bx,by);c.quadraticCurveTo(gx+23*cos(spin),gy-12*sin(spin),gx,gy);
+  c.strokeStyle="#734359";c.lineWidth=4;c.stroke();c.strokeStyle="#fbd8a2";c.lineWidth=2;c.stroke();
+  stud(gx,gy,3);stud(bx,by,4);
+  c.save();c.rotate(angle+.78);
+  if(tight)c.drawImage(sheet,0,319,410,313,-383,-28,422,322);
+  else c.drawImage(sheet,0,0,410,311,-389,-25,422,320);
+  c.restore();
+  const turn=r.turn,px=h+58,py=k+8;
+  const ex=px+28*cos(turn),ey=py+38*sin(turn),nx=ex+36,ny=ey+11*sin(turn);
+  brass(h,k,px,py,10);brass(px,py,ex,ey,7);brass(ex,ey,nx,ny,6);
+  stud(h,k,8);stud(px,py,5);stud(ex,ey,4);stud(nx,ny,7);
+  if(reach>0){
+    c.translate(nx+432*(1-reach),ny+253*(1-reach));
+    c.rotate(.31+.13*sin(turn));
+    c.drawImage(sheet,560,0,400,312,-49,-175,526,410);
+  }
+  c.restore();
+}

@@ -1,3 +1,4 @@
+import { drawDuel,stepDungeon,releaseDuel } from "./duel-bridge";
 import { Tide } from "./tide";
 import { playImpact } from "../game/feedback";
 import { safeCell } from "../game/frames";
@@ -43,7 +44,6 @@ import {
   offerEmbers, equipFromBag,
   loadMeta,
   metaCost,
-  liveTick,
   regions, regionIndex, racePoints,
   newGame,
   offerLabel,
@@ -2083,7 +2083,7 @@ function drawVitals(c:CanvasRenderingContext2D,p:Game["actors"][number],x:number
   c.restore();
 }
 
-function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lodge?:Home) {
+export function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lodge?:Home) {
   if(!fullFx)shake*=.35;
   const parent = canvas.parentElement;
   if (!parent) return;
@@ -2103,6 +2103,7 @@ function paint(canvas: HTMLCanvasElement, g: Game, shake: number,fullFx=true,lod
   ctx.fillRect(0, 0, w, h);
 
   const p = g.actors.find((a) => a.id === g.playerId)!;
+  if(drawDuel(ctx,w,h,g,fullFx,shake))return;
   if(g.trial){if(!w||!h)return;trialScene(ctx,g,w,h);return;}
   const sampleNow = performance.now();
   if (previousPlayerSample && Math.hypot(p.x - previousPlayerSample.x, p.y - previousPlayerSample.y) > 0.001) {
@@ -3199,7 +3200,9 @@ export function RogueGame() {
   const [dragging,setDragging]=useState(false);
   const timers=useRef<number[]>([]);
   const zh=lang==="zh";
+  const attackRef=useRef({light:false,heavy:false});
   function resetInput(){
+    attackRef.current={light:false,heavy:false};
     keysRef.current.clear();
     exitStar.current=endlessStar.current=false;
     stickRef.current={awaken:false,x:0,y:0,dodge:false,skill:null,interact:false,toggleMode:false,pointer:false};
@@ -3395,6 +3398,7 @@ export function RogueGame() {
     let last = performance.now();
     let acc = 0;
     const release = () => {
+      attackRef.current={light:false,heavy:false};
       down.clear();exitStar.current=endlessStar.current=false;
       stickRef.current = { awaken:false, x:0, y:0, pointer:false, skill:null, dodge:false, interact:false, toggleMode:false };
       last = performance.now();
@@ -3424,7 +3428,9 @@ export function RogueGame() {
         stickRef.current.interact = false;
         stickRef.current.awaken=false;
         stickRef.current.toggleMode = false;
-        const next = liveTick(g, stick, dt);
+        const next = stepDungeon(g, {...stick,light:attackRef.current.light||down.has("j"),heavy:attackRef.current.heavy||down.has("k")}, dt);
+        attackRef.current={light:false,heavy:false};
+        if(!!g.duel!==!!next.duel)release();
         if(g.trial?.endless&&(g.gold!==next.gold||next.trial?.stage!==g.trial.stage)){
           const ok=saveProgress(next);setSaveFailed(!ok);if(ok)setHasSave(true);
         }
@@ -3462,6 +3468,7 @@ export function RogueGame() {
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
+      releaseDuel();
       window.removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", release);
       window.removeEventListener("keydown", onDown);
@@ -3512,7 +3519,7 @@ export function RogueGame() {
   };
 
   const p = game?.actors.find((a) => a.id === game.playerId);
-  const activeFight=game?.zone==="dungeon"&&!game.fork&&!game.rest&&!game.over&&!game.draft;
+  const activeFight=game?.zone==="dungeon"&&!game.duel&&!game.fork&&!game.rest&&!game.over&&!game.draft;
   const forecast=game&&p&&activeFight&&game.awake&&!game.spent?ultimatePreview(game,p):null;
   const urgent=!!forecast&&(game?.awake??0)<=1.5;
   const selected=bag==null?null:game?.pocket[bag];
@@ -3583,7 +3590,12 @@ export function RogueGame() {
         {started && saveFailed && <p role="alert" className="pointer-events-none absolute inset-x-0 top-2 z-50 bg-black/90 p-2 text-center text-amber-200">
           {lang === "zh" ? "保存失败，请检查浏览器存储空间。游戏会自动重试。" : "Save failed. Check browser storage. Retrying automatically."}
         </p>}
-        <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick} aria-label="Dungeon map" /> 
+        <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick}
+        onPointerDown={e=>{if(gameRef.current?.duel){
+          if(e.button===2)attackRef.current.heavy=true;
+          else if(e.button===0)attackRef.current.light=true;
+        }}}
+        onContextMenu={e=>{if(gameRef.current?.duel)e.preventDefault()}} aria-label="Dungeon map" /> 
         {game?.trial&&<div className="absolute inset-x-0 bottom-1 z-40 flex justify-center gap-2 text-sm text-white">
           <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"}</button>
           {["run","duel"].includes(game.trial.stage)&&<button className="touch-none rounded bg-violet-700 px-4 py-2" onPointerDown={()=>{stickRef.current.dodge=true}}>{lang==="zh"?"跳跃":"Jump"} · Space</button>}
@@ -4043,7 +4055,10 @@ export function RogueGame() {
           </button>
         </div>
 
-          {!game.trial&&<div className="touch-actions">
+          {game.duel?<div className="touch-actions">
+            <button onClick={()=>attackRef.current.light=true}>{zh?"轻击":"Strike"}</button>
+            <button onClick={()=>attackRef.current.heavy=true}>{zh?"重击":"Heavy"}</button>
+          </div>:!game.trial&&<div className="touch-actions">
             <button onClick={()=>stickRef.current.interact=true}>{zh?"互动":"Use"}</button>
             {p.skills.map((skill,i)=><button key={skill} onClick={()=>cast(skill)}>{i+1} · {skillName(skill,lang)}</button>)}
             {["hajimi","fatfish"].includes(p.classId)&&<button onClick={()=>stickRef.current.toggleMode=true}>{zh?"切换形态":"Shift"}</button>}

@@ -227,6 +227,7 @@ export function chooseBlessing(g:Game,id:number){
 }
 function stacks(g:Game,id:number){return g.runes?.filter(n=>n===id).length??0;}
 export type Game = {
+  duel?:import("./guardian-duel").Duel;
   terrain?:TerrainProp[];chamber?:Chamber;glide?:{x:number;y:number};
   lootFx?:{item:Item;start:number};
   guardianEntry?:number;
@@ -4020,3 +4021,6 @@ export function draftRecipes(g:Game,id:number){
   const preview=chooseBlessing(g,id);
   return pairs.flatMap(([a,b],i)=>(a===id||b===id)&&canFuse(preview,i)?[i]:[]);
 }
+
+// Resolve arena blows through the same equipment, blessings, counters and loot rules.
+export const duelCombat = {clone, strike, perfectDodge};

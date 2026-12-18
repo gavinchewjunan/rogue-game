@@ -1,0 +1,1668 @@
+import * as T from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { player, regions, type Game } from "../game/dungeon";
+import { attacks, intro, exitTime, type Duel } from "../game/guardian-duel";
+const { sin, cos, PI, max, min, abs, atan2, sqrt, pow } = Math,
+  TAU = PI * 2;
+const clamp = (x: number) => min(1, max(x, 0)),
+  ease = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+type O = T.Object3D;
+type V = [number, number, number];
+type Color = number | string;
+const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
+  up = vec(0, 1, 0);
+const gold = 0xe8ac4e,
+  steel = 0x617694,
+  edge = 0xc7ddf5,
+  ink = 0x111621,
+  leather = 0x472626;
+function group(parent: O, x = 0, y = 0, z = 0) {
+  const g = new T.Group();
+  parent.add(g);
+  g.position.set(x, y, z);
+  return g;
+}
+function mesh(
+  parent: O,
+  geo: T.BufferGeometry,
+  mat: T.Material,
+  x = 0,
+  y = 0,
+  z = 0,
+) {
+  const m = new T.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+function texture(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+) {
+  const element = document.createElement("canvas");
+  element.width = width;
+  element.height = height;
+  draw(element.getContext("2d")!);
+  const t = new T.CanvasTexture(element);
+  t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+export function createGuardianScene(region: number, job: string) {
+  const renderer = new T.WebGLRenderer({
+    alpha: false,
+    antialias: true,
+    powerPreference: "high-performance",
+  });
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(52, 16 / 9, 0.08, 110);
+  const accent = [
+    0xffc547, 0x54fff3, 0xe4a7ff, 0xff7637, 0x88edff, 0xe493ff, 0x5cffe8,
+  ][region]!;
+  const mist = [
+    0x207573, 0x296579, 0x604d81, 0x963526, 0x779fc2, 0x553276, 0x1a7e8f,
+  ][region]!;
+  const cloth =
+    (
+      {
+        knight: 0x214abf,
+        archer: 0x206c53,
+        wizard: 0x813abe,
+        cleric: 0xefe3ce,
+        assassin: 0x432851,
+        berserker: 0xb52b22,
+        hajimi: 0xae4193,
+        fatfish: 0x2d67b8,
+      } as Record<string, number>
+    )[job] || 0x214abf;
+  let seed = 332;
+  function rnd() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  scene.fog = new T.FogExp2(mist, 0.038);
+  const dark = new T.Color(0x071627);
+  const paint = new T.MeshPhongMaterial({
+    flatShading: true,
+    vertexColors: true,
+    shininess: 11,
+    specular: 0x192028,
+  });
+  const shine = new T.MeshBasicMaterial({ vertexColors: true });
+  const primitives = new Map<string, T.BufferGeometry>();
+  function basic(name: string, fn: () => T.BufferGeometry) {
+    if (!primitives.has(name)) primitives.set(name, fn());
+    return primitives.get(name)!;
+  }
+  function piece(
+    parent: O,
+    geo: T.BufferGeometry,
+    p: V,
+    sz: V,
+    col: Color,
+    light = false,
+  ) {
+    const m = mesh(parent, geo, light ? shine : paint, ...p);
+    m.scale.set(...sz);
+    m.userData.tint = col;
+    return m;
+  }
+  function orb(parent: O, p: V, sz: V, col: Color, light = false, detail = 0) {
+    return piece(
+      parent,
+      basic("orb" + detail, () => new T.IcosahedronGeometry(1, detail)),
+      p,
+      sz,
+      col,
+      light,
+    );
+  }
+  function cube(parent: O, p: V, sz: V, col: Color, light = false) {
+    return piece(
+      parent,
+      basic("box", () => new T.BoxGeometry()),
+      p,
+      sz,
+      col,
+      light,
+    );
+  }
+  function rod(
+    parent: O,
+    a: V,
+    b: V,
+    r: number,
+    r2: number,
+    col: Color,
+    light = false,
+    n = 7,
+  ) {
+    const delta = vec(...b).sub(vec(...a)),
+      ratio = Math.round((r2 / r) * 100) / 100;
+    const m = piece(
+      parent,
+      basic(
+        "c" + n + "-" + ratio,
+        () => new T.CylinderGeometry(ratio, 1, 1, n),
+      ),
+      [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
+      [r, delta.length(), r],
+      col,
+      light,
+    );
+    m.quaternion.setFromUnitVectors(up, delta.normalize());
+    return m;
+  }
+  // Batch the fixed parts of each joint. Animated children retain independent transforms.
+  function pack(parent: O) {
+    for (const material of [paint, shine]) {
+      const parts: T.BufferGeometry[] = [];
+      for (const ob of [...parent.children]) {
+        if (
+          !(ob instanceof T.Mesh) ||
+          ob.material !== material ||
+          ob.userData.tint == null
+        )
+          continue;
+        ob.updateMatrix();
+        const base = ob.geometry;
+        const geo = base.index ? base.toNonIndexed() : base.clone();
+        geo.applyMatrix4(ob.matrix);
+        geo.deleteAttribute("uv");
+        const colors = new Float32Array(geo.attributes.position.count * 3),
+          tint = new T.Color(ob.userData.tint);
+        for (let i = 0; i < colors.length; i += 9) {
+          let f = material === shine ? 1 : 0.85 + rnd() * 0.25;
+          for (let j = i; j < i + 9; j += 3) {
+            colors[j] = tint.r * f;
+            colors[j + 1] = tint.g * f;
+            colors[j + 2] = tint.b * f;
+          }
+        }
+        geo.setAttribute("color", new T.BufferAttribute(colors, 3));
+        parts.push(geo);
+        parent.remove(ob);
+      }
+      if (parts.length) {
+        mesh(parent, mergeGeometries(parts)!, material);
+        parts.forEach((x) => x.dispose());
+      }
+    }
+  }
+  const halo = texture(128, 128, (c) => {
+    let g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, "white");
+    g.addColorStop(0.18, "#ffffff97");
+    g.addColorStop(0.49, "#ffffff2d");
+    g.addColorStop(1, "#ffffff00");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
+  function glow(
+    parent: O,
+    p: V,
+    w: number,
+    h: number,
+    col: Color,
+    strength = 0.65,
+  ) {
+    let s = new T.Sprite(
+      new T.SpriteMaterial({
+        map: halo,
+        color: col,
+        opacity: strength,
+        blending: T.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    s.position.set(...p);
+    s.scale.set(w, h, 1);
+    parent.add(s);
+    return s;
+  }
+  function shade(parent: O, w: number, h: number) {
+    const s = mesh(
+      parent,
+      new T.PlaneGeometry(w, h),
+      new T.MeshBasicMaterial({
+        map: halo,
+        color: 0x040814,
+        transparent: true,
+        opacity: 0.99,
+        depthWrite: false,
+      }),
+      0,
+      0.028,
+      0,
+    );
+    s.rotation.x = -PI / 2;
+  }
+  const world = group(scene);
+  const sky = mesh(
+    scene,
+    new T.SphereGeometry(88, 48, 28),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: { mist: { value: new T.Color(mist) }, zenith: { value: dark } },
+      vertexShader:
+        "varying vec3 dir; void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: `
+ varying vec3 dir;uniform vec3 mist;uniform vec3 zenith;
+ void main(){
+ vec3 n=normalize(dir);float h=max(0.,n.y);vec3 col=mix(mist*1.5,zenith,smoothstep(.0,.54,h));
+ float d=distance(n,normalize(vec3(.22,.31,-1.)));
+ col+=vec3(.5,.7,.48)*.028/(d+.022)+vec3(1.,1.,.64)*(1.-smoothstep(.072,.074,d));
+ gl_FragColor=vec4(col,1.);
+ #include <colorspace_fragment>
+ }`,
+    }),
+  );
+  scene.add(new T.HemisphereLight(0xd9f5ff, 0x685370, 1.36));
+  function sun(
+    col: number,
+    intensity: number,
+    x: number,
+    y: number,
+    z: number,
+  ) {
+    const l = new T.DirectionalLight(col, intensity);
+    l.position.set(x, y, z);
+    scene.add(l);
+  }
+  sun(0xffdeae, 2.05, 6, 11, 5);
+  sun(0x67eefe, 2.72, -6, 7, -8);
+  const light = new T.PointLight(accent, 10, 6);
+  scene.add(light);
+  const floorTex = texture(2048, 2048, (c) => {
+    c.translate(1024, 1024);
+    c.fillStyle = "#101d29";
+    c.fillRect(-1024, -1024, 2048, 2048);
+    for (let i = 0; i < 17; i++) {
+      let count = i * 6 + 5;
+      let rad = i * 64;
+      c.rotate(0.29);
+      for (let j = 0; j < count; j++) {
+        c.rotate(TAU / count);
+        c.beginPath();
+        c.arc(0, 0, rad + 63, 0, TAU / count);
+        c.arc(0, 0, rad, TAU / count, 0, true);
+        c.closePath();
+        c.fillStyle = [
+          "#3a5458",
+          "#32434e",
+          "#354c56",
+          "#46555b",
+          "#364857",
+          "#43545b",
+        ][Math.floor(rnd() * 6)]!;
+        c.fill();
+        c.strokeStyle = "#1c303b";
+        c.lineWidth = 4;
+        c.stroke();
+        c.strokeStyle = "#7c938b";
+        c.lineWidth = 0.8;
+        c.stroke();
+      }
+    }
+    for (let i = 0; i < 38000; i++) {
+      let x = rnd() * 2048 - 1024,
+        y = rnd() * 2048 - 1024;
+      c.fillStyle = i % 2 ? "#04193124" : "#b5ac7820";
+      c.fillRect(x, y, 1 + rnd() * 6, 1 + rnd() * 4);
+    }
+    for (let r of [135, 145, 247, 261, 602, 623, 642, 786, 811]) {
+      c.beginPath();
+      c.arc(0, 0, r, 0, TAU);
+      c.lineWidth = 3;
+      c.strokeStyle = "#b5a275";
+      c.stroke();
+    }
+    for (let i = 0; i < 24; i++) {
+      c.rotate(TAU / 24);
+      c.strokeStyle = "#c8b083";
+      c.beginPath();
+      c.moveTo(0, 143);
+      c.lineTo(26, 207);
+      c.lineTo(0, 244);
+      c.lineTo(-26, 207);
+      c.closePath();
+      c.stroke();
+      c.beginPath();
+      c.moveTo(-81, 621);
+      c.lineTo(0, 605);
+      c.lineTo(81, 621);
+      c.lineTo(0, 640);
+      c.closePath();
+      c.stroke();
+      c.fillStyle = "#d2b271";
+      c.fillRect(-5, 615, 10, 10);
+    }
+    for (let i = 0; i < 2700; i++) {
+      const a = rnd() * TAU,
+        r = 1000 * Math.pow(rnd(), 0.3);
+      c.fillStyle = i % 3 ? "#baa04d87" : "#577a3688";
+      c.beginPath();
+      c.ellipse(cos(a) * r, sin(a) * r, 2 + rnd() * 6, 2, rnd() * TAU, 0, TAU);
+      c.fill();
+    }
+  });
+  floorTex.anisotropy = 4;
+  floorTex.colorSpace = T.SRGBColorSpace;
+  const floor = mesh(
+    scene,
+    new T.CircleGeometry(14, 128),
+    new T.MeshPhongMaterial({
+      map: floorTex,
+      shininess: 19,
+      specular: 0x17272b,
+    }),
+  );
+  floor.rotation.x = -PI / 2;
+  for (let i = 0; i < 128; i++) {
+    const a = (i * TAU) / 128,
+      x = sin(a),
+      z = cos(a),
+      r = 26 + rnd() * 27,
+      h = 8 + rnd() * 30;
+    rod(
+      world,
+      [x * r, -2, z * r],
+      [x * r, h, z * r],
+      5 + rnd() * 9,
+      0,
+      0x122739,
+      false,
+      5,
+    );
+    if (i % 2 === 0)
+      for (let j = 0; j < 3; j++) {
+        let h = 6 + 7 * rnd(),
+          r = 21 + 6 * rnd();
+        rod(
+          world,
+          [x * r, j * 2, z * r],
+          [x * r, h + j * 2, z * r],
+          2.7 - j * 0.46,
+          0,
+          0x0c2d32,
+          false,
+          6,
+        );
+      }
+  }
+  // Hanging canopies frame the open arena without blocking the chase camera.
+  if (region === 0)
+    for (let n = 0; n < 19; n++) {
+      const a = (n * TAU) / 19,
+        x = sin(a) * 19.6,
+        z = cos(a) * 19.6;
+      const start: V = [x, 0, z],
+        fork: V = [x + 0.7, 4.1, z - 0.36];
+      rod(world, start, fork, 0.81, 0.49, 0x362c2a);
+      for (let k of [-1, 1]) {
+        let top: V = [x + k * 2.4, 5.7 + rnd() * 2, z + k * 1.4];
+        rod(world, fork, top, 0.46, 0.083, 0x463a2d);
+        for (let j = 0; j < 9; j++) {
+          let p: V = [
+            top[0] + rnd() * 4 - 2,
+            top[1] - rnd() * 2,
+            top[2] + rnd() * 4 - 2,
+          ];
+          orb(world, p, [1.8, 1, 1.6], j % 3 ? 0x175642 : 0x7a9830);
+          if (j % 3 === 0) {
+            let tip: V = [p[0] + 0.34, p[1] - 1 - rnd() * 2, p[2]];
+            rod(world, p, tip, 0.063, 0.017, 0x83a843);
+            orb(world, tip, [0.062, 0.14, 0.062], accent, true);
+          }
+        }
+      }
+    }
+  const stone = 0x384553;
+  for (let i = 0; i < 22; i++) {
+    const angle = ((i + 0.5) * TAU) / 22,
+      ruin = group(scene);
+    ruin.rotation.y = angle;
+    let r = 18.4,
+      h = i % 7 === 2 ? 2.8 : 5.5 + rnd() * 1.8;
+    rod(ruin, [0, -2, -r], [0, h, -r], 0.7, 0.48, stone, false, 8);
+    for (let y of [0.5, 1.1, h - 0.34, h]) {
+      cube(ruin, [0, y, -r], [1.44, 0.29, 1.46], stone);
+      cube(ruin, [0, y + 0.18, -r], [1.36, 0.065, 1.36], 0xb79861);
+    }
+    rod(ruin, [0, h, -r], [0, h + 2, -r], 0.65, 0.02, stone, false, 5);
+    if (h > 4)
+      for (let k of [-1, 1]) {
+        let a: V = [0, h - 1, -r];
+        for (let j = 1; j <= 5; j++) {
+          let b: V = [
+            k * 2.62 * (1 - cos((j * PI) / 10)),
+            h - 1 + sin((j * PI) / 10) * 3.7,
+            -r + (0.18 * j) / 5,
+          ];
+          rod(ruin, a, b, 0.4, 0.39, stone, false, 6);
+          rod(
+            ruin,
+            [a[0], a[1] - 0.29, a[2] + 0.25],
+            [b[0], b[1] - 0.29, b[2] + 0.25],
+            0.065,
+            0.062,
+            0xb89458,
+          );
+          a = b;
+        }
+      }
+    for (let j = 0; j < 5; j++) {
+      const y = h - rnd() * 2.1,
+        x = (rnd() - 0.5) * 1.6;
+      rod(ruin, [x, h, -r + 0.7], [x, y, -r + 0.7], 0.08, 0.015, 0x467235);
+    }
+    pack(ruin);
+  }
+  for (let i = 0; i < 130; i++) {
+    let a = (i * TAU) / 130,
+      x = sin(a),
+      z = cos(a),
+      r = 12.55 + rnd() * 2;
+    orb(
+      world,
+      [x * r, -0.28, z * r],
+      [0.7 + rnd() * 0.74, 0.47 + rnd() * 0.84, 0.95],
+      i % 3 ? 0x243642 : 0x324841,
+    );
+    for (let j = 0; j < 6; j++) {
+      let b: V = [x * r + rnd() - 0.5, 0.04, z * r + rnd() - 0.5];
+      rod(
+        world,
+        b,
+        [b[0] + rnd() * 0.68 - 0.34, 0.18 + rnd() * 0.83, b[2] + rnd() * 0.45],
+        0.085,
+        0,
+        i % 2 ? 0x346245 : 0x79973e,
+        false,
+        3,
+      );
+      if (j === 1)
+        orb(world, [b[0], 0.5, b[2]], [0.075, 0.107, 0.08], accent, true);
+    }
+  }
+  for (let i = 0; i < 12; i++) {
+    let a = (i * TAU) / 12,
+      x = sin(a) * 12.3,
+      z = cos(a) * 12.3;
+    rod(world, [x, 0, z], [x, 1.37, z], 0.35, 0.23, stone);
+    rod(world, [x, 1.27, z], [x, 1.56, z], 0.27, 0.55, gold);
+    for (let j = 0; j < 4; j++)
+      orb(
+        world,
+        [x + rnd() * 0.3 - 0.15, 1.76, z + rnd() * 0.3 - 0.15],
+        [0.19, 0.24 + rnd() * 0.39, 0.21],
+        j ? accent : 0xfffacc,
+        true,
+      );
+    glow(scene, [x, 1.92, z], 3.5, 3.8, accent, 0.9);
+    glow(scene, [x, 1.92, z], 1.6, 1.9, 0xffbc34, 0.76);
+  }
+  pack(world);
+  const particles = new T.BufferGeometry(),
+    coords = [];
+  for (let i = 0; i < 680; i++)
+    coords.push((rnd() - 0.5) * 39, rnd() * 16, (rnd() - 0.5) * 39);
+  particles.setAttribute("position", new T.Float32BufferAttribute(coords, 3));
+  const dust = new T.Points(
+    particles,
+    new T.PointsMaterial({
+      color: accent,
+      size: 0.067,
+      opacity: 0.85,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  scene.add(dust);
+  // The hero faces local +Z. Keep the sword, shoulder plates and cloak on separate pivots.
+  const hero = group(scene),
+    roll = group(hero, 0, 0.87),
+    body = group(roll, 0, 0.18),
+    helm = group(body, 0, 0.54);
+  shade(hero, 2.55, 1.92);
+  orb(body, [0, 0.08, 0], [0.355, 0.435, 0.24], steel, false, 1);
+  rod(body, [0, -0.19, 0], [0, -0.05, 0], 0.292, 0.29, leather);
+  rod(body, [0, -0.055, 0], [0, -0.02, 0], 0.302, 0.32, gold);
+  rod(body, [0, 0.29, 0], [0, 0.39, 0], 0.31, 0.25, cloth);
+  orb(helm, [0, 0.044, 0], [0.242, 0.278, 0.227], steel, false, 1);
+  rod(helm, [0, -0.12, 0], [0, 0.03, 0], 0.21, 0.24, ink);
+  rod(helm, [0, 0.03, 0], [0, 0.08, 0], 0.251, 0.24, gold);
+  rod(helm, [0, -0.153, 0], [0, -0.115, 0], 0.238, 0.237, gold);
+  for (let j = -2; j <= 2; j++)
+    cube(helm, [j * 0.065, -0.066, 0.215], [0.03, 0.16, 0.046], edge);
+  for (let i = 0; i < 6; i++) {
+    let j = i / 5;
+    orb(
+      helm,
+      [0, 0.295 + sin(PI * j) * 0.108 - j * 0.16, -j * 0.4],
+      [0.062, 0.13 - j * 0.065, 0.084],
+      cloth,
+    );
+  }
+  if (job === "wizard" || job === "cleric")
+    rod(helm, [0, 0.15, 0], [0, 0.73, -0.14], 0.36, 0, cloth);
+  if (job === "hajimi")
+    for (const k of [-1, 1])
+      rod(helm, [k * 0.16, 0.19, 0], [k * 0.22, 0.44, 0], 0.115, 0, cloth);
+  const cape = group(body, 0, 0.315, -0.2),
+    flaps: T.Group[] = [];
+  for (let i = 0; i < 4; i++) {
+    const f = group(i ? flaps[i - 1]! : cape, 0, i ? -0.233 : 0, 0);
+    flaps.push(f);
+    let wide = 0.26 + i * 0.035;
+    rod(
+      f,
+      [0, 0, 0],
+      [0, -0.246, 0],
+      wide,
+      wide + 0.037,
+      cloth,
+      false,
+      10,
+    ).scale.z *= 0.25;
+    for (const k of [-1, 1])
+      rod(
+        f,
+        [k * (wide - 0.05), 0.01, -0.039],
+        [k * (wide - 0.013), -0.245, -0.046],
+        0.013,
+        0.013,
+        gold,
+      );
+    if (i === 1 || i === 2)
+      for (const k of [-1, 1])
+        rod(
+          f,
+          [k * (i === 1 ? 0 : 0.116), 0, -0.099],
+          [k * (i === 1 ? 0.116 : 0), -0.24, -0.106],
+          0.019,
+          0.019,
+          gold,
+        );
+    if (i === 1)
+      for (let k of [-1, 1])
+        for (let j = 0; j < 3; j++)
+          rod(
+            f,
+            [k * 0.06, -0.09 - j * 0.055, -0.102],
+            [k * (0.237 - j * 0.037), -0.04 - j * 0.068, -0.083],
+            0.011,
+            0.022,
+            gold,
+          );
+    if (i === 3) cube(f, [0, -0.23, -0.096], [0.7, 0.026, 0.035], gold);
+    pack(f);
+  }
+  function limb(k: number) {
+    const arm = group(body, k * 0.35, 0.24, 0),
+      leg = group(roll, k * 0.156, 0, 0),
+      shin = group(leg, 0, -0.405, 0);
+    for (const i of [-1, 1])
+      rod(
+        arm,
+        [i * 0.093, 0.142, 0.093],
+        [i * 0.069, -0.066, 0.211],
+        0.017,
+        0.023,
+        gold,
+      );
+    orb(arm, [0, 0, 0], [0.236, 0.197, 0.25], steel, false, 1);
+    rod(arm, [0, -0.045, 0], [0, -0.09, 0], 0.235, 0.222, gold);
+    rod(arm, [0, -0.08, 0], [0, -0.305, 0.04], 0.13, 0.088, ink);
+    rod(arm, [0, -0.275, 0.04], [0, -0.522, 0.17], 0.138, 0.092, steel);
+    rod(arm, [0, -0.468, 0.143], [0, -0.506, 0.16], 0.115, 0.115, gold);
+    orb(arm, [0, -0.551, 0.182], [0.106, 0.12, 0.115], leather);
+    rod(leg, [0, 0.05, 0], [0, -0.415, 0], 0.154, 0.107, ink);
+    orb(shin, [0, 0, 0.048], [0.143, 0.134, 0.127], steel);
+    rod(shin, [0, 0, 0], [0, -0.326, 0], 0.146, 0.092, steel);
+    rod(shin, [0, -0.04, 0], [0, -0.063, 0], 0.155, 0.154, gold);
+    orb(shin, [0, -0.355, 0.051], [0.137, 0.126, 0.213], 0x293343);
+    pack(leg);
+    pack(shin);
+    return { arm, leg, shin };
+  }
+  const left = limb(1),
+    right = limb(-1),
+    sword = group(right.arm, 0, -0.55, 0.19);
+  rod(sword, [0, 0, -0.22], [0, 0, 0.23], 0.043, 0.043, leather);
+  rod(sword, [0, -0.205, 0.15], [0, 0.205, 0.15], 0.034, 0.034, gold);
+  orb(sword, [0, 0, 0.154], [0.072, 0.084, 0.085], gold);
+  const blade = (o: O, l: number) =>
+    rod(o, [0, 0, 0.15], [0, 0, l], 0.117, 0.004, edge, false, 4);
+  if (job === "knight") blade(sword, 1.55);
+  if (job === "assassin" || job === "archer") {
+    orb(helm, [0, 0.06, -0.054], [0.281, 0.335, 0.283], cloth, false, 1);
+    if (job === "assassin") {
+      blade(sword, 0.91);
+      blade(group(left.arm, 0, -0.55, 0.19), 0.91);
+      pack(left.arm.children.at(-1)!);
+    } else {
+      for (const k of [-1, 1]) {
+        rod(sword, [0, 0, 0.19], [0, k * 0.53, 0.091], 0.046, 0.042, gold);
+        rod(
+          sword,
+          [0, k * 0.53, 0.091],
+          [0, k * 0.87, -0.27],
+          0.042,
+          0.018,
+          leather,
+        );
+      }
+      rod(sword, [0, -0.87, -0.27], [0, 0.87, -0.27], 0.008, 0.008, edge);
+      for (let i = 0; i < 5; i++)
+        rod(
+          body,
+          [0.15, 0, -0.25],
+          [0.31 + 0.059 * i, 0.68, -0.32],
+          0.019,
+          0.026,
+          gold,
+        );
+    }
+  }
+  if (job === "wizard" || job === "cleric") {
+    rod(sword, [0, 0, -0.36], [0, 0, 1.18], 0.043, 0.054, gold);
+    orb(
+      sword,
+      [0, 0, 1.27],
+      [0.145, 0.15, 0.26],
+      job === "wizard" ? 0xbf80ff : 0xffec92,
+      true,
+    );
+    for (const k of [-1, 1])
+      rod(sword, [0, 0, 1], [0, k * 0.21, 1.44], 0.069, 0, gold);
+    if (job === "cleric")
+      for (let i = 0; i < 18; i++)
+        orb(
+          helm,
+          [0.32 * cos((i * TAU) / 18), 0.54, 0.32 * sin((i * TAU) / 18)],
+          [0.064, 0.021, 0.064],
+          0xffdc75,
+          true,
+        );
+  }
+  if (job === "berserker") {
+    rod(sword, [0, 0, 0], [0, 0, 1.35], 0.063, 0.061, leather);
+    for (const k of [-1, 1]) {
+      rod(
+        sword,
+        [0, 0, 1.15],
+        [0, k * 0.54, 1.15],
+        0.1,
+        0.287,
+        steel,
+        false,
+        4,
+      );
+      rod(helm, [k * 0.16, 0.14, 0], [k * 0.42, 0.47, 0.09], 0.11, 0.006, gold);
+    }
+  }
+  if (job === "fatfish") {
+    body.scale.set(1.39, 1, 1.4);
+    rod(sword, [0, 0, 0], [0, 0, 0.8], 0.054, 0.055, leather);
+    rod(sword, [-0.12, 0, 1], [0.08, 0, 1], 0.39, 0.51, steel, false, 24);
+    rod(sword, [0.081, 0, 1], [0.09, 0, 1], 0.47, 0.47, ink, false, 24);
+    for (const k of [-1, 1])
+      orb(helm, [k * 0.185, 0.16, 0.085], [0.1, 0.105, 0.11], edge);
+  }
+  if (job === "hajimi") {
+    for (const o of [sword, group(left.arm, 0, -0.55, 0.19)]) {
+      for (const k of [-1, 0, 1])
+        rod(
+          o,
+          [k * 0.044, 0, 0.12],
+          [k * 0.112, 0.07, 0.63],
+          0.047,
+          0,
+          0xff81d4,
+          true,
+        );
+      if (o !== sword) pack(o);
+    }
+    rod(body, [0, -0.14, -0.21], [0.57, -0.47, -0.53], 0.063, 0.079, cloth);
+    rod(body, [0.57, -0.47, -0.53], [0.74, 0.07, -0.61], 0.081, 0.048, cloth);
+  }
+  if (job === "knight" || job === "cleric") {
+    rod(
+      left.arm,
+      [0.05, -0.41, 0.18],
+      [0.135, -0.41, 0.18],
+      0.42,
+      0.407,
+      gold,
+      false,
+      9,
+    );
+    rod(
+      left.arm,
+      [0.13, -0.41, 0.18],
+      [0.182, -0.41, 0.18],
+      0.36,
+      0.34,
+      cloth,
+      false,
+      9,
+    );
+    orb(left.arm, [0.196, -0.41, 0.18], [0.11, 0.151, 0.153], gold);
+  }
+  for (let g of [helm, body, left.arm, right.arm, sword]) pack(g);
+
+  // Seven guardians share a skeleton, with distinct crowns, weapons and silhouettes.
+  const boss = group(scene),
+    chest = group(boss, 0, 1.74),
+    head = group(chest, 0, 1.85, 0.36),
+    mantle = group(chest, 0, 1.44, -0.21);
+  shade(boss, 5.8, 4.45);
+  const bark = [
+    0x653828, 0x315a74, 0x372947, 0x6c2215, 0x5483b0, 0x32184d, 0x285965,
+  ][region]!;
+  const bone = [
+    0xb47438, 0x72e1e6, 0xac8760, 0x37201a, 0xa1d4f2, 0x8356ae, 0x9ca481,
+  ][region]!;
+  const wild = region === 0 || region === 3;
+  orb(chest, [0, 0.65, 0], [0.79, 1.1, 0.59], bark, false, 1);
+  orb(chest, [0, 1.18, 0.015], [1.12, 0.753, 0.655], bark, false, 1);
+  orb(chest, [0, -0.07, 0], [0.74, 0.494, 0.519], bark);
+  for (let j = 0; j < 6; j++) {
+    const x = j % 2 ? 0.057 : -0.057;
+    rod(
+      chest,
+      [x, 0.07 + 0.257 * j, 0.538 + sin(0.4 * j) * 0.1],
+      [-x, 0.34 + j * 0.257, 0.561 + sin(0.4 * j + 0.4) * 0.1],
+      0.032,
+      0.044,
+      accent,
+      true,
+    );
+  }
+  orb(chest, [0, 1.16, 0.678], [0.164, 0.292, 0.15], accent, true);
+  glow(chest, [0, 1.16, 0.82], 1.43, 1.81, accent, 0.68);
+  orb(head, [0, 0.045, 0.08], [0.527, 0.64, 0.498], bark, false, 1);
+  orb(head, [0, -0.15, 0.386], [0.37, 0.411, 0.298], bark);
+  rod(head, [0, 0.33, 0.535], [0, -0.26, 0.747], 0.128, 0.061, bone, false, 4);
+  rod(
+    head,
+    [0, -0.212, 0.464],
+    [0, -0.753, 0.516],
+    0.258,
+    0.017,
+    bone,
+    false,
+    6,
+  );
+  const limbs = [] as {
+    arm: T.Group;
+    hand: T.Group;
+    leg: T.Group;
+    calf: T.Group;
+    k: number;
+  }[];
+  const eyes = region === 0 ? 0xcaff2f : accent;
+  for (const k of [-1, 1]) {
+    let eye = orb(
+      head,
+      [k * 0.209, 0.04, 0.542],
+      [0.168, 0.068, 0.069],
+      eyes,
+      true,
+      1,
+    );
+    eye.rotation.z = k * 0.37;
+    glow(head, [k * 0.216, 0.05, 0.624], 0.608, 0.31, eyes, 0.98);
+    rod(
+      head,
+      [k * 0.053, 0.13, 0.587],
+      [k * 0.584, 0.412, 0.29],
+      0.084,
+      0.154,
+      bone,
+    );
+    rod(
+      head,
+      [k * 0.48, 0.175, 0.253],
+      [k * 0.21, -0.37, 0.6],
+      0.154,
+      0.041,
+      bone,
+    );
+    rod(
+      head,
+      [k * 0.117, -0.23, 0.664],
+      [k * 0.32, -0.106, 0.589],
+      0.035,
+      0.036,
+      0x110e17,
+    );
+    for (let i = 0; i < 4; i++)
+      rod(
+        head,
+        [k * (0.095 + i * 0.058), -0.245 + i * 0.03, 0.676 - i * 0.024],
+        [k * (0.091 + i * 0.058), -0.348 + i * 0.032, 0.687 - i * 0.024],
+        0.026,
+        0,
+        0xfde1a1,
+      );
+    if (wild) {
+      let a: V = [k * 0.292, 0.3, 0.03];
+      for (let i = 0; i < 5; i++) {
+        let p: V = [
+          k * [0.51, 0.86, 1.25, 1.43, 1.36][i]!,
+          [0.65, 0.77, 0.94, 1.25, 1.59][i]!,
+          -i * 0.09,
+        ];
+        rod(head, a, p, 0.157 - i * 0.027, 0.126 - i * 0.03, bone);
+        if (i >= 1 && i < 4) {
+          let tip: V = [a[0] + k * 0.02, a[1] + 0.36, a[2] + 0.06];
+          rod(head, a, tip, 0.09, 0.047, bone);
+          rod(
+            head,
+            tip,
+            [tip[0] - k * 0.18, tip[1] + 0.23, tip[2] + 0.15],
+            0.052,
+            0.003,
+            bone,
+          );
+        }
+        a = p;
+      }
+    } else {
+      for (let j = 0; j < 4; j++)
+        rod(
+          head,
+          [k * j * 0.107, 0.27, 0.175],
+          [k * j * 0.29, 1.33 - j * 0.18, -0.15],
+          0.16,
+          0.005,
+          j % 2 ? bone : accent,
+          j % 2 === 0,
+          5,
+        );
+    }
+    if (region === 0) {
+      for (let i = 0; i < 20; i++) {
+        let x = 0.71 + rnd() * 0.92,
+          y = 1.68 + 0.27 * rnd() - 0.23 * x,
+          z = rnd() * 0.72;
+        let tip: V = [k * x, y, z];
+        let leaf = orb(
+          chest,
+          tip,
+          [0.339, 0.144, 0.29],
+          i % 3 ? 0x58882a : 0xb3b631,
+        );
+        leaf.rotation.z = -k * 0.49;
+        if (i % 4 === 0) {
+          let drop: V = [k * (x + 0.06), y - rnd() * 0.79, z + 0.07];
+          rod(chest, tip, drop, 0.016, 0.009, accent, true);
+          orb(chest, drop, [0.029, 0.063, 0.031], accent, true);
+        }
+      }
+      for (let j = 0; j < 3; j++)
+        rod(
+          head,
+          [k * (0.28 + j * 0.05), 0.17, 0.18],
+          [k * (0.67 + j * 0.082), 0.56 - j * 0.174, 0.29],
+          0.089,
+          0.009,
+          0x61351a,
+        );
+    }
+    const arm = group(chest, k * 1.015, 1.277, 0),
+      hand = group(arm, k * 0.385, -1.08, 0.05);
+    orb(arm, [0, 0, 0], [0.609, 0.58, 0.611], bark, false, 1);
+    for (let i = 0; i < 5; i++) {
+      let x = k * (0.21 + i * 0.084);
+      rod(
+        arm,
+        [x * 0.25, -0.18, 0.205],
+        [x * 1.44, 0.69 - 0.108 * i, 0.12 - i * 0.11],
+        0.213,
+        0.008,
+        bone,
+      );
+    }
+    rod(arm, [0, 0, 0], [k * 0.385, -1.095, 0.05], 0.442, 0.262, bark);
+    rod(hand, [0, 0, 0], [k * 0.046, -0.928, 0.251], 0.287, 0.386, bark);
+    for (let i = 0; i < 5; i++) {
+      let a = (i * TAU) / 5;
+      rod(
+        hand,
+        [0.21 * cos(a), -0.023, 0.21 * sin(a)],
+        [0.335 * cos(a + 0.9), -0.824, 0.258 + 0.335 * sin(a + 0.9)],
+        0.1,
+        0.085,
+        i % 2 ? bone : bark,
+      );
+    }
+    orb(hand, [k * 0.05, -0.989, 0.279], [0.406, 0.432, 0.454], bark);
+    for (let j = 0; j < 4; j++) {
+      const a = (j - 1.5) * 0.185;
+      rod(hand, [a, -1, 0.32], [a * 1.35, -1.377, 0.56], 0.11, 0.075, bone);
+      rod(
+        hand,
+        [a * 1.35, -1.377, 0.56],
+        [a * 1.22, -1.62, 0.843],
+        0.081,
+        0,
+        bone,
+      );
+    }
+    if (k === -1 && [2, 4, 5, 6].includes(region)) {
+      rod(hand, [0, -1, -1], [0, -1, 2.7], 0.066, 0.075, bone);
+      if (region === 2)
+        rod(hand, [0, -1, 0.71], [0, -1, 3.75], 0.254, 0, edge, false, 4);
+      else
+        for (let i = -1; i < 2; i++)
+          rod(
+            hand,
+            [0, -1, 2.25],
+            [0, -1 + i * 0.423, 3.21],
+            0.138,
+            0.004,
+            accent,
+            true,
+          );
+    }
+    const leg = group(boss, k * 0.43, 1.68, 0),
+      calf = group(leg, k * 0.269, -0.812, 0.26);
+    rod(leg, [0, 0.12, 0], [k * 0.269, -0.83, 0.26], 0.402, 0.319, bark);
+    orb(calf, [0, 0, 0], [0.366, 0.317, 0.372], bone);
+    rod(calf, [0, 0, 0], [k * 0.142, -0.738, -0.183], 0.251, 0.348, bark);
+    for (let i = -1; i <= 1; i++)
+      rod(
+        calf,
+        [k * 0.14, -0.55, -0.18],
+        [k * 0.14 + i * 0.337, -0.812, 0.589 - 0.12 * abs(i)],
+        0.195,
+        0.025,
+        bone,
+      );
+    for (let j = 0; j < 4; j++) {
+      let y = 0.23 + j * 0.315;
+      rod(
+        chest,
+        [k * 0.074, y, 0.59],
+        [k * (0.62 + 0.15 * j), y + 0.45, 0.31],
+        0.079,
+        0.178,
+        bone,
+      );
+      rod(
+        chest,
+        [k * 0.07, y + 0.088, 0.63],
+        [k * 0.639, y + 0.44, 0.472],
+        0.019,
+        0.014,
+        accent,
+        true,
+      );
+    }
+    if (region === 0) {
+      for (let j = 0; j < 6; j++) {
+        const x = k * (0.2 + 0.058 * j);
+        rod(
+          arm,
+          [x * 0.45, 0.19, 0.16],
+          [k * (0.58 + j * 0.064), -0.46 + j * 0.14, 0.32],
+          0.124,
+          0.004,
+          bone,
+        );
+        rod(
+          leg,
+          [k * 0.14, 0.05, 0.27],
+          [k * (0.24 + j * 0.04), -0.74, 0.417 - j * 0.05],
+          0.051,
+          0.023,
+          j % 2 ? bone : bark,
+        );
+      }
+      for (let i = 0; i < 44; i++) {
+        const x = rnd(),
+          y = rnd(),
+          z = rnd();
+        const f = orb(
+          mantle,
+          [k * (0.45 + x * 1.59), 0.13 + 0.58 * y - 0.57 * x, -0.53 + z * 0.88],
+          [0.36, 0.224, 0.41],
+          [0x407626, 0x9ab932, 0x637b13, 0xb2b837][i % 4]!,
+        );
+        f.rotation.z = -k * 0.64;
+        if (i % 7 === 0)
+          rod(
+            mantle,
+            [k * (0.63 + x * 1.47), 0.28, z * 0.25],
+            [k * (0.63 + x * 1.47), -0.76 - rnd() * 0.57, z * 0.25],
+            0.049,
+            0.009,
+            accent,
+            true,
+          );
+      }
+    } else
+      for (let j = 0; j < 9; j++) {
+        let m = orb(
+          mantle,
+          [k * (0.958 + j * 0.146), 0.14 + 0.046 * j, -0.37],
+          [0.253, 1.31 - 0.037 * j, 0.247],
+          j % 3 ? bone : accent,
+          j % 3 === 0,
+        );
+        m.rotation.z = -k * (0.21 + j * 0.108);
+      }
+    for (let joint of [arm, hand, leg, calf]) pack(joint);
+    limbs.push({ arm, hand, leg, calf, k });
+  }
+
+  for (const k of [-1, 1]) {
+    if (region === 1)
+      for (let j = 0; j < 5; j++)
+        orb(
+          chest,
+          [k * (0.63 + j * 0.19), 1.8 - j * 0.09, 0],
+          [0.32, 0.88 - j * 0.08, 0.37],
+          j % 2 ? accent : bone,
+          j % 2 === 1,
+        ).rotation.z = -k * 0.62;
+    if (region === 2) {
+      cube(head, [0, 0.07, 0.59], [1, 0.49, 0.21], steel);
+      cube(head, [0, 0.1, 0.71], [0.86, 0.073, 0.04], accent, true);
+      orb(chest, [k * 1.09, 1.46, 0], [0.86, 0.59, 0.77], steel, false, 1);
+      rod(
+        chest,
+        [k * 0.65, 1.47, -0.49],
+        [k * 1.42, -1.25, -0.94],
+        0.33,
+        0.68,
+        0x781c32,
+      );
+    }
+    if (region === 3) {
+      rod(
+        head,
+        [k * 0.42, -0.4, 0.63],
+        [k * 0.74, 0.45, 0.88],
+        0.17,
+        0,
+        0xffba66,
+      );
+      orb(chest, [k, 1.45, 0.16], [0.925, 0.68, 0.89], 0x391b20);
+    }
+    if (region === 4)
+      for (let j = 0; j < 7; j++)
+        rod(
+          mantle,
+          [k * 0.47, 0.16, 0],
+          [k * (2 + j * 0.19), 2.19 - j * 0.47, -0.41],
+          0.29,
+          0,
+          j % 2 ? edge : accent,
+        );
+    if (region === 5)
+      for (let j = 0; j < 16; j++)
+        orb(
+          mantle,
+          [
+            k * 2.36 * sin((j * PI) / 16),
+            0.88 + 2.36 * cos((j * PI) / 16),
+            -0.34,
+          ],
+          [0.097, 0.184, 0.097],
+          accent,
+          true,
+        );
+    if (region === 6) {
+      cube(head, [0, 0.39, 0], [1.91, 0.135, 0.95], 0x162531);
+      for (let j = 0; j < 4; j++)
+        rod(
+          head,
+          [k * 0.11 * j, -0.23, 0.55],
+          [k * (0.41 + j * 0.14), -1.05 - j * 0.14, 0.96],
+          0.127,
+          0.016,
+          0x269d95,
+        );
+    }
+  }
+  pack(chest);
+  pack(head);
+  pack(mantle);
+  // World-space attack telegraphs match the hit test, including the locked attack direction.
+  const tele = group(scene);
+  function fx(
+    geo: T.BufferGeometry,
+    col: number,
+    opacity: number,
+    parent: O = tele,
+  ) {
+    const m = mesh(
+      parent,
+      geo,
+      new T.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity,
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    m.rotation.x = -PI / 2;
+    return m as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
+  }
+  const disc = fx(new T.CircleGeometry(1, 64), 0xff481b, 0.32);
+  const ring = fx(new T.RingGeometry(0.971, 1, 64), 0xffd277, 0.94);
+  const timer = fx(new T.RingGeometry(0.955, 1, 64), 0xffe88e, 0.87);
+  const sector = fx(
+    new T.CircleGeometry(1, 64, -PI + 0.07, PI - 0.14),
+    0xff6543,
+    0.55,
+  );
+  const front = fx(
+    new T.RingGeometry(0.971, 1, 64, 1, -PI + 0.07, PI - 0.14),
+    0xffd581,
+    1,
+  );
+  const lane = fx(new T.PlaneGeometry(1, 1), 0xff5525, 0.42);
+  const shock = fx(new T.RingGeometry(0.94, 1, 64), accent, 0.8, scene);
+  const swing = fx(
+    new T.RingGeometry(0.76, 1, 42, 1, -1.26, 2.66),
+    0x84fcff,
+    0.92,
+    hero,
+  );
+  const trail = fx(
+    new T.RingGeometry(0.96, 1, 42, 1, -1.26, 2.66),
+    0xf6ffff,
+    1,
+    hero,
+  );
+  const impact = glow(scene, [0, 0, 0], 3.9, 3.1, 0x9ffcff),
+    dash = glow(hero, [0, 1, 0], 3.4, 2.8, 0x7cffff);
+  const ray = mesh(
+    scene,
+    new T.CylinderGeometry(0.035, 0.078, 1, 6),
+    new T.MeshBasicMaterial({ color: 0x95fdff }),
+  );
+  const burst = group(scene);
+  for (let i = 0; i < 24; i++) {
+    let a = (TAU * i) / 24,
+      r = 1 + rnd() * 1.4;
+    rod(
+      burst,
+      [sin(a) * r, 0, cos(a) * r],
+      [sin(a) * (r + 0.51), 0.48 + rnd() * 1.31, cos(a) * (r + 0.51)],
+      0.148,
+      0.003,
+      i % 3 ? bone : accent,
+      i % 3 === 0,
+      5,
+    );
+  }
+  pack(burst);
+  const wall = new T.RingGeometry(10.96, 11.06, 128);
+  const bounds = fx(wall, accent, 0.65, scene);
+  bounds.position.y = 0.016;
+  let last = 0,
+    slowFrames = 0,
+    cap = 1512;
+  function draw(
+    c: CanvasRenderingContext2D,
+    g: Game,
+    w: number,
+    h: number,
+    full: boolean,
+    shake: number,
+  ) {
+    const d = g.duel!,
+      b = g.actors.find((a) => a.id === d.id)!;
+    const t = d.age,
+      a = d.hero,
+      e = d.foe,
+      action = d.action;
+    if (last && t > last && t - last > 0.039) {
+      slowFrames++;
+    } else slowFrames = max(0, slowFrames - 1);
+    last = t;
+    if (slowFrames > 12 && cap > 710) {
+      cap = max(700, Math.floor(min(w, cap) * 0.78));
+      slowFrames = 0;
+    }
+    const ratio = w / h,
+      size = min(w, full ? cap : min(cap, 960));
+    const screen = renderer.domElement;
+    if (
+      screen.width !== Math.floor(size) ||
+      screen.height !== Math.floor(size / ratio)
+    )
+      renderer.setSize(size, size / ratio, false);
+    const broken = (b.brokenUntil || 0) > g.clock,
+      fall = ease(d.finish / 0.96);
+    const start = ease((t - 0.52) / 1.29),
+      pan = ease((t - 2.44) / 1.66);
+    const hit = action ? action.age - action.wind : -10;
+    const raise = action
+      ? ease(action.age / (action.wind * 0.69)) *
+        (1 - ease((hit + 0.19) / 0.23))
+      : 0;
+    const slam = action
+      ? ease((hit + 0.18) / 0.22) * (1 - ease((hit - 0.21) / 0.57))
+      : 0;
+    const hurt = sin(clamp(d.impact / 0.37) * PI),
+      sway = d.chasing ? sin(g.clock * 7) : 0;
+    const lunge = d.swing ? 1 - d.swing / (d.heavy ? 0.8 : 0.48) : 0;
+    const slash = sin(lunge * PI),
+      sweep = ease((lunge - 0.2) / 0.41);
+    const walk = d.walking ? sin(d.stride * 2.8) : 0;
+    hero.position.set(a.x, 0, a.z);
+    hero.rotation.y = PI - d.yaw;
+    hero.visible = t > 1.34;
+    const tumble = sin(PI * clamp(d.roll / 0.47));
+    roll.position.y =
+      0.878 + 0.052 * abs(walk) - 0.283 * tumble + 0.015 * sin(t * 3);
+    // Rotate about a world-horizontal axis perpendicular to the actual dodge.
+    const rollAxis = vec(d.dz, 0, -d.dx).applyAxisAngle(up, -hero.rotation.y);
+    roll.quaternion.setFromAxisAngle(rollAxis, (-TAU * d.roll) / 0.47);
+    body.rotation.set(
+      0.14 * abs(walk) + 0.27 * slash + 0.56 * tumble - 0.31 * d.wound,
+      slash * (sweep * 1.9 - 0.97),
+      0.19 * slash,
+    );
+    left.leg.rotation.x = 0.68 * walk - 0.89 * tumble;
+    right.leg.rotation.x = -0.68 * walk - 0.89 * tumble;
+    left.shin.rotation.x = 0.78 * max(0, -walk) + 1.47 * tumble;
+    right.shin.rotation.x = 0.78 * max(0, walk) + 1.47 * tumble;
+    right.arm.rotation.set(
+      -0.38 + walk * 0.52 - slash * (d.heavy ? 2.18 : 1.57),
+      slash * (sweep * 2.59 - 1.27),
+      -0.26 - 0.63 * slash,
+    );
+    left.arm.rotation.set(-0.24 - 0.5 * walk - 0.66 * tumble, 0, 0.22);
+    sword.rotation.set(
+      0.19 + slash * 0.49,
+      -0.48 + slash * (sweep * 2.67 - 1),
+      0,
+    );
+    for (let j = 0; j < flaps.length; j++)
+      flaps[j]!.rotation.x =
+        (j === 0 ? 0.4 + 0.35 * abs(walk) + tumble * 0.28 : 0) +
+        0.094 * sin(t * 5 - j * 0.8);
+    swing.visible = trail.visible = !d.ranged && lunge > 0.27 && lunge < 0.79;
+    for (const [i, m] of [swing, trail].entries()) {
+      m.position.set(0, 1.2 - 0.32 * sweep, 0.12);
+      m.rotation.set(-1.26, 0.31 - 0.77 * sweep, -1.97 + 1.82 * sweep);
+      m.scale.setScalar((d.heavy ? 2.51 : 2.16) * (0.87 + sweep * 0.22));
+      m.material.opacity =
+        (i ? 0.96 : 0.52) * sin(PI * clamp((lunge - 0.27) / 0.52));
+    }
+    ray.visible = d.ranged && lunge > 0.31 && lunge < 0.57;
+    if (ray.visible) {
+      const start = vec(a.x, 1.3, a.z),
+        end = vec(e.x, 2.42, e.z);
+      ray.position.copy(start).lerp(end, 0.5);
+      ray.scale.y = start.distanceTo(end);
+      ray.quaternion.setFromUnitVectors(up, end.sub(start).normalize());
+    }
+    dash.material.opacity = tumble * 0.44 + min(0.65, d.perfect * 0.81);
+    const bob = 0.06 * sin(t * 2.7) + 0.094 * abs(sway),
+      down = broken ? 0.8 : 0;
+    boss.position.set(e.x, -5.9 * (1 - start) - fall * 1.3, e.z);
+    boss.visible = d.finish < 1.77;
+    const reveal = ease((t - 1.34) / 0.64) * (1 - ease((t - 2.31) / 0.87));
+    boss.rotation.y = d.face + reveal * (region === 5 ? TAU : 0.24);
+    boss.position.y += reveal * ([4, 5].includes(region) ? 0.83 : 0);
+    chest.position.set(
+      0,
+      1.74 + bob - 0.47 * slam - down - 0.61 * fall,
+      0.46 * slam,
+    );
+    chest.rotation.set(
+      0.11 -
+        0.32 * raise -
+        0.29 * reveal +
+        0.91 * slam +
+        down * 0.82 +
+        0.96 * fall -
+        0.31 * hurt -
+        0.18 * d.roar,
+      action?.type === "cleave" ? 0.93 * raise - 0.86 * slam : sway * 0.14,
+      -0.25 * fall,
+    );
+    head.rotation.set(
+      -0.095 + 0.072 * sin(t * 3) - 0.17 * raise + 0.16 * hurt,
+      0.128 * sin(t),
+      0.06 * sin(t * 2),
+    );
+    mantle.scale.setScalar(
+      (region === 0 ? 0.84 : 0.55) + 0.21 * (d.phase - 1) + 0.08 * d.roar,
+    );
+    for (const { arm, hand, leg, calf, k } of limbs) {
+      arm.rotation.set(
+        -0.27 -
+          sway * 0.37 * k -
+          2.04 * raise -
+          reveal * (region === 2 && k === 1 ? 0.3 : 1.79) -
+          1.26 * slam -
+          0.87 * d.roar -
+          0.18 * sin(2.2 * t + k) +
+          0.49 * hurt,
+        0,
+        k *
+          (0.36 +
+            0.31 * raise +
+            0.07 * sin(t * 2) +
+            0.61 * d.roar +
+            0.54 * reveal),
+      );
+      hand.rotation.x = -0.33 - 0.25 * raise - 0.23 * slam;
+      leg.rotation.x = sway * 0.6 * k - 0.65 * down - 0.23 * slam;
+      calf.rotation.x = max(0, -sway * k) * 0.81 + down * 1.43 + 0.31 * slam;
+    }
+    tele.visible = !!action && !action.hit;
+    if (action) {
+      const k = action,
+        round = k.type === "roots" || k.type === "slam",
+        f = k.age / k.wind;
+      const at = round ? k.target : k.from,
+        r = k.radius;
+      tele.position.set(at.x, 0.065, at.z);
+      tele.rotation.y = k.angle;
+      disc.visible =
+        ring.visible =
+        timer.visible =
+          k.type !== "rush" && k.type !== "cleave";
+      sector.visible = front.visible = k.type === "cleave";
+      lane.visible = k.type === "rush";
+      for (const m of [disc, ring, sector, front]) m.scale.setScalar(r);
+      timer.scale.setScalar(r * f);
+      timer.position.y = 0.014;
+      const len = Math.hypot(k.target.x - k.from.x, k.target.z - k.from.z);
+      lane.scale.set(r * 2, len + 0.95, 1);
+      lane.position.z = len * 0.5;
+      for (const m of [disc, lane, sector])
+        m.material.opacity = 0.19 + 0.32 * f + 0.12 * sin(f * 21);
+    }
+    const source =
+      d.roar || !action
+        ? e
+        : action.type === "roots" ||
+            action.type === "slam" ||
+            action.type === "rush"
+          ? action.target
+          : action.from;
+    const life = d.finish
+      ? 1 - d.finish / 0.95
+      : t < intro
+        ? 1 - (t - 1.25) / 0.68
+        : d.burst / 0.55;
+    burst.visible = shock.visible = life > 0 && life <= 1;
+    burst.position.set(source.x, -0.15, source.z);
+    burst.scale.set(1, sin(clamp(life) * PI), 1);
+    burst.rotation.y = t * 0.7;
+    shock.position.set(source.x, 0.112, source.z);
+    shock.scale.setScalar(1 + 5 * (1 - clamp(life)));
+    shock.material.opacity = clamp(life);
+    impact.position.set(e.x, 2.37, e.z);
+    impact.material.opacity = d.impact * 2.41;
+    light.position.set(e.x, 2.3, e.z);
+    light.intensity = 7 + 6 * raise + 80 * d.impact + 37 * d.roar;
+    dust.rotation.y = t * 0.033;
+    dust.position.y = sin(t * 0.33);
+    const dist = Math.hypot(a.x - e.x, a.z - e.z),
+      armLength = 5.84 + max(0, 1.45 - ratio) * 2.5;
+    const back = vec(-sin(d.yaw), 0, cos(d.yaw)),
+      across = vec(cos(d.yaw), 0, sin(d.yaw));
+    const cameraEnd = vec(a.x, 2.97 + max(0, 4.2 - dist) * 0.28, a.z)
+      .addScaledVector(back, armLength)
+      .addScaledVector(across, 0.73);
+    const target = vec(a.x, 1.54, a.z)
+      .lerp(vec(e.x, 2.36, e.z), 0.46)
+      .addScaledVector(across, 0.34);
+    const rise = 1 - ease(t / 1.48);
+    camera.position
+      .set(
+        4.7 * rise + 1.54 - 2.4 * reveal,
+        1.26 + rise * 17 + 0.48 * reveal,
+        1.95 + rise * 1.84,
+      )
+      .lerp(cameraEnd, pan);
+    target.lerp(vec(e.x, 2.82 - 1.5 * rise + 0.61 * reveal, e.z), 1 - pan);
+    if (d.finish) {
+      camera.position.addScaledVector(back, 1.61 * fall);
+      target.y -= 0.55 * fall;
+    }
+    if (shake) {
+      camera.position.y += shake * 0.079 * sin(t * 119);
+      camera.position.x += shake * 0.069 * cos(t * 84);
+    }
+    sky.position.copy(camera.position);
+    camera.aspect = ratio;
+    camera.fov = 50 + 4 * tumble + max(0, 1.45 - ratio) * 19 + 3 * raise;
+    camera.updateProjectionMatrix();
+    camera.lookAt(target);
+    if (renderer.getContext().isContextLost())
+      throw new Error("Lost WebGL context");
+    renderer.render(scene, camera);
+    c.save();
+    c.imageSmoothingEnabled = true;
+    c.drawImage(screen, 0, 0, w, h);
+    hud(c, w, h, g, d, broken);
+    c.restore();
+  }
+  function dispose() {
+    const materials = new Set<T.Material>(),
+      geos = new Set<T.BufferGeometry>();
+    scene.traverse((o) => {
+      if (
+        o instanceof T.Mesh ||
+        o instanceof T.Sprite ||
+        o instanceof T.Points
+      ) {
+        materials.add(o.material);
+        geos.add(o.geometry);
+      }
+    });
+    for (const m of materials) m.dispose();
+    for (const geo of geos) geo.dispose();
+    halo.dispose();
+    floorTex.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+  return { draw, dispose, region, job };
+}
+function hud(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  g: Game,
+  d: Duel,
+  broken: boolean,
+) {
+  const zh = g.lang === "zh",
+    t = d.age,
+    p = player(g),
+    b = g.actors.find((a) => a.id === d.id)!,
+    area = regions[d.region]!;
+  let sc = min(w / 1060, h / 615);
+  c.scale(sc, sc);
+  w /= sc;
+  h /= sc;
+  const cx = w / 2,
+    cy = h / 2;
+  const label = (
+    msg: string,
+    x: number,
+    y: number,
+    size: number,
+    col = "#fff4cf",
+    align: CanvasTextAlign = "center",
+  ) => {
+    c.font = "bold " + size + "px Georgia,'Noto Serif CJK SC',serif";
+    c.textAlign = align;
+    c.fillStyle = col;
+    c.shadowColor = "#000";
+    c.shadowBlur = 5;
+    c.fillText(msg, x, y);
+    c.shadowBlur = 0;
+  };
+  const bar = (
+    x: number,
+    y: number,
+    len: number,
+    frac: number,
+    color: string,
+    height: number,
+  ) => {
+    c.fillStyle = "#17151ee6";
+    c.fillRect(x - 2, y - 2, len + 4, height + 4);
+    c.fillStyle = color;
+    c.fillRect(x, y, len * clamp(frac), height);
+    c.fillStyle = "#fff2b64f";
+    c.fillRect(x, y, len * clamp(frac), 2);
+  };
+  const edge = c.createRadialGradient(
+    cx,
+    cy,
+    h * 0.26,
+    cx,
+    cy,
+    Math.hypot(cx, cy),
+  );
+  edge.addColorStop(0, "#00000000");
+  edge.addColorStop(1, d.wound > 0 ? "#cf0017dc" : "#050912a8");
+  c.fillStyle = edge;
+  c.fillRect(0, 0, w, h);
+  const name = area[zh ? 2 : 3];
+  if (t < intro || d.finish) {
+    const f = d.finish || t;
+    const k = d.finish ? ease(f / 0.65) : 1 - ease((t - 3.59) / 0.51);
+    c.fillStyle = "#04070c";
+    c.fillRect(0, 0, w, 56 * k);
+    c.fillRect(0, h - 56 * k, w, 56 * k);
+    c.globalAlpha = d.finish
+      ? ease((f - 0.4) / 0.43)
+      : ease((t - 0.71) / 0.5) * k;
+    const y = d.finish ? cy : h * 0.74;
+    const strip = c.createLinearGradient(cx - 334, 0, cx + 334, 0);
+    strip.addColorStop(0, "#06101000");
+    strip.addColorStop(0.5, "#041119d9");
+    strip.addColorStop(1, "#06101000");
+    c.fillStyle = strip;
+    c.fillRect(cx - 334, y - 85, 668, 127);
+    label(d.finish ? (zh ? "守护者陨落" : "GUARDIAN SLAIN") : name, cx, y, 45);
+    label(
+      d.finish
+        ? name
+        : area[zh ? 0 : 1] +
+            "    ·    " +
+            (zh ? "第 " + g.wave + " 波" : "WAVE " + g.wave),
+      cx,
+      y - 51,
+      19,
+      "#e8ca8e",
+    );
+    c.fillStyle = "#e8c277";
+    c.fillRect(cx - 161, y + 19, 322, 1);
+    c.globalAlpha = d.finish ? ease((f - 2) / 0.55) : 1 - ease(t / 0.44);
+    c.fillStyle = "#01070c";
+    c.fillRect(0, 0, w, h);
+    c.globalAlpha = 1;
+    if (!d.finish) label(zh ? "E  跳过" : "E   SKIP", w - 72, h - 20, 15);
+    return;
+  }
+  label(zh ? "生命" : "HP", 29, 39, 15, "#ffefcd", "left");
+  bar(78, 28, 201, p.hp / p.maxHp, "#d74637", 12);
+  label(Math.ceil(p.hp) + " / " + p.maxHp, 290, 39, 15, "#ffe6c5", "left");
+  label(zh ? "体力" : "SP", 29, 63, 15, "#fff3ce", "left");
+  bar(78, 54, 164, p.stamina / p.maxStamina, "#7ed886", 8);
+  const total = 588;
+  label(name + "    " + ["", "Ⅰ", "Ⅱ", "Ⅲ"][d.phase], cx, h - 81, 23);
+  bar(cx - total / 2, h - 69, total, b.hp / b.maxHp, "#bf3831", 12);
+  bar(
+    cx - total / 2,
+    h - 53,
+    total,
+    broken ? ((b.brokenUntil || 0) - g.clock) / 1.8 : (b.pressure || 0) / 100,
+    broken ? "#ffbd4a" : "#7eeee8",
+    4,
+  );
+  label(
+    zh
+      ? "WASD 移动     J / 左键 轻击     K / 右键 重击     空格 翻滚     Esc 暂停"
+      : "WASD  Move      J  Strike      K  Heavy      Space  Roll      Esc  Pause",
+    cx,
+    h - 15,
+    15,
+    "#f4e3c2",
+  );
+  if (d.impact)
+    label(
+      "−" + d.lastDamage,
+      cx + 116,
+      cy - 40 - (0.37 - d.impact) * 146,
+      31,
+      "#ffe18d",
+    );
+  if ((g.charge ?? 0) >= 100 || g.awake) {
+    label(
+      g.awake ? (zh ? "觉醒中" : "Awakened") : zh ? "F   觉醒" : "F   Awaken",
+      29,
+      92,
+      17,
+      "#ffd488",
+      "left",
+    );
+  }
+  const action = d.action;
+  let info = broken
+    ? zh
+      ? "破防   ·   伤害 +35%"
+      : "BREAK   +35%"
+    : (g.counterUntil || 0) > g.clock
+      ? zh
+        ? "完美闪避   ·   反击！"
+        : "PERFECT DODGE   ·   COUNTER"
+      : d.roar
+        ? zh
+          ? "阶段转换"
+          : "PHASE SHIFT"
+        : action && !action.hit
+          ? attacks[action.type][zh ? 0 : 1]
+          : d.tired
+            ? zh
+              ? "体力不足"
+              : "Exhausted"
+            : "";
+  if (info) {
+    label(
+      info,
+      w - 138,
+      51,
+      24,
+      broken
+        ? "#ffe382"
+        : (g.counterUntil || 0) > g.clock
+          ? "#abffff"
+          : "#fff1c7",
+    );
+    if (action && !action.hit)
+      bar(w - 227, 65, 178, action.age / action.wind, "#ff8754", 5);
+  }
+  if ((b.riposteUntil || 0) > g.clock && !broken)
+    label(
+      (zh ? "再次反击可破防  " : "Counter to break  ") +
+        ((b.riposteUntil || 0) - g.clock).toFixed(1) +
+        "s",
+      cx,
+      h - 115,
+      16,
+      "#b9ffff",
+    );
+}

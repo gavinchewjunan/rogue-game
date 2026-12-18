@@ -22,6 +22,23 @@ export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
     o.connect(gain).connect(audio.destination);
     o.start(now); o.stop(now+duration+.01);
   };
+  const duel=game.duel, last=prev.duel;
+  if(duel){
+    if((last?.age??0)<1.24&&duel.age>=1.24){
+      tone("triangle",116,32,1.12,.17);
+      tone("sine",220,55,1.5,.09);
+    }
+    if(duel.action&&!last?.action)tone("sine",155,364,.29,.055);
+    if(duel.burst>(last?.burst??0)){
+      tone("triangle",144,34,.49,.18);
+      tone("sine",66,39,.54,.14);
+    }
+    if(duel.roll&&!last?.roll)tone("triangle",285,56,.225,.057);
+    if(duel.swing&&!last?.swing)tone("triangle",390,72,duel.heavy?.41:.21,.055);
+    if(duel.finish&&!last?.finish){
+      tone("sine",440,440,1.58,.055);tone("sine",660,660,1.83,.036);
+    }
+  }
   if(!game.fork&&!game.rest&&!game.draft){
     for(const n of [5,3])if((prev.chain??0)<n&&(game.chain??0)>=n){
       tone("sine",440,n===5?1320:880,.16,.035);break;

@@ -53,6 +53,7 @@ export type Duel = {
   finish: number;
   action?: {
     type: Pattern;
+    zones?: ReturnType<typeof signature>;
     age: number;
     wind: number;
     hit: boolean;
@@ -79,9 +80,71 @@ const move = (a: Point, x: number, z: number, limit = arenaRadius) => {
   }
 };
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+export const specials = [
+  ["荆棘绞索", "Thorn Snare"],
+  ["晶脉裂十字", "Crystal Cross"],
+  ["断誓剑痕", "Oathsplitter"],
+  ["熔岩喷发", "Caldera"],
+  ["霜羽扇", "Frost Fan"],
+  ["星陨牢笼", "Star Prison"],
+  ["三叉怒潮", "Tidal Fork"],
+];
+export function signature(
+  region: number,
+  center: Point,
+  angle: number,
+  phase: number,
+) {
+  const zones: (Point & { radius: number })[] = [];
+  const add = (x: number, z: number, radius = 1.05) =>
+    zones.push({
+      x: center.x + x * Math.cos(angle) + z * Math.sin(angle),
+      z: center.z - x * Math.sin(angle) + z * Math.cos(angle),
+      radius,
+    });
+  switch (region) {
+    case 0:
+      for (let i = -2; i <= 2; i++) add(i * 1.82, -0.31 * i * i);
+      break;
+    case 1:
+      add(0, 0);
+      for (const k of [-2, -1, 1, 2]) {
+        add(k * 1.8, 0);
+        add(0, k * 1.8);
+      }
+      break;
+    case 2:
+      for (let i = -3; i <= 3; i++) add(i * 1.03, i * 1.03, 0.92);
+      break;
+    case 3:
+      add(0, 0, 2.18);
+      for (let i = 0; i < 5; i++)
+        add(4.24 * Math.sin(i * 1.257), 4.24 * Math.cos(i * 1.257), 1.32);
+      break;
+    case 4:
+      for (let i = -3; i <= 3; i++)
+        add(4.1 * Math.sin(i * 0.45), 4.1 * Math.cos(i * 0.45) - 4.1);
+      break;
+    case 5:
+      add(0, 0, 1.38);
+      for (let i = 0; i < 8; i++)
+        add(
+          3.72 * Math.sin((i * Math.PI) / 4),
+          3.72 * Math.cos((i * Math.PI) / 4),
+          1.15,
+        );
+      break;
+    case 6:
+      for (let i = -1; i <= 1; i++)
+        for (let j = -2; j <= 2; j++) add(i * 3.32, j * 1.7, 0.98);
+      break;
+  }
+  return zones.map((q) => ({ ...q, radius: q.radius + 0.075 * (phase - 1) }));
+}
 export function threatened(d: Duel, p: Point) {
   const a = d.action;
   if (!a) return false;
+  if (a.zones) return a.zones.some((z) => dist(z, p) <= z.radius);
   const { from, target, radius, type, angle } = a;
   if (type === "roots" || type === "slam") return dist(target, p) <= radius;
   const dx = p.x - from.x,
@@ -302,6 +365,7 @@ export function hybridTick(
         duelCombat.strike(n, p, b, bonus, d.heavy ? 2 : 0, true);
         d.lastDamage = hp - b.hp;
         d.impact = 0.37;
+        n.stopTime = Math.max(n.stopTime ?? 0, d.heavy ? 0.087 : 0.043);
         if (!b.alive) {
           d.finish = 0.001;
           d.action = undefined;
@@ -341,10 +405,14 @@ export function hybridTick(
       e.x = k.from.x + (k.target.x - k.from.x) * f;
       e.z = k.from.z + (k.target.z - k.from.z) * f;
     }
-    if (since >= 0 && !k.hit) {
+    if (
+      since >= 0 &&
+      !k.hit &&
+      (k.type !== "rush" || dist(e, a) < 2.1 || since >= 0.28)
+    ) {
       k.hit = true;
       d.burst = 0.55;
-      if (threatened(d, a)) {
+      if (threatened(d, a) && (k.type !== "rush" || dist(e, a) < 2.1)) {
         if (n.iframe > 0) {
           if (duelCombat.perfectDodge(n, p, b.id)) d.perfect = 0.88;
         } else {
@@ -363,11 +431,12 @@ export function hybridTick(
   } else if (!d.roar) {
     d.face = Math.atan2(a.x - e.x, a.z - e.z);
     const patterns = rotations[d.region]!,
-      type = patterns[d.cycle % patterns.length]!;
+      special = d.cycle % (phase === 3 ? 2 : 3) === 0,
+      type = special ? "roots" : patterns[(d.cycle - 1) % patterns.length]!;
     const far = dist(a, e);
     if (
       far >
-      (type === "rush" || type === "roots" ? 10 : type === "nova" ? 4.5 : 3.25)
+      (special ? 3.25 : type === "rush" || type === "roots" ? 10 : type === "nova" ? 4.5 : 3.25)
     ) {
       let m = h * (2.52 + 0.43 * phase);
       move(e, m * Math.sin(d.face), m * Math.cos(d.face), 9.9);
@@ -383,7 +452,8 @@ export function hybridTick(
         from: { ...e },
         target,
         angle: d.face,
-        wind: attacks[type][2] - (phase - 1) * 0.104,
+        zones: special ? signature(d.region, target, d.face, phase) : undefined,
+        wind: (special ? 1.58 : attacks[type][2]) - (phase - 1) * 0.104,
         radius: attacks[type][3],
       };
       d.cycle++;

@@ -124,3 +124,17 @@ test("can escape hazards spatially", () => {
     assert.ok(!threatened(d, { x: -6, z: 4 }));
   }
 });
+test("seven distinct guardian patterns, readable safe gaps, and phase scaling", async()=>{
+ const {signature}=await import("../src/game/guardian-duel.ts");
+ const shapes=new Set();
+ for(let i=0;i<7;i++){
+ const zones=signature(i,{x:0,z:0},Math.PI/3,1);
+ shapes.add(JSON.stringify(zones));
+ assert.ok(zones.length<=15);
+ const d={action:{zones}};
+ for(const zone of zones)assert.ok(threatened(d,zone));
+ assert.ok(!threatened(d,{x:9,z:0}));
+ assert.ok(signature(i,{x:0,z:0},0,3)[0].radius>zones[0].radius);
+ }
+ assert.equal(shapes.size,7)
+});

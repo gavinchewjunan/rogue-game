@@ -1,7 +1,13 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { player, regions, type Game } from "../game/dungeon";
-import { attacks, intro, exitTime, type Duel } from "../game/guardian-duel";
+import {
+  specials,
+  attacks,
+  intro,
+  exitTime,
+  type Duel,
+} from "../game/guardian-duel";
 const { sin, cos, PI, max, min, abs, atan2, sqrt, pow } = Math,
   TAU = PI * 2;
 const clamp = (x: number) => min(1, max(x, 0)),
@@ -1206,6 +1212,45 @@ export function createGuardianScene(region: number, job: string) {
     );
   }
   pack(burst);
+  const marks = Array.from({ length: 15 }, () => {
+    const pivot = group(scene);
+    const rim = fx(new T.RingGeometry(0.93, 1, 36), accent, 0.94, pivot);
+    const fill = fx(new T.CircleGeometry(1, 36), 0xff4822, 0.28, pivot);
+    const spire = group(pivot);
+    for (let i = 0; i < 5; i++) {
+      const x = cos((i * TAU) / 5),
+        z = sin((i * TAU) / 5);
+      rod(
+        spire,
+        [x * 0.33, 0, z * 0.33],
+        [x * 0.64, 1.6 + 0.54 * cos(i * 3), z * 0.64],
+        0.21,
+        0,
+        i % 2 ? bone : accent,
+        i % 2 === 0,
+        5,
+      );
+    }
+    pack(spire);
+    return { pivot, rim, fill, spire };
+  });
+  const shards = group(scene);
+  for (let i = 0; i < 28; i++) {
+    const x = cos(i * 2.4),
+      z = sin(i * 2.4),
+      h = sin(i * 5.7);
+    rod(
+      shards,
+      [x * 0.25, h * 0.22, z * 0.25],
+      [x * (1 + rnd()), h * 1.7, z * 1.28],
+      0.031,
+      0,
+      i % 3 ? 0xffcc55 : 0xe4ffff,
+      true,
+      4,
+    );
+  }
+  pack(shards);
   const wall = new T.RingGeometry(10.96, 11.06, 128);
   const bounds = fx(wall, accent, 0.65, scene);
   bounds.position.y = 0.016;
@@ -1364,7 +1409,59 @@ export function createGuardianScene(region: number, job: string) {
       leg.rotation.x = sway * 0.6 * k - 0.65 * down - 0.23 * slam;
       calf.rotation.x = max(0, -sway * k) * 0.81 + down * 1.43 + 0.31 * slam;
     }
-    tele.visible = !!action && !action.hit;
+    const recoil = clamp(d.impact / 0.37);
+    shards.visible = recoil > 0 && full;
+    shards.position.set(e.x + sin(d.face) * 0.8, 2.28, e.z + cos(d.face) * 0.8);
+    shards.scale.setScalar(
+      (1 - recoil) * sqrt(recoil) * (d.heavy ? 2.85 : 1.86),
+    );
+    chest.rotation.z += sin(recoil * PI) * 0.14;
+    if (action?.zones) {
+      const charge = raise - slam;
+      switch (region) {
+        case 0:
+          chest.rotation.x += 0.43 * slam;
+          break;
+        case 1:
+          chest.position.y -= 0.64 * raise;
+          break;
+        case 2:
+          chest.rotation.y += charge * 1.17;
+          break;
+        case 3:
+          boss.position.y += 1.63 * sin(PI * clamp(action.age / action.wind));
+          break;
+        case 4:
+          boss.position.y += raise * 0.83;
+          mantle.rotation.z = raise * 0.13;
+          break;
+        case 5:
+          mantle.rotation.z = TAU * ease(action.age / action.wind);
+          break;
+        case 6:
+          chest.rotation.y -= 0.62 * charge;
+          break;
+      }
+      for (const { arm, k } of limbs) {
+        arm.rotation.z +=
+          k * charge * [0.43, -0.56, 0.18, 0.34, 0.86, 0.57, 0.15][region]!;
+        if (region === 2 || region === 6) arm.rotation.x += k * raise * 1.24;
+        if (region === 0) arm.rotation.x += 0.74 * raise;
+        if (region === 4 || region === 5) arm.rotation.x += 1.64 * raise;
+      }
+    } else mantle.rotation.z = 0;
+    for (const [i, m] of marks.entries()) {
+      const q = action?.zones?.[i];
+      m.pivot.visible = !!q && hit < 0.51;
+      if (!q) continue;
+      m.pivot.position.set(q.x, 0.054, q.z);
+      m.pivot.scale.set(q.radius, 1, q.radius);
+      m.rim.visible = m.fill.visible = hit < 0;
+      m.fill.scale.setScalar(clamp(action!.age / action!.wind));
+      m.spire.visible = hit >= 0;
+      m.spire.scale.y = sin(PI * clamp(hit / 0.51));
+    }
+    tele.visible = !!action && !action.hit && !action.zones;
     if (action) {
       const k = action,
         round = k.type === "roots" || k.type === "slam",
@@ -1634,7 +1731,9 @@ function hud(
           ? "阶段转换"
           : "PHASE SHIFT"
         : action && !action.hit
-          ? attacks[action.type][zh ? 0 : 1]
+          ? (action.zones ? specials[d.region]! : attacks[action.type])[
+              zh ? 0 : 1
+            ]
           : d.tired
             ? zh
               ? "体力不足"

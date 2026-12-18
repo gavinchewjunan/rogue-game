@@ -21,7 +21,7 @@ export type Charm = { nameZh: string; nameEn: string; rarity: Rarity; bonus: num
 
 type ImpactCue="counter"|"break"|"execute";
 export type Actor = { cacheRoll?:number;
-  pressure?:number;brokenUntil?:number;braceUntil?:number;recoilUntil?:number;
+  riposteUntil?:number;pressure?:number;brokenUntil?:number;braceUntil?:number;recoilUntil?:number;
   burnAt?:number; burnTicks?:number;
   flashUntil?: number;
   intent?:{mode:"rush"|"shot";angle:number;delay:number;remaining:number;length:number};
@@ -63,10 +63,10 @@ export type Item =
   | { id: string; kind: "fish"; weight?:number; nameZh: string; nameEn: string; heal: number; price: number }
   | { id: string; kind: "sealed"; cacheRoll?:number; relic?:boolean; tier: number };
 
-export type Shot = { sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
-export type BasinShot = { basic?: boolean; x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
+export type Shot = { sourceId?:number; sigil?:number; x: number; y: number; vx: number; vy: number; life: number; dmg: number };
+export type BasinShot = { counterTarget?:number; basic?: boolean; x: number; y: number; vx: number; vy: number; age: number; phase: "outbound" | "returning"; bonus: number; splash: number; stun: number };
 export type BasinImpact = { x: number; y: number; life: number; maxLife: number };
-export type Hazard = { fractured?:boolean; sigil?:number; delay?:number; x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
+export type Hazard = { sourceId?:number; fractured?:boolean; sigil?:number; delay?:number; x: number; y: number; r: number; kind: "seep" | "vent"; life: number; arm: number; tick: number };
 
 export const POCKET_MAX = 8;
 export const CHEST_MAX = 16;
@@ -263,6 +263,7 @@ export type Game = {
   shake: number; 
   arrivals?:{kind:FoeKind;angle:number;due:number;x:number;y:number;marked:boolean}[];
   counterUntil?:number;
+  counterTarget?:number;
   impacts?:{cue?:ImpactCue;x:number;y:number;until:number;value:number;heavy?:boolean;style:"crit"|"hit"|"hurt"|"dodge"}[];
   slowTime?:number; stopTime?:number; hurtUntil?:number;
   pursuit?:number; motionX?:number; motionY?:number;
@@ -1096,10 +1097,11 @@ function reinforcements(g:Game){
 function fusion(g:Game,at:Actor,pair:number){
   g.fusionFx=[...(g.fusionFx??[]).slice(-7),{x:at.x,y:at.y,pair,until:g.clock+.36}];
 }
-function perfectDodge(g:Game, hero:Actor) {
+function perfectDodge(g:Game, hero:Actor, sourceId?:number) {
   if (g.iframe <= 0 || (g.perfectLeft ?? 0) <= 0) return false;
   g.perfectLeft = 0;
   g.counterUntil=g.clock+1.4;
+  g.counterTarget=g.actors.find(a=>a.id===sourceId&&a.alive&&a.rank.includes("boss"))?.id;
   if(g.evolution==="flow"&&hero.classId==="assassin")g.dodgeCd=0;
   gain(g,hero.classId==="assassin"?40:20);
   if(g.runes?.includes(47))hero.hp=Math.min(hero.maxHp,hero.hp+2);
@@ -1256,7 +1258,7 @@ function spawnWave(g: Game) {
   }
   const w = Math.max(1, g.wave);
   const angle=APPROACH[Math.floor(Math.random()*8)]!.angle+Math.random()*.6;
-  g.guardianEntry=undefined;g.execution=undefined;g.counterUntil=undefined;
+  g.guardianEntry=undefined;g.execution=undefined;g.counterUntil=undefined;g.counterTarget=undefined;
   g.arrivals=[];g.pursuit=0;g.falls=[];g.contract=undefined;
   const index=regionIndex(w), area=regions[index];
   if(w%5===0){
@@ -2026,9 +2028,10 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
   }
   let cue:ImpactCue|undefined;
   if(g.zone==="dungeon"&&attacker.kind==="player"&&dmg>0){
-    const counter=basic&&(g.counterUntil??0)>g.clock;
+    const marked=g.counterTarget===target.id;
+    const counter=basic&&(g.counterUntil??0)>g.clock&&(g.counterTarget==null||marked);
     if(counter){
-      g.counterUntil=undefined;
+      g.counterUntil=undefined;g.counterTarget=undefined;
       dmg=Math.ceil(dmg*1.5);
       cue="counter";
     }
@@ -2040,9 +2043,14 @@ function strike(g: Game, attacker: Actor, target: Actor, bonus = 0, ignoreDef = 
           cue="execute";
         }
       }else if((target.braceUntil??0)<=g.clock){
-        target.pressure=Math.min(100,(target.pressure??0)+(heavy?24:basic?10:5)+(counter?20:0));
+        let pressure=(heavy?24:basic?10:5)+(counter?20:0);
+        if(counter&&marked){
+          pressure=(target.riposteUntil??0)>g.clock?60:40;
+          target.riposteUntil=g.clock+6;
+        }
+        target.pressure=Math.min(100,(target.pressure??0)+pressure);
         if(target.pressure>=100){
-          target.pressure=0;
+          target.pressure=0;target.riposteUntil=undefined;
           target.brokenUntil=g.clock+1.8;
           target.braceUntil=g.clock+4.8;
           target.plan=undefined;target.striding=false;target.mana=1.15;
@@ -3667,7 +3675,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         // A dodge that passes through an enemy's attack window earns a brief counter opportunity.
         e.xp = e.rank === "boss" || e.rank === "elite-boss" ? 0.9 : 0.72;
         e.attackUntil=next.clock+.24;
-        if (!perfectDodge(next,p)) continue;
+        if (!perfectDodge(next,p,e.id)) continue;
         applyStatus(e, "stun", 0.45);
         strike(next, p, e, 2);
         L(next, "Perfect dodge! Counterattack.", "完美闪避！反击成功。");
@@ -3698,12 +3706,20 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
     }
   }
 
+  if((next.counterUntil??0)<=next.clock ||
+     (next.counterTarget!=null&&!next.actors.some(a=>a.alive&&a.id===next.counterTarget))){
+    next.counterTarget=undefined;next.counterUntil=undefined;
+  }
   if (next.attackCd <= 0 && next.dash <= 0 && p.alive) {
     const reach = p.classId==="hajimi"?(next.starMode?5.4:1.55):p.classId === "fatfish" && next.fatfishMode === "ranged" ? 5.2 : attackRange(p.classId);
     let best: Actor | null = null;
     let bestD = reach;
     for (const e of foes(next)) {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if(e.id===next.counterTarget&&d<=reach){
+        best=e;
+        break;
+      }
       if (d <= bestD) {
         best = e;
         bestD = d;
@@ -3725,7 +3741,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       if (p.classId === "fatfish" && next.fatfishMode === "ranged") {
         const angle = Math.atan2(best.y - p.y, best.x - p.x);
         next.basinShots ??= [];
-        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", basic:true, bonus: next.awake?3:0, splash: next.awake?1.55:0.28, stun: 0 });
+        next.basinShots.push({ x: p.x, y: p.y, vx: Math.cos(angle) * 8.2, vy: Math.sin(angle) * 8.2, age: 0, phase: "outbound", counterTarget:best.id===next.counterTarget?best.id:undefined, basic:true, bonus: next.awake?3:0, splash: next.awake?1.55:0.28, stun: 0 });
         L(next, "Iron basin launched!", "大铁盆飞出去了！");
       } else {
         strike(next, p, best, p.classId==="hajimi"&&next.starMode?2:0, p.classId === "wizard" ? 1 : 0, true);
@@ -3746,7 +3762,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
           const a=spoke+j*Math.PI/4,r=phase===2?2.65:2.15;
           const x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;
           if(!solid(next,x,y))next.hazards.push({x,y,r:.79,arm:1.2,delay:1.2,
-            sigil:region,fractured:true,kind:"vent",life:1.7,tick:.3});
+            sourceId:b.id,sigil:region,fractured:true,kind:"vent",life:1.7,tick:.3});
         }
         if(!b.plan)b.mana=Math.min(.84,b.mana);
         if(phase===2){
@@ -3764,7 +3780,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         const cycle=b.cycle??0;
         const angles:number[]=[];
         const mark=(x:number,y:number,r:number,arm:number)=>{
-          if(!solid(next,x,y))next.hazards.push({x,y,r,arm,delay:arm,sigil:region,kind:"vent",life:arm+.5,tick:.3});
+          if(!solid(next,x,y))next.hazards.push({x,y,r,arm,delay:arm,sourceId:b.id,sigil:region,kind:"vent",life:arm+.5,tick:.3});
         };
         const radial=(n:number,offset:number)=>{
           for(let j=0;j<n;j++)angles.push(offset+j*2*Math.PI/n);
@@ -3827,10 +3843,10 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       b.mana=(b.hp<=b.maxHp*.15?1.85:[0,3.05,2.55,2.12][phase]!)-(elite ? .18 : 0);
       b.attackUntil=next.clock+.4;
       if(plan.kind==="ring"){
-        next.hazards.push({x:b.x,y:b.y,r:2.6,kind:"vent",life:.59,arm:.26,tick:.2});
+        next.hazards.push({sourceId:b.id,x:b.x,y:b.y,r:2.6,kind:"vent",life:.59,arm:.26,tick:.2});
       }else{
         const speed=[4.3,4.9,7,4.1,3.6,4.6,4][region]!+phase*.33+(elite ? .45 : 0);
-        for(const angle of plan.angles)next.shots.push({sigil:region,x:b.x,y:b.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:3.6,dmg:5+phase+(elite?1:0)});
+        for(const angle of plan.angles)next.shots.push({sourceId:b.id,sigil:region,x:b.x,y:b.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:3.6,dmg:5+phase+(elite?1:0)});
       }
     }
     const kept: Shot[] = [];
@@ -3843,7 +3859,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
       const ty = Math.floor(s.y);
       if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || next.tiles[idx(tx, ty)] === 0) continue;
       if (p.alive && Math.hypot(s.x - p.x, s.y - p.y) < 0.38) {
-        if(next.iframe>0){perfectDodge(next,p);}
+        if(next.iframe>0){perfectDodge(next,p,s.sourceId);}
         else if((next.hurtUntil??0)<=next.clock){
           const damage=incoming(next,s.dmg-(next.runes?.includes(31)?2:0));
           impact(next,p,damage,"hurt");next.hurtUntil=next.clock+.32;
@@ -3868,7 +3884,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
         const oldX = shot.x, oldY = shot.y;
         shot.x += shot.vx * stepDt; shot.y += shot.vy * stepDt;
         const blocked = solid(next, shot.x, shot.y) || shot.age > 0.9;
-        const hit = foes(next).find((e) => Math.hypot(e.x - shot.x, e.y - shot.y) < 0.48);
+        const hit = foes(next).find((e) => (shot.counterTarget==null || shot.counterTarget!==next.counterTarget || e.id===shot.counterTarget) && Math.hypot(e.x - shot.x, e.y - shot.y) < 0.48);
         if (hit || blocked) {
           if (hit) {
             const {x:hitX,y:hitY}=hit;
@@ -3921,7 +3937,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
           still.push(h);
           continue;
         }
-        if(dist<h.r) perfectDodge(next,p);
+        if(dist<h.r) perfectDodge(next,p,h.sourceId);
         if (dist < h.r) hurtByHazard(next,p,h.tick===0?4:h.tick===.2?8:6);
         if(h.fractured&&!next.execution)still.push({kind:"seep",fractured:true,x:h.x,y:h.y,r:h.r,arm:0,life:2.6,tick:.5});
         if(h.sigil!=null)(next.eruptions??=[]).push({x:h.x,y:h.y,r:h.r,sigil:h.sigil,until:next.clock+.32});
@@ -3974,7 +3990,7 @@ export function liveTick(g: Game, stick: Stick, dt: number): Game {
 
   if (!next.rest && !next.arrivals?.length && p.alive && foes(next).length === 0 && next.wave > 0) {
     if(!next.contract?.paid)next.contract=undefined;
-    next.counterUntil=undefined;
+    next.counterUntil=undefined;next.counterTarget=undefined;
     // Exploration bypasses the combat regeneration tick. Settle once on clear.
     p.stamina=p.maxStamina;
     next.swing=undefined;next.attackCd=0;next.combo=undefined;

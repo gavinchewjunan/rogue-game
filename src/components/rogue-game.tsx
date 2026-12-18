@@ -1783,7 +1783,7 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
   if(hero&&(g.counterUntil??0)>time){
     c.save();c.textAlign="center";c.font="bold 13px system-ui";c.fillStyle="#95fffc";
     c.strokeStyle="#132035";c.lineWidth=3;
-    const label=g.lang==="zh"?"反击就绪":"COUNTER";
+    const label=g.counterTarget!=null?(g.lang==="zh"?"锁定首领":"BOSS COUNTER"):(g.lang==="zh"?"反击就绪":"COUNTER");
     const x=ox+(hero.x+.5)*tile,y=oy+(hero.y-.55)*tile;
     c.strokeText(label,x,y);c.fillText(label,x,y);c.fillRect(x-32,y+4,64*((g.counterUntil??time)-time)/1.4,2);c.restore();
   }
@@ -1830,6 +1830,12 @@ function combatOverlay(c:CanvasRenderingContext2D,g:Game,w:number,h:number,ox:nu
     const fraction=broken?((boss.brokenUntil??time)-time)/1.8:braced?((boss.braceUntil??time)-time)/3:(boss.pressure??0)/100;
     c.fillStyle="#101322";c.fillRect(left,81,width,4);
     c.fillStyle=broken?"#ffad5a":braced?"#aaa5b6":"#78faff";c.fillRect(left,81,width*fraction,4);
+    if(!broken&&!braced&&(boss.riposteUntil??0)>time){
+      const seconds=((boss.riposteUntil??time)-time).toFixed(1);
+      const hint=(g.lang==="zh"?"再反击一次破防":"Counter again to break")+" · "+seconds+"s";
+      c.font="bold 13px system-ui";c.strokeStyle="#101322";c.lineWidth=3;
+      c.strokeText(hint,w/2,102);c.fillText(hint,w/2,102);
+    }
     if(broken){
       c.font="bold 13px system-ui";c.strokeStyle="#1e0b15";c.lineWidth=3;
       const msg=boss.hp<=boss.maxHp*.08?(g.lang==="zh"?"普攻处决":"ATTACK TO EXECUTE"):(g.lang==="zh"?"破防 · 伤害 +35%":"BREAK · DMG +35%");

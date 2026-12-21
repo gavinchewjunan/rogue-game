@@ -56,6 +56,7 @@ export type Duel = {
   phase: number;
   roar: number;
   finish: number;
+  executed?: boolean;
   action?: {
     type: Pattern;
     zones?: ReturnType<typeof signature>;
@@ -409,6 +410,7 @@ export function hybridTick(
       d.dealt = true;
       if (dist(a, e) <= reach) {
         const hp = b.hp;
+        const execute = (b.brokenUntil ?? 0) > n.clock && hp <= b.maxHp * 0.08;
         const bonus =
           (d.heavy
             ? Math.ceil(power(p) * (1.18 + 2 * d.strength))
@@ -420,6 +422,7 @@ export function hybridTick(
         d.impact = 0.37;
         n.stopTime = Math.max(n.stopTime ?? 0, d.heavy ? 0.087 : 0.043);
         if (!b.alive) {
+          d.executed = execute;
           d.finish = 0.001;
           d.action = undefined;
           n.execution = undefined;

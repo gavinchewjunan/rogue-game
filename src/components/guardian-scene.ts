@@ -1750,6 +1750,30 @@ export function createGuardianScene(region: number, job: string) {
       rod(arrow, [0, 0, 0.19], [0, k * 0.064, 0.02], 0.031, 0.009, 0x47e9c7);
     pack(arrow);
   }
+
+  const cache = group(scene);
+  cube(cache, [0, 0.35, 0], [1.52, 0.73, 0.93], 0x492235);
+  cube(cache, [0, 0.81, 0], [1.59, 0.25, 0.99], 0x834126);
+  for (const y of [0.08, 0.65, 0.96])
+    cube(cache, [0, y, 0], [1.64, 0.083, 1.03], gold);
+  for (const k of [-1, 1]) {
+    cube(cache, [0.54 * k, 0.51, 0], [0.114, 1.01, 1.04], gold);
+    for (const y of [0.24, 0.81])
+      orb(cache, [0.54 * k, y, 0.54], [0.04, 0.04, 0.04], edge);
+    rod(cache, [0, 0.51, 0.54], [k * 0.46, 0.73, 0.54], 0.052, 0.009, gold);
+  }
+  cube(cache, [0, 0.61, 0.53], [0.39, 0.39, 0.09], gold).rotation.z = PI / 4;
+  cube(cache, [0, 0.61, 0.59], [0.235, 0.235, 0.05], accent, true).rotation.z =
+    PI / 4;
+  glow(cache, [0, 0.61, 0.67], 1.04, 1.04, accent);
+  pack(cache);
+  const lootRing = fx(new T.RingGeometry(0.97, 1, 64), accent, 0.9, scene);
+  const finishCuts = [-1, 1].map(() =>
+    fx(new T.CircleGeometry(1, 4), 0xffedaa, 1, scene),
+  );
+  const sparks = Array.from({ length: 24 }, (_, i) =>
+    fx(new T.CircleGeometry(1, 4), i % 3 ? accent : 0xffedaa, 1, scene),
+  );
   let brace = 0,
     speedBlend = 0,
     previousT = 0;
@@ -1761,7 +1785,18 @@ export function createGuardianScene(region: number, job: string) {
     full: boolean,
     shake: number,
   ) {
-    const d = g.duel!,
+    const raw = g.duel!,
+      f = raw.finish;
+    // Stretch the contact pose, then accelerate through the follow-through.
+    const elapsed = f * 0.22 + max(0, f - 0.39) * 1.22;
+    const d = f
+        ? {
+            ...raw,
+            swing: max(0, raw.swing - elapsed),
+            impact: max(0, raw.impact - elapsed),
+            action: undefined,
+          }
+        : raw,
       b = g.actors.find((a) => a.id === d.id)!;
     const t = d.age,
       a = d.hero,
@@ -1784,7 +1819,7 @@ export function createGuardianScene(region: number, job: string) {
     )
       renderer.setSize(size, size / ratio, false);
     const broken = (b.brokenUntil || 0) > g.clock,
-      fall = ease(d.finish / 0.96);
+      fall = ease((f - 0.31) / 0.94);
     const start = ease((t - 0.52) / 1.29),
       pan = ease((t - 2.44) / 1.66);
     const hit = action ? action.age - action.wind : -10;
@@ -2043,8 +2078,9 @@ export function createGuardianScene(region: number, job: string) {
     dash.material.opacity = tumble * 0.44 + min(0.65, d.perfect * 0.81);
     const bob = 0.06 * sin(t * 2.7) + 0.094 * abs(sway),
       down = broken ? 0.8 : 0;
-    boss.position.set(e.x, -5.9 * (1 - start) - fall * 1.3, e.z);
-    boss.visible = d.finish < 1.77;
+    boss.position.set(e.x, -5.9 * (1 - start) - fall * 0.18, e.z);
+    boss.visible = f < 1.36;
+    boss.scale.setScalar(1 - ease((f - 0.83) / 0.48));
     const reveal = ease((t - 1.34) / 0.64) * (1 - ease((t - 2.31) / 0.87));
     boss.rotation.y = d.face + reveal * (region === 5 ? TAU : 0.24);
     for (const { shoulder, elbow, k } of wings) {
@@ -2130,7 +2166,7 @@ export function createGuardianScene(region: number, job: string) {
     boss.position.y += reveal * ([4, 5].includes(region) ? 0.83 : 0);
     chest.position.set(
       0,
-      1.74 + bob - 0.47 * slam - down - 0.61 * fall,
+      1.74 + bob - 0.47 * slam - down * (1 - fall) - 0.69 * fall,
       0.46 * slam,
     );
     chest.rotation.set(
@@ -2340,6 +2376,17 @@ export function createGuardianScene(region: number, job: string) {
             action.type === "rush"
           ? action.target
           : action.from;
+    const reward = ease((f - 1.14) / 0.45);
+    cache.visible = lootRing.visible =
+      reward > 0 &&
+      g.actors.some((o) => o.kind === "chest" && o.alive && o.xp === g.wave);
+    if (cache.visible) {
+      cache.position.set(e.x, 0.69 * sin(PI * reward), e.z);
+      cache.rotation.y = -d.yaw + 0.52 * (1 - reward);
+      cache.scale.setScalar(reward * 1.35);
+      lootRing.position.set(e.x, 0.047, e.z);
+      lootRing.scale.setScalar(1.6 * reward + 0.07 * sin(f * 9));
+    }
     const life = d.finish
       ? 1 - d.finish / 0.95
       : t < intro
@@ -2384,8 +2431,18 @@ export function createGuardianScene(region: number, job: string) {
       .lerp(cameraEnd, pan);
     target.lerp(vec(e.x, 2.82 - 1.5 * rise + 0.61 * reveal, e.z), 1 - pan);
     if (d.finish) {
-      camera.position.addScaledVector(back, 1.61 * fall);
-      target.y -= 0.55 * fall;
+      const focus = ease(f / 0.32),
+        orbit = sin(PI * clamp(f / 1.42));
+      const aim = vec(e.x, 2.08 - 1.31 * fall, e.z);
+      const eye = aim
+        .clone()
+        .addScaledVector(back, 6.3 - 2.44 * reward)
+        .addScaledVector(across, 3.1 * orbit + 1.45);
+      eye.y += 0.91 + 0.44 * reward;
+      camera.position.lerp(eye, focus);
+      target.lerp(aim, focus);
+      hero.visible = dist < 5.4 || focus < 0.96;
+      if (f > 1.28) hero.visible = false;
     }
     if (shake) {
       camera.position.y += shake * 0.079 * sin(t * 119);
@@ -2402,6 +2459,32 @@ export function createGuardianScene(region: number, job: string) {
       target.y += 0.12 * wind;
     }
     camera.lookAt(target);
+    finishCuts.forEach((m, i) => {
+      const v = clamp((f - i * 0.13) / 0.53);
+      m.visible = !!d.executed && v > 0 && v < 1;
+      if (!m.visible) return;
+      m.position.set(e.x, 2.04, e.z).addScaledVector(back, 1.02);
+      m.quaternion.copy(camera.quaternion);
+      m.rotateZ(i ? -0.68 : 0.68);
+      m.scale.set(3.55 * ease(v * 3), 0.116 * (1 - v), 1);
+      m.material.opacity = 1 - v * v;
+    });
+    sparks.forEach((m, i) => {
+      const v = clamp((f - 0.63 - (i % 6) * 0.054) / 1.15);
+      m.visible = v > 0 && v < 1 && (full || i % 3 === 0);
+      if (!m.visible) return;
+      const r = 0.28 + sin(v * PI) * (1.3 + (i % 4) * 0.42),
+        angle = i * 2.4 + v * 2;
+      m.position.set(
+        e.x + r * cos(angle),
+        1.65 - v + sin(PI * v) * (1 + (i % 5) * 0.35),
+        e.z + r * sin(angle),
+      );
+      m.quaternion.copy(camera.quaternion);
+      m.rotateZ(angle);
+      m.scale.set(0.078, 0.202, 1);
+      m.material.opacity = sin(PI * v);
+    });
     if (full) camera.rotateZ(0.021 * slash * reverse + 0.032 * d.deflect);
     if (renderer.getContext().isContextLost())
       throw new Error("Lost WebGL context");
@@ -2505,16 +2588,29 @@ function hud(
     c.fillRect(0, 0, w, 56 * k);
     c.fillRect(0, h - 56 * k, w, 56 * k);
     c.globalAlpha = d.finish
-      ? ease((f - 0.4) / 0.43)
+      ? ease((f - 0.67) / 0.37)
       : ease((t - 0.71) / 0.5) * k;
-    const y = d.finish ? cy : h * 0.74;
+    const y = d.finish ? h * 0.26 : h * 0.74;
     const strip = c.createLinearGradient(cx - 334, 0, cx + 334, 0);
     strip.addColorStop(0, "#06101000");
     strip.addColorStop(0.5, "#041119d9");
     strip.addColorStop(1, "#06101000");
     c.fillStyle = strip;
     c.fillRect(cx - 334, y - 85, 668, 127);
-    label(d.finish ? (zh ? "守护者陨落" : "GUARDIAN SLAIN") : name, cx, y, 45);
+    label(
+      d.finish
+        ? d.executed
+          ? zh
+            ? "破防处决"
+            : "EXECUTION"
+          : zh
+            ? "守护者陨落"
+            : "GUARDIAN SLAIN"
+        : name,
+      cx,
+      y,
+      45,
+    );
     label(
       d.finish
         ? name
@@ -2637,23 +2733,28 @@ function hud(
     );
   }
   const action = d.action;
-  let info = broken
-    ? zh
-      ? "破防   ·   伤害 +35%"
-      : "BREAK   +35%"
-    : d.roar
+  let info =
+    broken && b.hp <= b.maxHp * 0.08
       ? zh
-        ? "阶段转换"
-        : "PHASE SHIFT"
-      : action && !action.hit
-        ? (action.zones ? specials[d.region]! : attacks[action.type])[
-            zh ? 0 : 1
-          ]
-        : d.tired
+        ? "J  命中处决"
+        : "J  Execute"
+      : broken
+        ? zh
+          ? "破防   ·   伤害 +35%"
+          : "BREAK   +35%"
+        : d.roar
           ? zh
-            ? "体力不足"
-            : "Exhausted"
-          : "";
+            ? "阶段转换"
+            : "PHASE SHIFT"
+          : action && !action.hit
+            ? (action.zones ? specials[d.region]! : attacks[action.type])[
+                zh ? 0 : 1
+              ]
+            : d.tired
+              ? zh
+                ? "体力不足"
+                : "Exhausted"
+              : "";
   if (info) {
     label(info, w - 138, 51, 24, broken ? "#ffe382" : "#fff1c7");
     if (action && !action.hit)

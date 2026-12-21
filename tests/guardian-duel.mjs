@@ -164,3 +164,19 @@ test("charge waits for release, light chain cycles",()=>{
  for(let i=0;i<48;i++){let last=g.duel.chain;g=tick(g,{light:true});if(last!==g.duel.chain)chain.push(g.duel.chain)}
  assert.deepEqual(chain,[1,2,3,1]);
 });
+
+test("execution requires both a broken guard and health at or below 8%", () => {
+  for (const [broken, hp, execute] of [[true, 8, true], [true, 9, false], [false, 8, false]]) {
+    let g = tick(arena(), {interact:true});
+    const b = g.actors.find(a=>a.id===g.duel.id);
+    Object.assign(b, {maxHp:100,hp,brokenUntil:broken?g.clock+1.8:0});
+    player(g).atk=200;
+    g.duel.foe.z=g.duel.hero.z-2.6;
+    for(let i=0;i<15&&!g.duel.finish;i++)g=tick(g,{light:i===0});
+    assert.ok(g.duel.finish);
+    assert.equal(g.duel.executed,execute);
+    for(let i=0;i<85&&g.duel;i++)g=tick(g);
+    assert.ok(!g.duel && g.rest);
+    assert.equal(g.pocket.filter(item=>item?.kind==="sealed").length,1);
+  }
+});

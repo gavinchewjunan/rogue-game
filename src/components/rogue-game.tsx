@@ -1,3 +1,4 @@
+import {openGallery} from "./hero-gallery";
 import { drawDuel,stepDungeon,releaseDuel } from "./duel-bridge";
 import { Tide } from "./tide";
 import { playImpact } from "../game/feedback";
@@ -3632,6 +3633,7 @@ export function RogueGame() {
             <div className="landing-actions">
               {hasSave&&<button className="gilt" onClick={resume}>{zh?"继续冒险":"Continue"}</button>}
               <button className={hasSave?"":"gilt"} onClick={()=>setChoosing(true)}>{zh?"新的旅程":"New adventure"}</button>
+              <button onClick={()=>openGallery(CLASSES.filter(c=>c.id==="hajimi"?catUnlocked:c.id!=="fatfish"||fishUnlocked).map(c=>c.id),zh)}>{zh?"角色鉴赏":"Hero gallery"}</button>
               {fishUnlocked&&<small>{zh?"大肥鱼已解锁":"Big Fat Fish unlocked"}</small>}
             </div>
           </section>:<section className="roster">

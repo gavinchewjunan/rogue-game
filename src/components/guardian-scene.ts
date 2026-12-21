@@ -554,36 +554,467 @@ export function createGuardianScene(region: number, job: string) {
     }),
   );
   scene.add(dust);
+  const satin = paint.clone();
+  satin.flatShading = false;
+  satin.shininess = 32;
+  satin.specular.setHex(0x676380);
   // The hero faces local +Z. Keep the sword, shoulder plates and cloak on separate pivots.
   const hero = group(scene),
     roll = group(hero, 0, 0.87),
     body = group(roll, 0, 0.18),
     helm = group(body, 0, 0.54);
   shade(hero, 2.55, 1.92);
-  orb(body, [0, 0.08, 0], [0.355, 0.435, 0.24], steel, false, 1);
+  orb(
+    body,
+    [0, 0.08, 0],
+    [0.355, 0.435, 0.24],
+    job === "knight" ? steel : cloth,
+    false,
+    2,
+  );
   rod(body, [0, -0.19, 0], [0, -0.05, 0], 0.292, 0.29, leather);
   rod(body, [0, -0.055, 0], [0, -0.02, 0], 0.302, 0.32, gold);
   rod(body, [0, 0.29, 0], [0, 0.39, 0], 0.31, 0.25, cloth);
-  orb(helm, [0, 0.044, 0], [0.242, 0.278, 0.227], steel, false, 1);
-  rod(helm, [0, -0.12, 0], [0, 0.03, 0], 0.21, 0.24, ink);
-  rod(helm, [0, 0.03, 0], [0, 0.08, 0], 0.251, 0.24, gold);
-  rod(helm, [0, -0.153, 0], [0, -0.115, 0], 0.238, 0.237, gold);
-  for (let j = -2; j <= 2; j++)
-    cube(helm, [j * 0.065, -0.066, 0.215], [0.03, 0.16, 0.046], edge);
-  for (let i = 0; i < 6; i++) {
-    let j = i / 5;
-    orb(
+  const palette: Record<string, [number, number, number, string]> = {
+    archer: [0xb14c29, 0xffb15a, 0x14372f, "#18ac78"],
+    wizard: [0x6d429c, 0xddaeff, 0x302052, "#8345ef"],
+    cleric: [0xefba62, 0xfff0c2, 0xfff1dc, "#39a8db"],
+    assassin: [0x26203e, 0x8679cb, 0x201537, "#e85579"],
+    berserker: [0x882e20, 0xff7748, 0x371e1a, "#fb7b23"],
+    hajimi: [0xca6198, 0xffcddd, 0x502054, "#e63b8c"],
+    fatfish: [0x2d498e, 0x86c8ff, 0x173364, "#3883e8"],
+    knight: [steel, edge, 0x182547, "#499eff"],
+  };
+  const [hair, gleam, lining, iris] = palette[job]!;
+  const locks: T.Group[] = [];
+  let portrait: T.Texture | undefined;
+  if (job !== "knight") {
+    helm.position.y = 0.623;
+    const sharp = job === "berserker" || job === "assassin";
+    portrait = texture(1536, 768, (c) => {
+      const skin = c.createLinearGradient(0, 0, 0, 768);
+      skin.addColorStop(0, "#a35056");
+      skin.addColorStop(0.4, "#ffccaf");
+      skin.addColorStop(0.65, "#ffead6");
+      skin.addColorStop(1, "#ed927c");
+      c.fillStyle = skin;
+      c.fillRect(0, 0, 1536, 768);
+      c.translate(768, 411);
+      for (const k of [-1, 1]) {
+        c.save();
+        c.scale(k, 1);
+        c.translate(105, 0);
+        const blush = c.createRadialGradient(28, 56, 0, 28, 56, 76);
+        blush.addColorStop(0, "#ff676b85");
+        blush.addColorStop(1, "#f1587000");
+        c.fillStyle = blush;
+        c.fillRect(-50, -22, 160, 160);
+        c.rotate(sharp ? -0.23 : -0.09);
+        if (sharp) c.scale(1, 0.76);
+        c.fillStyle = "#fffafa";
+        c.fill(
+          new Path2D("M-58 13 Q-32 -60 62 -31 Q48 55 -16 47 Q-50 42 -58 13"),
+        );
+        c.save();
+        c.clip(
+          new Path2D("M-58 13 Q-32 -60 62 -31 Q48 55 -16 47 Q-50 42 -58 13"),
+        );
+        const eye = c.createLinearGradient(0, -30, 0, 41);
+        eye.addColorStop(0, "#170e32");
+        eye.addColorStop(0.6, iris);
+        eye.addColorStop(1, "#fff3a6");
+        c.fillStyle = eye;
+        c.strokeStyle = "#301c39";
+        c.lineWidth = 5;
+        c.beginPath();
+        c.ellipse(-6, 0, 38, 46, 0, 0, TAU);
+        c.fill();
+        c.stroke();
+        for (const [x, y, r, h, col] of [
+          [-6, 0, job === "hajimi" ? 6 : 14, 26, "#23132f"],
+          [-22, -12, 10, 11, "white"],
+          [12, 19, 5, 5, "white"],
+        ] as const) {
+          c.fillStyle = col;
+          c.beginPath();
+          c.ellipse(x, y, r, h, 0, 0, TAU);
+          c.fill();
+        }
+        c.restore();
+        c.fillStyle = "#29142b";
+        c.fill(
+          new Path2D(
+            "M-60 16 Q-35 -59 46 -46 L82 -60 L65 -40 L85 -44 L56 -22 Q-25 -54 -60 16",
+          ),
+        );
+        c.fill(new Path2D("M-58 -65 Q-10 -115 61 -85 Q-8 -98 -58 -65"));
+        c.restore();
+      }
+      c.strokeStyle = "#9c464f";
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(-24, 110);
+      c.quadraticCurveTo(0, sharp ? 107 : 125, 24, 109);
+      c.stroke();
+      c.fillStyle = "#db9381";
+      c.fill(new Path2D("M0 56 L-6 68 L3 66"));
+    });
+    const faceGeo = new T.BufferGeometry(),
+      pos: number[] = [],
+      uv: number[] = [],
+      idx: number[] = [];
+    for (let i = 0; i <= 40; i++)
+      for (let j = 0; j <= 80; j++) {
+        const u = j / 80,
+          v = i / 40,
+          th = (u - 0.5) * TAU,
+          y = cos(v * PI),
+          radius = sin(v * PI);
+        pos.push(
+          0.268 * radius * sin(th) * (1 + min(0, y) * 0.24),
+          0.032 + 0.304 * y,
+          0.246 * radius * cos(th) + 0.017,
+        );
+        uv.push(u, 1 - v);
+        const n = i * 81 + j;
+        if (i && j) idx.push(n - 82, n - 81, n, n - 82, n, n - 1);
+      }
+    faceGeo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    faceGeo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    faceGeo.setIndex(idx);
+    faceGeo.computeVertexNormals();
+    mesh(
       helm,
-      [0, 0.295 + sin(PI * j) * 0.108 - j * 0.16, -j * 0.4],
-      [0.062, 0.13 - j * 0.065, 0.084],
-      cloth,
+      faceGeo,
+      new T.MeshBasicMaterial({ map: portrait, side: T.DoubleSide }),
     );
-  }
-  if (job === "wizard" || job === "cleric")
-    rod(helm, [0, 0.15, 0], [0, 0.73, -0.14], 0.36, 0, cloth);
-  if (job === "hajimi")
+    const hairMat = new T.MeshPhongMaterial({
+      color: hair,
+      emissive: new T.Color(hair).multiplyScalar(0.27),
+      specular: new T.Color(gleam).multiplyScalar(0.31),
+      shininess: 19,
+      side: T.DoubleSide,
+    });
+    mesh(
+      helm,
+      new T.SphereGeometry(1, 32, 24),
+      hairMat,
+      0,
+      0.074,
+      -0.074,
+    ).scale.set(0.291, 0.319, 0.267);
+    function tuft(parent: O, root: V, mid: V, end: V, width: number) {
+      const seg = new T.BufferGeometry(),
+        p: number[] = [],
+        indices: number[] = [];
+      const curve = new T.QuadraticBezierCurve3(
+        vec(...root),
+        vec(...mid),
+        vec(...end),
+      );
+      for (let i = 0; i <= 10; i++) {
+        const a = i / 10,
+          r = width * (0.035 + pow(sin(PI * (0.15 + 0.85 * a)), 0.64));
+        const point = curve.getPoint(a),
+          z = curve.getTangent(a),
+          x = vec()
+            .crossVectors(z, vec(0, 0, 1))
+            .normalize(),
+          y = vec().crossVectors(z, x).normalize();
+        for (let j = 0; j <= 8; j++) {
+          const b = (j * TAU) / 8;
+          p.push(
+            ...point
+              .clone()
+              .addScaledVector(x, r * cos(b))
+              .addScaledVector(y, r * 0.47 * sin(b))
+              .toArray(),
+          );
+          const n = i * 9 + j;
+          if (i && j) indices.push(n - 10, n - 1, n, n - 10, n, n - 9);
+        }
+      }
+      seg.setAttribute("position", new T.Float32BufferAttribute(p, 3));
+      seg.setIndex(indices);
+      seg.computeVertexNormals();
+      mesh(parent, seg, hairMat);
+    }
+    for (let i = -4; i <= 4; i++) {
+      const x = i * 0.052;
+      tuft(
+        helm,
+        [x * 0.44, 0.353, 0.043],
+        [x, 0.255, 0.336 - 2 * x * x],
+        [
+          x * 1.17 +
+            (job === "assassin" ? 0.084 : job === "archer" ? -0.058 : 0.018),
+          0.086 +
+            0.039 * sin(i * 2) +
+            (sharp ? 0.05 : 0) +
+            (job === "cleric"
+              ? 0.042 * cos(i)
+              : job === "fatfish"
+                ? -0.022 * sin(i)
+                : 0),
+          0.29 - 2.1 * x * x,
+        ],
+        0.061,
+      );
+    }
+    for (const k of [-1, 1]) {
+      const side = group(helm, k * 0.229, 0.186, 0.086);
+      locks.push(side);
+      tuft(
+        side,
+        [0, 0.04, 0],
+        [k * 0.061, -0.22, 0.106],
+        [k * 0.019, -(sharp ? 0.31 : 0.5), 0.092],
+        0.057,
+      );
+      for (let j = 0; j < 3; j++)
+        tuft(
+          helm,
+          [k * (0.1 + j * 0.05), 0.302, -0.07],
+          [k * (0.18 + j * 0.04), 0.12, -0.28],
+          [k * (0.105 + j * 0.08), -0.245 - j * 0.04, -0.21],
+          0.091,
+        );
+      orb(helm, [k * 0.263, -0.102, 0.087], [0.034, 0.049, 0.034], gold);
+      rod(
+        helm,
+        [k * 0.263, -0.132, 0.087],
+        [k * 0.263, -0.228, 0.087],
+        0.029,
+        0.001,
+        gleam,
+        true,
+      );
+      if (["wizard", "cleric", "hajimi", "archer"].includes(job)) {
+        const tail = group(helm, k * 0.176, 0.064, -0.186);
+        locks.push(tail);
+        tuft(
+          tail,
+          [0, 0, 0],
+          [k * 0.193, -0.38, -0.185],
+          [k * 0.122, -(job === "cleric" ? 0.67 : 0.91), -0.42],
+          0.103,
+        );
+        orb(tail, [0, 0, 0], [0.114, 0.064, 0.109], gold);
+      }
+    }
+    if (job === "wizard") {
+      rod(helm, [0, 0.291, 0], [0, 0.336, 0], 0.514, 0.508, gold, false, 36);
+      rod(helm, [0, 0.331, 0], [0, 0.365, 0], 0.515, 0.46, cloth, false, 36);
+      rod(
+        helm,
+        [0, 0.34, 0],
+        [0.086, 0.78, -0.089],
+        0.34,
+        0.106,
+        cloth,
+        false,
+        24,
+      );
+      rod(
+        helm,
+        [0.086, 0.78, -0.089],
+        [0.294, 0.757, -0.153],
+        0.112,
+        0.004,
+        cloth,
+      );
+      rod(
+        helm,
+        [0.009, 0.394, 0],
+        [0.019, 0.44, 0],
+        0.323,
+        0.303,
+        gold,
+        false,
+        24,
+      );
+      orb(helm, [0, 0.42, 0.3], [0.079, 0.098, 0.052], 0x90faff, true);
+    }
+    if (job === "hajimi")
+      for (const k of [-1, 1]) {
+        rod(
+          helm,
+          [k * 0.172, 0.267, 0],
+          [k * 0.282, 0.544, 0.001],
+          0.143,
+          0.004,
+          hair,
+          false,
+          4,
+        );
+        rod(
+          helm,
+          [k * 0.185, 0.299, 0.077],
+          [k * 0.269, 0.494, 0.048],
+          0.083,
+          0.003,
+          0xffb5c5,
+          false,
+          4,
+        );
+      }
+    if (job === "fatfish")
+      for (let i = -5; i <= 5; i++)
+        orb(
+          helm,
+          [0.27 * sin(i * 0.255), 0.102 + 0.31 * cos(i * 0.255), 0.073],
+          [0.071, 0.077, 0.053],
+          0xfff4e4,
+          false,
+          1,
+        );
+    if (job === "archer")
+      for (let i = 0; i < 3; i++)
+        rod(
+          helm,
+          [0.24, 0.136, 0.126],
+          [0.35 + i * 0.036, 0.44 - i * 0.06, -0.19],
+          0.065,
+          0.002,
+          i === 0 ? gold : cloth,
+        );
+    if (job === "assassin")
+      rod(
+        helm,
+        [0, -0.202, 0],
+        [0, -0.052, 0.024],
+        0.24,
+        0.268,
+        lining,
+        false,
+        24,
+      );
+  } else {
+    orb(helm, [0, 0.044, 0], [0.242, 0.278, 0.227], steel, false, 1);
+    rod(helm, [0, -0.12, 0], [0, 0.03, 0], 0.21, 0.24, ink);
+    rod(helm, [0, 0.03, 0], [0, 0.08, 0], 0.251, 0.24, gold);
+    rod(helm, [0, -0.153, 0], [0, -0.115, 0], 0.238, 0.237, gold);
+    for (let j = -2; j <= 2; j++)
+      cube(helm, [j * 0.065, -0.066, 0.215], [0.03, 0.16, 0.046], edge);
+    for (let i = 0; i < 6; i++) {
+      let j = i / 5;
+      orb(
+        helm,
+        [0, 0.295 + sin(PI * j) * 0.108 - j * 0.16, -j * 0.4],
+        [0.062, 0.13 - j * 0.065, 0.084],
+        cloth,
+      );
+    }
     for (const k of [-1, 1])
-      rod(helm, [k * 0.16, 0.19, 0], [k * 0.22, 0.44, 0], 0.115, 0, cloth);
+      rod(
+        helm,
+        [k * 0.024, 0.001, 0.265],
+        [k * 0.166, 0.023, 0.196],
+        0.017,
+        0.004,
+        0x7aefff,
+        true,
+      );
+  }
+  for (const k of [-1, 1]) {
+    rod(
+      body,
+      [k * 0.239, 0.31, 0.115],
+      [k * 0.014, 0.12, 0.251],
+      0.024,
+      0.012,
+      gold,
+    );
+    rod(
+      body,
+      [k * 0.269, 0.21, 0.111],
+      [k * 0.014, 0.04, 0.247],
+      0.017,
+      0.011,
+      gold,
+    );
+    orb(body, [k * 0.234, 0.294, 0.158], [0.053, 0.053, 0.044], gold, false, 1);
+  }
+  cube(body, [0, 0.195, 0.254], [0.114, 0.114, 0.051], gold).rotation.z =
+    PI / 4;
+  cube(body, [0, 0.195, 0.284], [0.079, 0.079, 0.038], gleam, true).rotation.z =
+    PI / 4;
+  const robe = ["wizard", "cleric", "fatfish", "hajimi"].includes(job);
+  if (robe) {
+    const len = job === "cleric" ? 0.59 : job === "wizard" ? 0.49 : 0.32;
+    const rim = job === "fatfish" ? 0xfff7e6 : gold;
+    rod(
+      body,
+      [0, -0.145, 0],
+      [0, -0.145 - len, 0],
+      0.302,
+      0.432,
+      lining,
+      false,
+      24,
+    );
+    rod(
+      body,
+      [0, -0.14, 0],
+      [0, -0.121 - len, 0],
+      0.314,
+      0.439,
+      cloth,
+      false,
+      24,
+    );
+    rod(
+      body,
+      [0, -0.13 - len, 0],
+      [0, -0.154 - len, 0],
+      0.444,
+      0.445,
+      rim,
+      false,
+      24,
+    );
+    for (let k of [-1, 1]) {
+      rod(
+        body,
+        [k * 0.022, -0.14, 0.322],
+        [k * 0.214, -0.115 - len, 0.39],
+        0.009,
+        0.014,
+        rim,
+      );
+      orb(
+        body,
+        [k * 0.118, -0.081, 0.289],
+        [0.127, 0.064, 0.057],
+        job === "fatfish" ? 0xfeeee0 : lining,
+        false,
+        1,
+      ).rotation.z = 0.31 * k;
+    }
+    orb(body, [0, -0.081, 0.322], [0.05, 0.058, 0.031], gold);
+    if (job === "fatfish")
+      for (let i = -5; i <= 5; i++)
+        orb(
+          body,
+          [0.429 * sin(i * 0.201), -0.13 - len, 0.429 * cos(i * 0.201)],
+          [0.059, 0.049, 0.059],
+          rim,
+          false,
+          1,
+        );
+  }
+  if (job === "hajimi") {
+    for (const k of [-1, 1])
+      orb(
+        helm,
+        [k * 0.235, 0.193, 0.19],
+        [0.058, 0.062, 0.047],
+        gold,
+        false,
+        1,
+      );
+    orb(body, [0, 0.274, 0.256], [0.064, 0.064, 0.061], gold, false, 2);
+  }
   const cape = group(body, 0, 0.315, -0.2),
     flaps: T.Group[] = [];
   for (let i = 0; i < 4; i++) {
@@ -631,6 +1062,26 @@ export function createGuardianScene(region: number, job: string) {
             gold,
           );
     if (i === 3) cube(f, [0, -0.23, -0.096], [0.7, 0.026, 0.035], gold);
+    for (const k of [-1, 1])
+      rod(
+        f,
+        [k * (wide - 0.101), 0, -0.086],
+        [k * (wide - 0.065), -0.24, -0.092],
+        0.007,
+        0.008,
+        gleam,
+      );
+    if (i === 3)
+      for (let n = -2; n <= 2; n++) {
+        const x = n * 0.112;
+        cube(
+          f,
+          [x, -0.174, -0.109],
+          [0.042, 0.042, 0.018],
+          gleam,
+          true,
+        ).rotation.z = PI / 4;
+      }
     pack(f);
   }
   function limb(k: number) {
@@ -646,7 +1097,14 @@ export function createGuardianScene(region: number, job: string) {
         0.023,
         gold,
       );
-    orb(arm, [0, 0, 0], [0.236, 0.197, 0.25], steel, false, 1);
+    orb(
+      arm,
+      [0, 0, 0],
+      [0.236, 0.17, 0.223],
+      job === "knight" ? steel : cloth,
+      false,
+      2,
+    );
     rod(arm, [0, -0.045, 0], [0, -0.09, 0], 0.235, 0.222, gold);
     rod(arm, [0, -0.08, 0], [0, -0.305, 0.04], 0.13, 0.088, ink);
     rod(arm, [0, -0.275, 0.04], [0, -0.522, 0.17], 0.138, 0.092, steel);
@@ -671,7 +1129,6 @@ export function createGuardianScene(region: number, job: string) {
     rod(o, [0, 0, 0.15], [0, 0, l], 0.117, 0.004, edge, false, 4);
   if (job === "knight") blade(sword, 1.55);
   if (job === "assassin" || job === "archer") {
-    orb(helm, [0, 0.06, -0.054], [0.281, 0.335, 0.283], cloth, false, 1);
     if (job === "assassin") {
       blade(sword, 0.91);
       blade(group(left.arm, 0, -0.55, 0.19), 0.91);
@@ -763,8 +1220,6 @@ export function createGuardianScene(region: number, job: string) {
     rod(sword, [0, 0, 0], [0, 0, 0.8], 0.054, 0.055, leather);
     rod(sword, [-0.12, 0, 1], [0.08, 0, 1], 0.39, 0.51, steel, false, 24);
     rod(sword, [0.081, 0, 1], [0.09, 0, 1], 0.47, 0.47, ink, false, 24);
-    for (const k of [-1, 1])
-      orb(helm, [k * 0.185, 0.16, 0.085], [0.1, 0.105, 0.11], edge);
   }
   if (job === "hajimi") {
     for (const o of [sword, group(left.arm, 0, -0.55, 0.19)]) {
@@ -897,10 +1352,55 @@ export function createGuardianScene(region: number, job: string) {
       );
     }
   }
+  for (let i = 0; i < 4; i++)
+    rod(
+      sword,
+      [0, 0, -0.19 + i * 0.067],
+      [0, 0, -0.172 + i * 0.067],
+      0.051,
+      0.051,
+      gold,
+      false,
+      12,
+    );
+  if (job === "knight" || job === "assassin")
+    rod(
+      sword,
+      [0, 0.099, 0.23],
+      [0, 0.009, job === "knight" ? 1.4 : 0.8],
+      0.016,
+      0.003,
+      gleam,
+      true,
+    );
+  for (let i = 0; i < 3; i++) {
+    const y = (i - 1) * 0.059;
+    if (job === "knight" || job === "assassin")
+      cube(
+        sword,
+        [0, 0.086, 0.32 + i * 0.097],
+        [0.034, 0.021, 0.034],
+        0x9eeaff,
+        true,
+      ).rotation.y = 0.785;
+    if (job === "wizard" || job === "cleric")
+      rod(
+        sword,
+        [0, 0, 0.89 + y],
+        [0, 0, 0.913 + y],
+        0.067,
+        0.067,
+        gleam,
+        true,
+      );
+  }
   const chargeGlow = glow(sword, [0, 0, 1.2], 1.28, 1.28, 0x70ecff);
   const parryGlow = glow(left.arm, [0.12, -0.45, 0.27], 3.4, 3.4, 0xffd875);
   for (let g of [helm, body, left.arm, right.arm, sword]) pack(g);
 
+  sword.traverse((o) => {
+    if (o instanceof T.Mesh && o.material === paint) o.material = satin;
+  });
   // Seven guardians share a skeleton, with distinct crowns, weapons and silhouettes.
   const boss = group(scene),
     chest = group(boss, 0, 1.74),
@@ -1827,6 +2327,8 @@ export function createGuardianScene(region: number, job: string) {
   const sparks = Array.from({ length: 24 }, (_, i) =>
     fx(new T.CircleGeometry(1, 4), i % 3 ? accent : 0xffedaa, 1, scene),
   );
+  const capeSpeed = [0, 0, 0, 0];
+  let clothClock = 0;
   let brace = 0,
     speedBlend = 0,
     previousT = 0;
@@ -1837,6 +2339,7 @@ export function createGuardianScene(region: number, job: string) {
     h: number,
     full: boolean,
     shake: number,
+    view?: { angle: number; zoom: number },
   ) {
     const raw = g.duel!,
       f = raw.finish;
@@ -1989,10 +2492,25 @@ export function createGuardianScene(region: number, job: string) {
       right.arm.rotation.x -= 0.68 * slash;
       sword.rotation.y *= 0.3;
     }
-    for (let j = 0; j < flaps.length; j++)
-      flaps[j]!.rotation.x =
-        (j === 0 ? 0.4 + 0.35 * abs(walk) + tumble * 0.28 : 0) +
-        0.094 * sin(t * 5 - j * 0.8);
+    const step = min(0.05, max(0, t - clothClock));
+    clothClock = t;
+    for (const [i, flap] of flaps.entries()) {
+      const goal =
+        (i === 0 ? 0.41 + speedBlend * 0.41 + tumble * 0.31 : 0) +
+        0.075 * sin(t * 4 - i * 0.92) +
+        0.084 * slash;
+      const v =
+        (capeSpeed[i]! + (goal - flap.rotation.x) * 145 * step) *
+        Math.exp(-13 * step);
+      capeSpeed[i] = v;
+      flap.rotation.x += v * step;
+      flap.rotation.z = 0.033 * sin(t * 3 - i * 0.81) + 0.058 * body.rotation.y;
+    }
+    locks.forEach((o, i) => {
+      o.rotation.x =
+        0.066 * sin(t * 3.8 + i) + speedBlend * 0.26 + 0.17 * tumble;
+      o.rotation.z = 0.06 * sin(t * 2.67 + i) + body.rotation.y * 0.18;
+    });
     swing.visible = trail.visible = !d.ranged && lunge > 0.27 && lunge < 0.79;
     for (const [i, m] of [swing, trail].entries()) {
       m.position.set(0, 1.2 - 0.32 * sweep, 0.12);
@@ -2015,8 +2533,13 @@ export function createGuardianScene(region: number, job: string) {
       right.arm.rotation.set(-1.09 - 0.18 * pull, 0.39, -0.1);
       left.arm.rotation.set(-1.28 + 0.34 * pull, -0.8 - 0.62 * pull, 0.04);
       body.rotation.y = 0.23 + 0.32 * pull;
+      if (view) {
+        body.rotation.y = 0;
+        right.arm.rotation.set(-0.38, -0.14, -0.37);
+        left.arm.rotation.set(-0.28, 0, 0.18);
+      }
       sword.quaternion.copy(right.arm.quaternion).invert();
-      sword.rotateZ(-0.23);
+      sword.rotateZ(view ? 0.32 : -0.23);
       const grip = sword.localToWorld(vec(0, 0, -0.27));
       const hand = left.arm.localToWorld(vec(0, -0.551, 0.182));
       const tail = grip
@@ -2034,7 +2557,7 @@ export function createGuardianScene(region: number, job: string) {
         m.visible = hero.visible && !d.roll;
       });
       const end = vec(e.x, 2.42, e.z);
-      arrow.visible = hero.visible && !d.roll && lunge < release;
+      arrow.visible = !view && hero.visible && !d.roll && lunge < release;
       arrow.position.copy(tail).lerp(end, flight);
       arrow.lookAt(end);
       chargeGlow.position.set(0, 0, 0.44);
@@ -2685,11 +3208,28 @@ export function createGuardianScene(region: number, job: string) {
     if (full) camera.rotateZ(0.021 * slash * reverse + 0.032 * d.deflect);
     if (renderer.getContext().isContextLost())
       throw new Error("Lost WebGL context");
+    if (view) {
+      boss.visible = false;
+      hero.visible = true;
+      const hat = job === "wizard" || job === "cleric" || job === "assassin";
+      const h = 1.04 + view.zoom * (hat ? 0.76 : 0.64),
+        r =
+          (3.85 - view.zoom * (hat ? 1.72 : 2.08)) *
+          max(1, 1.13 / camera.aspect);
+      camera.fov = 40;
+      camera.updateProjectionMatrix();
+      camera.position.set(
+        a.x + r * sin(view.angle),
+        h + 0.09,
+        a.z - r * cos(view.angle),
+      );
+      camera.lookAt(a.x, h, a.z);
+    }
     renderer.render(scene, camera);
     c.save();
     c.imageSmoothingEnabled = true;
     c.drawImage(screen, 0, 0, w, h);
-    hud(c, w, h, g, d, broken);
+    if (!view) hud(c, w, h, g, d, broken);
     c.restore();
   }
   function dispose() {
@@ -2707,6 +3247,7 @@ export function createGuardianScene(region: number, job: string) {
     });
     for (const m of materials) m.dispose();
     for (const geo of geos) geo.dispose();
+    portrait?.dispose();
     halo.dispose();
     floorTex.dispose();
     keyLight.shadow.dispose();

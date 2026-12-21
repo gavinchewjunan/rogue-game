@@ -8,6 +8,16 @@ import {
   exitTime,
   type Duel,
 } from "../game/guardian-duel";
+const finalStyles: Record<string, [string, string, number, number]> = {
+  knight: ["誓约十字斩", "Oath Cross", 0xffdf85, 2],
+  archer: ["翠羽箭雨", "Verdant Volley", 0x69ffcf, 7],
+  wizard: ["星轨坍缩", "Astral Collapse", 0xbe91ff, 3],
+  cleric: ["晨曦裁决", "Dawn Verdict", 0xffef9e, 2],
+  assassin: ["瞬影连斩", "Shadow Flurry", 0xb181ff, 5],
+  berserker: ["裂地狂斧", "Earthsplitter", 0xff631d, 12],
+  fatfish: ["铁锅天降", "Panfall", 0x80e8ff, 3],
+  hajimi: ["星爪乱舞", "Starclaw", 0xff74d6, 6],
+};
 const { sin, cos, PI, max, min, abs, atan2, sqrt, pow } = Math,
   TAU = PI * 2;
 const clamp = (x: number) => min(1, max(x, 0)),
@@ -1768,9 +1778,52 @@ export function createGuardianScene(region: number, job: string) {
   glow(cache, [0, 0.61, 0.67], 1.04, 1.04, accent);
   pack(cache);
   const lootRing = fx(new T.RingGeometry(0.97, 1, 64), accent, 0.9, scene);
-  const finishCuts = [-1, 1].map(() =>
-    fx(new T.CircleGeometry(1, 4), 0xffedaa, 1, scene),
-  );
+  const [, , tint, count] = finalStyles[job] ?? finalStyles.knight!;
+  const finale = group(scene);
+  const strokes = Array.from({ length: count }, (_, i) => {
+    const pivot = group(finale);
+    if (job === "archer") {
+      rod(pivot, [0, 0, 0], [0, 2.35, 0], 0.047, 0.007, tint, true);
+      rod(pivot, [0, 0.18, 0], [0, -0.41, 0], 0.155, 0, 0xfff9ca, true, 4);
+      for (const k of [-1, 1])
+        rod(pivot, [0, 1.69, 0], [k * 0.14, 2.07, 0], 0.052, 0, tint, true);
+    } else if (job === "wizard" || job === "fatfish") {
+      mesh(
+        pivot,
+        new T.TorusGeometry(1, 0.021, 5, 52),
+        new T.MeshBasicMaterial({ color: tint }),
+      );
+      if (job === "wizard")
+        for (let j = 0; j < 8; j++)
+          orb(
+            pivot,
+            [cos((j * PI) / 4), sin((j * PI) / 4), 0],
+            [0.059, 0.059, 0.059],
+            0xffecba,
+            true,
+          );
+    } else if (job === "berserker") {
+      rod(pivot, [0, 0, 0], [0, 1.19, 0], 0.27, 0, 0x61292b, false, 5);
+      rod(pivot, [0, 0.11, 0.22], [0, 1.49, 0], 0.115, 0, tint, true);
+    } else {
+      for (const k of [-1, 1]) {
+        rod(pivot, [0, 0, 0], [k, 0, 0], 0.086, 0, tint, true, 5);
+        rod(
+          pivot,
+          [0, 0, 0.062],
+          [k * 0.9, 0, 0.005],
+          0.038,
+          0,
+          0xfffee1,
+          true,
+          5,
+        );
+      }
+    }
+    pack(pivot);
+    return pivot;
+  });
+  const core = glow(finale, [0, 2, 0], 3.7, 3.7, tint);
   const sparks = Array.from({ length: 24 }, (_, i) =>
     fx(new T.CircleGeometry(1, 4), i % 3 ? accent : 0xffedaa, 1, scene),
   );
@@ -2437,8 +2490,24 @@ export function createGuardianScene(region: number, job: string) {
       const eye = aim
         .clone()
         .addScaledVector(back, 6.3 - 2.44 * reward)
-        .addScaledVector(across, 3.1 * orbit + 1.45);
+        .addScaledVector(
+          across,
+          (d.executed && job === "assassin" ? -1 : 1) * (3.1 * orbit + 1.45),
+        );
       eye.y += 0.91 + 0.44 * reward;
+      if (d.executed) {
+        eye.y +=
+          orbit *
+          (job === "berserker"
+            ? 1.62
+            : job === "archer"
+              ? 1.14
+              : job === "wizard"
+                ? -0.68
+                : 0.12);
+        aim.y +=
+          orbit * (job === "fatfish" ? 0.82 : job === "archer" ? 0.54 : 0);
+      }
       camera.position.lerp(eye, focus);
       target.lerp(aim, focus);
       hero.visible = dist < 5.4 || focus < 0.96;
@@ -2459,16 +2528,144 @@ export function createGuardianScene(region: number, job: string) {
       target.y += 0.12 * wind;
     }
     camera.lookAt(target);
-    finishCuts.forEach((m, i) => {
-      const v = clamp((f - i * 0.13) / 0.53);
-      m.visible = !!d.executed && v > 0 && v < 1;
-      if (!m.visible) return;
-      m.position.set(e.x, 2.04, e.z).addScaledVector(back, 1.02);
-      m.quaternion.copy(camera.quaternion);
-      m.rotateZ(i ? -0.68 : 0.68);
-      m.scale.set(3.55 * ease(v * 3), 0.116 * (1 - v), 1);
-      m.material.opacity = 1 - v * v;
-    });
+    finale.visible = !!d.executed && f > 0 && f < 0.93;
+    if (finale.visible) {
+      const phase = clamp(f / 0.91),
+        lift = sin(PI * phase),
+        strike = ease((f - 0.17) / 0.29),
+        snap = sin(PI * strike);
+      finale.position.set(e.x, 0, e.z);
+      finale.rotation.y = -d.yaw;
+      core.material.opacity = full ? 0.83 * snap : 0.29 * snap;
+      core.position.y = job === "berserker" || job === "fatfish" ? 0.39 : 1.95;
+      swing.visible = trail.visible = false;
+      if (job === "knight") {
+        body.rotation.y += lift * (1.32 - 2.4 * strike);
+        right.arm.rotation.x -= lift * (1.6 - strike);
+        left.arm.rotation.x -= 0.72 * lift;
+      } else if (job === "archer") {
+        arrow.visible = false;
+        hero.rotation.x -= lift * 0.19;
+        left.arm.rotation.z += lift * 0.9;
+      } else if (job === "cleric" || job === "wizard") {
+        right.arm.rotation.x -= lift * (job === "cleric" ? 2.31 : 1.47);
+        left.arm.rotation.z += lift * 1.24;
+        hero.position.y += lift * 0.44;
+        body.rotation.y -= 0.44 * lift;
+      } else if (job === "assassin" || job === "hajimi") {
+        const cat = job === "hajimi";
+        hero.position.addScaledVector(
+          across,
+          (cat ? 0.74 : 1.56) * sin(phase * TAU) * lift,
+        );
+        hero.position.y += cat ? lift * 0.98 : 0;
+        body.rotation.y += cat
+          ? ease(phase) * TAU
+          : sin(phase * TAU * 2) * lift;
+        left.arm.rotation.x -= lift * 1.45;
+        right.arm.rotation.z -= 0.71 * lift;
+        cuts.forEach((c) => (c.visible = false));
+      } else if (job === "berserker") {
+        hero.position.y += sin(PI * clamp(f / 0.44)) * 0.76;
+        body.rotation.x += lift * (strike * 1.24 - 0.61);
+        right.arm.rotation.x -= lift * (2.24 - 2.12 * strike);
+        left.arm.rotation.x -= lift * 1.66;
+      } else if (job === "fatfish") {
+        sword.visible = false;
+        thrownPan.visible = true;
+        const toss = ease(f / 0.44),
+          ret = ease((f - 0.48) / 0.43);
+        thrownPan.position
+          .copy(sword.localToWorld(vec(0, 0, 1)))
+          .lerp(vec(e.x, 1.94, e.z), toss * (1 - ret));
+        thrownPan.position.y += 2.74 * sin(PI * toss) + 1.23 * sin(PI * ret);
+        thrownPan.rotation.set(toss * TAU, -d.yaw, (toss * (1 - ret) * PI) / 2);
+        thrownPan.scale.setScalar(1 + 1.98 * toss * (1 - ret));
+        left.arm.rotation.z += lift;
+        right.arm.rotation.x -= lift;
+      }
+      strokes.forEach((o, i) => {
+        const side = i % 2 ? 1 : -1,
+          theta = (i * TAU) / count;
+        const delay =
+          job === "archer"
+            ? i * 0.048
+            : job === "assassin"
+              ? i * 0.083
+              : job === "hajimi"
+                ? Math.floor(i / 3) * 0.21
+                : job === "berserker"
+                  ? 0.32
+                  : job === "fatfish"
+                    ? 0.31 + i * 0.065
+                    : job === "wizard"
+                      ? 0
+                      : i * 0.14;
+        const v = clamp(
+            ((f - delay) / (0.91 - delay)) *
+              (job === "archer" || job === "assassin" ? 1.34 : 1),
+          ),
+          p = sin(PI * v);
+        o.visible = p > 0.01;
+        if (!o.visible) return;
+        if (job === "archer") {
+          o.position.set(
+            (i - 3) * 0.53 + 0.89 * (1 - v),
+            4.8 - 4.52 * ease(v),
+            0.92 + 0.28 * cos(i),
+          );
+          o.rotation.z = -0.24;
+          o.scale.setScalar(min(1, p * 3));
+        } else if (job === "wizard") {
+          o.position.set(0, 2, 0);
+          o.rotation.set(i * 1.06 + f * 2, f * 2.9 + i, theta);
+          o.scale.setScalar((2.22 + 0.22 * i) * sin(PI * ease(v)));
+        } else if (job === "berserker") {
+          o.position.set(cos(theta) * p * 2, 0.03, sin(theta) * p * 2);
+          o.rotation.set(0.42, 0, -0.51 * cos(theta));
+          o.scale.setScalar(p * (1 + 0.42 * cos(i * 4)));
+        } else if (job === "fatfish") {
+          o.position.set(0, 0.08 + i * 0.26, 0);
+          o.rotation.x = PI / 2;
+          o.scale.setScalar(3.2 * v * (1 - ease((v - 0.8) / 0.2)));
+        } else {
+          const cat = job === "hajimi",
+            holy = job === "cleric";
+          o.position.set(
+            0,
+            holy
+              ? i
+                ? 2.55
+                : 2
+              : cat
+                ? 1.56 + (i % 3) * 0.45
+                : 1.97 + side * 0.16,
+            1.19,
+          );
+          o.rotation.z = holy
+            ? i
+              ? 0
+              : PI / 2
+            : cat
+              ? i < 3
+                ? 0.72
+                : -0.72
+              : job === "knight"
+                ? i
+                  ? -0.73
+                  : 0.73
+                : side * (0.34 + 0.24 * i);
+          o.scale.set(
+            (holy ? (i ? 1.91 : 2.94) : 2.68) * min(1, p * 2),
+            p * (holy ? 2.45 : 1),
+            p,
+          );
+        }
+      });
+    } else if (d.executed) {
+      thrownPan.visible = false;
+      thrownPan.scale.setScalar(1);
+    }
     sparks.forEach((m, i) => {
       const v = clamp((f - 0.63 - (i % 6) * 0.054) / 1.15);
       m.visible = v > 0 && v < 1 && (full || i % 3 === 0);
@@ -2601,8 +2798,8 @@ function hud(
       d.finish
         ? d.executed
           ? zh
-            ? "破防处决"
-            : "EXECUTION"
+            ? (finalStyles[p.classId]?.[0] ?? "破防处决")
+            : (finalStyles[p.classId]?.[1] ?? "EXECUTION")
           : zh
             ? "守护者陨落"
             : "GUARDIAN SLAIN"

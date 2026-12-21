@@ -1436,7 +1436,8 @@ export function createGuardianScene(region: number, job: string) {
         true,
       );
   }
-  pack(seal); pack(bolt);
+  pack(seal);
+  pack(bolt);
   const blades = Array.from({ length: region === 2 ? 6 : 0 }, () => {
     const g = group(boss);
     rod(g, [0, -0.25, 0], [0, 1.28, 0], 0.152, 0.004, steel);
@@ -1447,11 +1448,6 @@ export function createGuardianScene(region: number, job: string) {
     pack(g);
     return g;
   });
-  const ray = mesh(
-    scene,
-    new T.CylinderGeometry(0.035, 0.078, 1, 6),
-    new T.MeshBasicMaterial({ color: 0x95fdff }),
-  );
   const burst = group(scene);
   for (let i = 0; i < 24; i++) {
     let a = (TAU * i) / 24,
@@ -1468,6 +1464,138 @@ export function createGuardianScene(region: number, job: string) {
     );
   }
   pack(burst);
+
+  const relic = group(scene);
+  const twin = job === "assassin" || job === "hajimi";
+  const cuts = Array.from({ length: twin ? 3 : 0 }, (_, j) =>
+    fx(
+      new T.RingGeometry(0.957, 1, 36, 1, -1.12, 2.24),
+      job === "assassin" ? 0xb994ff : 0xff82cb,
+      0.9,
+      hero,
+    ),
+  );
+  const ghosts = Array.from({ length: job === "assassin" ? 2 : 0 }, (_, i) => {
+    const phantom = roll.clone(),
+      mat = new T.MeshBasicMaterial({
+        color: 0x9575ff,
+        transparent: true,
+        opacity: 0.18 - i * 0.06,
+        depthWrite: false,
+      });
+    phantom.traverse((o) => {
+      if (o instanceof T.Mesh) {
+        o.castShadow = false;
+        o.material = mat;
+      } else if (o instanceof T.Sprite) o.visible = false;
+    });
+    hero.add(phantom);
+    return phantom;
+  });
+  const quake = fx(
+    new T.RingGeometry(0.86, 1, 60),
+    job === "berserker" ? 0xff6e23 : 0x8defff,
+    0.8,
+    hero,
+  );
+  if (job === "berserker" || job === "fatfish")
+    for (let j = 0; j < 14; j++) {
+      const th = j * 2.4;
+      rod(
+        relic,
+        [0.34 * cos(th), 0, 0.34 * sin(th)],
+        [cos(th), 0.25 + 0.6 * abs(sin(j)), sin(th)],
+        0.074,
+        0,
+        job === "berserker" ? 0xff8932 : 0xa7faff,
+        true,
+      );
+    }
+  const thrownPan = group(scene);
+  if (job === "fatfish") {
+    const copy = sword.clone();
+    copy.position.set(0, 0, -1);
+    copy.rotation.set(0, 0, 0);
+    thrownPan.add(copy);
+    copy.traverse((o) => {
+      if (o instanceof T.Sprite) o.visible = false;
+    });
+  }
+  if (job === "cleric") {
+    for (const k of [-1, 1])
+      for (let i = 0; i < 4; i++)
+        rod(
+          relic,
+          [0, -0.14, 0],
+          [k * (0.63 - i * 0.112), 0.41 - i * 0.18, 0],
+          0.089,
+          0.004,
+          i % 2 ? 0xffda74 : 0xffffdd,
+          true,
+        );
+    mesh(
+      relic,
+      new T.TorusGeometry(0.4, 0.017, 6, 40),
+      new T.MeshBasicMaterial({ color: 0xffbd4e }),
+    );
+    rod(relic, [0, -0.48, 0], [0, 0.56, 0], 0.06, 0.055, 0xfff5a4, true);
+    rod(relic, [-0.24, 0.13, 0], [0.24, 0.13, 0], 0.04, 0.04, 0xffffff, true);
+    glow(relic, [0, 0, 0], 2, 2, 0xffc334);
+  }
+  if (job === "hajimi") {
+    for (let j = 0; j < 5; j++)
+      rod(
+        relic,
+        [0, 0, 0],
+        [0.42 * cos((j * TAU) / 5), 0.42 * sin((j * TAU) / 5), 0],
+        0.18,
+        0,
+        0xffe175,
+        true,
+      );
+    for (const k of [-1, 1])
+      rod(relic, [0.15 * k, 0, 0], [0, 0, -1.5], 0.11, 0, 0xff64c3, true);
+    glow(relic, [0, 0, 0], 1.8, 1.8, 0xff3a9e);
+  }
+  pack(relic);
+  const rig = Array.from(
+    { length: [0, 0, 0, 6, 10, 9, 6][region]! },
+    (_, j) => {
+      const g = group(boss);
+      if (region === 3) {
+        rod(g, [0, 0, 0], [0, 1.25, 0], 0.34, 0.08, 0x442430, false, 5);
+        rod(g, [0, 0, 0.29], [0, 1.53, 0.055], 0.095, 0, 0xff7a19, true);
+      } else if (region === 4) {
+        rod(g, [0, 0, 0], [0, 2.47, 0], 0.25, 0.01, 0x9ccfea, false, 4);
+        rod(g, [0, 0, 0.18], [0, 2.48, 0], 0.068, 0, 0xeaffff, true);
+      } else if (region === 5) {
+        orb(g, [0, 0, 0], [0.2, 0.2, 0.2], 0xffdf82, true);
+        for (let i = 0; i < 4; i++)
+          rod(
+            g,
+            [0, 0, 0],
+            [0.48 * cos((i * PI) / 2), 0.48 * sin((i * PI) / 2), 0],
+            0.104,
+            0,
+            0xb090ff,
+            true,
+          );
+      } else {
+        for (let i = 0; i < 7; i++)
+          mesh(
+            g,
+            new T.TorusGeometry(0.134, 0.032, 5, 10),
+            new T.MeshStandardMaterial({ color: 0x749aa5 }),
+            0,
+            -i * 0.21,
+            0,
+          ).rotation.y = (i % 2) * 1.25;
+        rod(g, [0, -1.4, 0], [0, -2.14, 0], 0.21, 0, 0x54ffe4, true);
+      }
+      pack(g);
+      return g;
+    },
+  );
   const marks = Array.from({ length: 15 }, () => {
     const pivot = group(scene);
     const rim = fx(new T.RingGeometry(0.93, 1, 36), accent, 0.94, pivot);
@@ -1476,16 +1604,80 @@ export function createGuardianScene(region: number, job: string) {
     for (let i = 0; i < 5; i++) {
       const x = cos((i * TAU) / 5),
         z = sin((i * TAU) / 5);
-      rod(
-        spire,
-        [x * 0.33, 0, z * 0.33],
-        [x * 0.64, 1.6 + 0.54 * cos(i * 3), z * 0.64],
-        0.21,
-        0,
-        i % 2 ? bone : accent,
-        i % 2 === 0,
-        5,
-      );
+      if (region === 3) {
+        rod(
+          spire,
+          [x * 0.37, 0, z * 0.37],
+          [x * 0.58, 1.3 + sin(i * 4) * 0.67, z * 0.58],
+          0.18,
+          0.022,
+          i % 2 ? 0xff5014 : 0xffb125,
+          true,
+        );
+        orb(
+          spire,
+          [x * 0.57, 2 + cos(i), z * 0.57],
+          [0.12, 0.15, 0.12],
+          0xffb34a,
+          true,
+        );
+      } else if (region === 5) {
+        rod(
+          spire,
+          [x * 0.76, 0, z * 0.76],
+          [x * 0.76, 3.2, z * 0.76],
+          0.031,
+          0.012,
+          0xdcbaff,
+          true,
+        );
+        orb(
+          spire,
+          [x * 0.76, 2.47, z * 0.76],
+          [0.106, 0.19, 0.106],
+          0xffed94,
+          true,
+        );
+      } else if (region === 6) {
+        rod(
+          spire,
+          [x * 0.4, 0, z * 0.4],
+          [x * 0.65, 1.52, z * 0.65],
+          0.21,
+          0.13,
+          0x1896a2,
+        );
+        rod(
+          spire,
+          [x * 0.65, 1.52, z * 0.65],
+          [x * 0.32, 1.94, z * 0.32],
+          0.14,
+          0,
+          0x85ffeb,
+          true,
+        );
+      } else if (region === 4) {
+        rod(
+          spire,
+          [x * 0.18, 0, z * 0.18],
+          [x * 0.88, 2.57 - 0.32 * i, z * 0.88],
+          0.25,
+          0.005,
+          i % 2 ? 0xc8f8ff : 0x5da7e0,
+          i % 2 === 1,
+          4,
+        );
+      } else
+        rod(
+          spire,
+          [x * 0.33, 0, z * 0.33],
+          [x * 0.64, 1.6 + 0.54 * cos(i * 3), z * 0.64],
+          0.21,
+          0,
+          i % 2 ? bone : accent,
+          i % 2 === 0,
+          5,
+        );
     }
     pack(spire);
     return { pivot, rim, fill, spire };
@@ -1718,18 +1910,72 @@ export function createGuardianScene(region: number, job: string) {
       bolt.rotateZ(t * 14);
       bolt.scale.setScalar(0.8 + 0.65 * d.strength);
     }
-    ray.visible =
-      job !== "wizard" &&
-      job !== "archer" &&
-      d.ranged &&
-      lunge > 0.31 &&
-      lunge < 0.57;
-    if (ray.visible) {
-      const start = vec(a.x, 1.3, a.z),
-        end = vec(e.x, 2.42, e.z);
-      ray.position.copy(start).lerp(end, 0.5);
-      ray.scale.y = start.distanceTo(end);
-      ray.quaternion.setFromUnitVectors(up, end.sub(start).normalize());
+    const contact = d.heavy ? 0.525 : 5 / 12,
+      u = clamp((lunge - (contact - 0.31)) / 0.62),
+      pulse = sin(PI * u),
+      to = vec(e.x, 2.1, e.z);
+    const launch = vec(a.x, 1.29, a.z);
+    relic.visible = quake.visible = thrownPan.visible = false;
+    sword.visible = true;
+    if (twin) {
+      left.arm.rotation.x -= slash * 1.78;
+      left.arm.rotation.y += reverse * slash * (1.43 - sweep * 2.76);
+      body.rotation.z -= 0.41 * slash;
+      if (!d.ranged) {
+        swing.visible = trail.visible = false;
+        cuts.forEach((cut, i) => {
+          const v = clamp((u - (job === "assassin" ? 0.115 * i : 0)) / 0.74);
+          cut.visible = v > 0 && v < 1;
+          cut.material.opacity = sin(PI * v);
+          cut.position.set(0, 1.48 - i * 0.18, 0.47);
+          cut.rotation.set(
+            -1.2,
+            job === "assassin" ? (i % 2 ? -0.68 : 0.68) : 0.47,
+            -1.12 + reverse * (v - 0.5) * 2.2,
+          );
+          cut.scale.setScalar(1.8 + 0.45 * v);
+        });
+      } else cuts.forEach((c) => (c.visible = false));
+      ghosts.forEach((o, i) => {
+        o.visible = pulse > 0.05;
+        o.position.copy(roll.position);
+        o.position.x += (i ? 1 : -1) * pulse * 0.76;
+        o.position.z -= pulse * 0.43;
+        o.children.forEach((child, j) =>
+          child.rotation.copy(roll.children[j]!.rotation),
+        );
+      });
+    }
+    if (job === "cleric" || (job === "hajimi" && d.ranged)) {
+      right.arm.rotation.x -= wind * 1.59;
+      const flight = clamp((lunge - (contact - 0.27)) / 0.27);
+      relic.visible =
+        hero.visible && !d.roll && (wind > 0.02 || (flight > 0 && flight < 1));
+      relic.position
+        .copy(sword.localToWorld(vec(0, 0, job === "cleric" ? 1.3 : 0.69)))
+        .lerp(to, flight);
+      relic.lookAt(to);
+      relic.rotateZ(job === "cleric" ? 0.14 * sin(t * 5) : t * 9);
+      relic.scale.setScalar(0.68 + 0.48 * wind + 0.35 * d.strength);
+    }
+    if (job === "fatfish" && d.ranged) {
+      thrownPan.visible = u > 0 && u < 1;
+      sword.visible = !thrownPan.visible;
+      thrownPan.position.copy(launch).lerp(to, sin(u * PI));
+      thrownPan.position.y += 0.71 * pulse;
+      thrownPan.rotation.set(u * TAU * 2, d.yaw, PI / 2);
+    }
+    if (job === "berserker" || (job === "fatfish" && !d.ranged)) {
+      const v = clamp((lunge - (d.heavy ? 0.525 : 0.417)) / 0.43);
+      body.rotation.x += 0.53 * slash - 0.36 * wind;
+      left.arm.rotation.x -= 1.47 * wind + slash;
+      if (job === "berserker") right.arm.rotation.z += 0.89 * slash;
+      quake.visible = relic.visible = v > 0 && v < 1;
+      quake.position.set(0, 0.07, 1.68);
+      quake.scale.setScalar(0.25 + v * (d.heavy ? 2.32 : 1.6));
+      quake.material.opacity = 1 - v;
+      relic.position.copy(hero.localToWorld(vec(0, 0.09, 1.68)));
+      relic.scale.set(0.32 + v, 1.44 * sin(PI * v), 0.32 + v);
     }
     dash.material.opacity = tumble * 0.44 + min(0.65, d.perfect * 0.81);
     const bob = 0.06 * sin(t * 2.7) + 0.094 * abs(sway),
@@ -1738,6 +1984,39 @@ export function createGuardianScene(region: number, job: string) {
     boss.visible = d.finish < 1.77;
     const reveal = ease((t - 1.34) / 0.64) * (1 - ease((t - 2.31) / 0.87));
     boss.rotation.y = d.face + reveal * (region === 5 ? TAU : 0.24);
+    rig.forEach((g, i) => {
+      const k = i % 2 ? 1 : -1,
+        j = Math.floor(i / 2),
+        r = raise + reveal * 0.65;
+      if (region === 3) {
+        g.position.set(k * (0.88 + 0.39 * j), 3.22 - 0.32 * j + 0.5 * r, -0.58);
+        g.rotation.set(slam * 1.43, 0, -k * (0.27 + j * 0.38 + 0.33 * r));
+      } else if (region === 4) {
+        g.position.set(k * (0.92 + 0.13 * j), 3.19 + 0.31 * r, -0.67);
+        g.rotation.set(
+          -0.35 + slam * 0.61,
+          k * 0.17,
+          -k *
+            (0.87 + 0.32 * j - 0.63 * r + 0.36 * slam + 0.09 * sin(t * 3 - j)),
+        );
+      } else if (region === 5) {
+        const th = t * 0.6 + (i * TAU) / 9 + slam * 1.2;
+        g.position.set(
+          cos(th) * (2.22 + 0.6 * r),
+          3.56 + sin(th) * (1.39 + 0.72 * r) - slam * 0.87,
+          -0.72,
+        );
+        g.rotation.z = th * 2;
+      } else {
+        g.position.set(k * (0.97 + 0.42 * j), 3.37 - 0.22 * j, -0.54);
+        g.rotation.set(
+          -1.18 * slam,
+          0,
+          k * (0.32 + 0.3 * j + 0.77 * r + 0.14 * sin(t * 3 + j)),
+        );
+      }
+      g.scale.setScalar(1 - fall);
+    });
     blades.forEach((blade, i) => {
       const side = i % 2 ? 1 : -1,
         j = Math.floor(i / 2),
@@ -1859,7 +2138,14 @@ export function createGuardianScene(region: number, job: string) {
       m.rim.visible = m.fill.visible = hit < 0;
       m.fill.scale.setScalar(clamp(action!.age / action!.wind));
       m.spire.visible = hit >= 0;
-      m.spire.scale.y = sin(PI * clamp(hit / 0.51));
+      m.spire.rotation.y = region === 6 ? hit * 3 : region === 5 ? -hit * 2 : 0;
+      const near =
+        region < 3
+          ? 1
+          : 0.36 +
+            0.6 *
+              ease((Math.hypot(q.x - a.x, q.z - a.z) - q.radius * 0.42) / 2.2);
+      m.spire.scale.y = near * sin(PI * clamp(hit / 0.51));
     }
     tele.visible = !!action && !action.hit && !action.zones;
     if (action) {

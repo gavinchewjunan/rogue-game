@@ -25,7 +25,7 @@ export function openGallery(ids: ClassId[], zh: boolean) {
   document.body.append(dialog);
   let index = 0,
     angle = 0,
-    zoom = 0,
+    expression = 0, zoom = 0,
     drag: number | undefined,
     frame = 0,
     scene: ReturnType<typeof createGuardianScene> | undefined;
@@ -62,7 +62,7 @@ export function openGallery(ids: ClassId[], zh: boolean) {
         }
         g.duel!.age = now / 1000 + 5;
         try {
-          scene.draw(ctx, g, w, h, true, 0, { angle, zoom });
+          scene.draw(ctx, g, w, h, true, 0, { angle, zoom, expression });
           frame = requestAnimationFrame(draw);
         } catch {
           fail();
@@ -79,8 +79,8 @@ export function openGallery(ids: ClassId[], zh: boolean) {
       : "Unable to render. Check WebGL 2 support.";
   }
   for (const [i, name] of (zh
-    ? ["上一位", "正面", "近景", "背面", "下一位", "握柄", "返回"]
-    : ["Prev", "Front", "Close-up", "Back", "Next", "Grip", "Exit"]
+    ? ["上一位", "正面", "近景", "背面", "下一位", "握柄", "表情 · 自然", "返回"]
+    : ["Prev", "Front", "Close-up", "Back", "Next", "Grip", "Mood · Idle", "Exit"]
   ).entries()) {
     const b = document.createElement("button");
     b.type = "button";
@@ -88,7 +88,8 @@ export function openGallery(ids: ClassId[], zh: boolean) {
     b.style.cssText =
       "background:#091322ed;border:1px solid #c59b57;border-radius:6px;color:#ffeac2;padding:7px 11px;cursor:pointer";
     b.onclick = () => {
-      if (i === 6) dialog.close();
+      if (i === 7) dialog.close();
+      else if(i===6){ expression=expression===0?3:expression===5?0:expression+1; zoom=1;angle=0; b.textContent=zh?"表情 · "+["自然","","","专注","受击","胜利"][expression]:"Mood · "+["Idle","","","Focus","Hurt","Victory"][expression]; }
       else if (i === 0 || i === 4) {
         index = (index + (i === 0 ? -1 : 1) + ids.length) % ids.length;
         load();

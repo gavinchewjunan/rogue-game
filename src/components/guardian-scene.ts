@@ -591,74 +591,118 @@ export function createGuardianScene(region: number, job: string) {
   if (job !== "knight") {
     helm.position.y = 0.623;
     const sharp = job === "berserker" || job === "assassin";
-    portrait = texture(1536, 768, (c) => {
-      const skin = c.createLinearGradient(0, 0, 0, 768);
-      skin.addColorStop(0, "#a35056");
-      skin.addColorStop(0.4, "#ffccaf");
-      skin.addColorStop(0.65, "#ffead6");
-      skin.addColorStop(1, "#ed927c");
-      c.fillStyle = skin;
-      c.fillRect(0, 0, 1536, 768);
-      c.translate(768, 411);
-      for (const k of [-1, 1]) {
+    portrait = texture(2048, 1536, (c) => {
+      // Six expressions share one atlas. Changing the UV offset avoids canvas uploads per frame.
+      for (let frame = 0; frame < 6; frame++) {
+        const closed = frame === 2 || frame === 4,
+          focus = frame === 3,
+          smile = frame === 5;
         c.save();
-        c.scale(k, 1);
-        c.translate(105, 0);
-        const blush = c.createRadialGradient(28, 56, 0, 28, 56, 76);
-        blush.addColorStop(0, "#ff676b85");
-        blush.addColorStop(1, "#f1587000");
-        c.fillStyle = blush;
-        c.fillRect(-50, -22, 160, 160);
-        c.rotate(sharp ? -0.23 : -0.09);
-        if (sharp) c.scale(1, 0.76);
-        c.fillStyle = "#fffafa";
-        c.fill(
-          new Path2D("M-58 13 Q-32 -60 62 -31 Q48 55 -16 47 Q-50 42 -58 13"),
-        );
-        c.save();
-        c.clip(
-          new Path2D("M-58 13 Q-32 -60 62 -31 Q48 55 -16 47 Q-50 42 -58 13"),
-        );
-        const eye = c.createLinearGradient(0, -30, 0, 41);
-        eye.addColorStop(0, "#170e32");
-        eye.addColorStop(0.6, iris);
-        eye.addColorStop(1, "#fff3a6");
-        c.fillStyle = eye;
-        c.strokeStyle = "#301c39";
-        c.lineWidth = 5;
+        c.translate((frame % 2) * 1024, Math.floor(frame / 2) * 512);
+        c.scale(2 / 3, 2 / 3);
         c.beginPath();
-        c.ellipse(-6, 0, 38, 46, 0, 0, TAU);
-        c.fill();
-        c.stroke();
-        for (const [x, y, r, h, col] of [
-          [-6, 0, job === "hajimi" ? 6 : 14, 26, "#23132f"],
-          [-22, -12, 10, 11, "white"],
-          [12, 19, 5, 5, "white"],
-        ] as const) {
-          c.fillStyle = col;
-          c.beginPath();
-          c.ellipse(x, y, r, h, 0, 0, TAU);
+        c.rect(0, 0, 1536, 768);
+        c.clip();
+        const skin = c.createLinearGradient(0, 0, 0, 768);
+        skin.addColorStop(0, "#a35056");
+        skin.addColorStop(0.4, "#ffccaf");
+        skin.addColorStop(0.65, "#ffead6");
+        skin.addColorStop(1, "#ed927c");
+        c.fillStyle = skin;
+        c.fillRect(0, 0, 1536, 768);
+        c.translate(768, 411);
+        for (const k of [-1, 1]) {
+          c.save();
+          c.scale(k, 1);
+          c.translate(105, 0);
+          const blush = c.createRadialGradient(28, 56, 0, 28, 56, 76);
+          blush.addColorStop(0, "#ff676b85");
+          blush.addColorStop(1, "#f1587000");
+          c.fillStyle = blush;
+          c.fillRect(-50, -22, 160, 160);
+          c.rotate((sharp ? -0.23 : -0.09) - (focus ? 0.16 : 0));
+          c.save();
+          if (closed) {
+            c.fillStyle = "#32172d";
+            c.fill(
+              new Path2D(
+                frame === 4
+                  ? "M-52 -12 Q-5 5 62 -10 L72 -15 Q22 21 -52 0"
+                  : "M-57 7 Q4 30 61 3 L75 -4 Q40 40 -57 16",
+              ),
+            );
+          } else {
+            if (frame === 1 || focus || smile)
+              c.scale(1, frame === 1 ? 0.41 : focus ? 0.72 : 0.88);
+            if (sharp) c.scale(1, 0.76);
+            c.fillStyle = "#fffafa";
+            c.fill(
+              new Path2D(
+                "M-58 13 Q-32 -60 62 -31 Q48 55 -16 47 Q-50 42 -58 13",
+              ),
+            );
+            c.save();
+            c.clip(
+              new Path2D(
+                "M-58 13 Q-32 -60 62 -31 Q48 55 -16 47 Q-50 42 -58 13",
+              ),
+            );
+            const eye = c.createLinearGradient(0, -30, 0, 41);
+            eye.addColorStop(0, "#170e32");
+            eye.addColorStop(0.6, iris);
+            eye.addColorStop(1, "#fff3a6");
+            c.fillStyle = eye;
+            c.strokeStyle = "#301c39";
+            c.lineWidth = 5;
+            c.beginPath();
+            c.ellipse(-6, 0, 38, 46, 0, 0, TAU);
+            c.fill();
+            c.stroke();
+            for (const [x, y, r, h, col] of [
+              [-6, 0, job === "hajimi" ? 6 : 14, 26, "#23132f"],
+              [-22, -12, 10, 11, "white"],
+              [12, 19, 5, 5, "white"],
+            ] as const) {
+              c.fillStyle = col;
+              c.beginPath();
+              c.ellipse(x, y, r, h, 0, 0, TAU);
+              c.fill();
+            }
+            c.restore();
+            c.fillStyle = "#29142b";
+            c.fill(
+              new Path2D(
+                "M-60 16 Q-35 -59 46 -46 L82 -60 L65 -40 L85 -44 L56 -22 Q-25 -54 -60 16",
+              ),
+            );
+          }
+          c.restore();
+          if (frame === 4) c.rotate(0.29);
+          c.fill(new Path2D("M-58 -65 Q-10 -115 61 -85 Q-8 -98 -58 -65"));
+          c.restore();
+        }
+        c.strokeStyle = "#9c464f";
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(-24, 110);
+        c.quadraticCurveTo(
+          0,
+          frame === 4 ? 87 : focus ? 107 : smile ? 147 : sharp ? 107 : 125,
+          24,
+          109,
+        );
+        if (smile) {
+          c.quadraticCurveTo(0, 122, -24, 110);
+          c.fillStyle = "#c4576a";
           c.fill();
         }
-        c.restore();
-        c.fillStyle = "#29142b";
-        c.fill(
-          new Path2D(
-            "M-60 16 Q-35 -59 46 -46 L82 -60 L65 -40 L85 -44 L56 -22 Q-25 -54 -60 16",
-          ),
-        );
-        c.fill(new Path2D("M-58 -65 Q-10 -115 61 -85 Q-8 -98 -58 -65"));
+        c.stroke();
+        c.fillStyle = "#db9381";
+        c.fill(new Path2D("M0 56 L-6 68 L3 66"));
         c.restore();
       }
-      c.strokeStyle = "#9c464f";
-      c.lineWidth = 4;
-      c.beginPath();
-      c.moveTo(-24, 110);
-      c.quadraticCurveTo(0, sharp ? 107 : 125, 24, 109);
-      c.stroke();
-      c.fillStyle = "#db9381";
-      c.fill(new Path2D("M0 56 L-6 68 L3 66"));
     });
+    portrait.repeat.set(0.5, 1 / 3);
     const faceGeo = new T.BufferGeometry(),
       pos: number[] = [],
       uv: number[] = [],
@@ -2544,6 +2588,34 @@ export function createGuardianScene(region: number, job: string) {
   const sparks = Array.from({ length: 24 }, (_, i) =>
     fx(new T.CircleGeometry(1, 4), i % 3 ? accent : 0xffedaa, 1, scene),
   );
+  const motion = locks.map(() => ({ vx: 0, vz: 0 }));
+  const silk = fabric.clone();
+  silk.shininess = 23;
+  silk.specular.setHex(0x5c4c70);
+  silk.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec3 weavePos;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nweavePos = position;",
+      );
+    shader.fragmentShader =
+      "varying vec3 weavePos;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      float thread=sin(weavePos.x*346.0+weavePos.y*124.0)*sin(weavePos.y*340.0);
+      float fade=1.0-smoothstep(.002,.011,fwidth(weavePos.x)+fwidth(weavePos.y));
+      float fold=.95+.05*cos(weavePos.x*39.+weavePos.y*2.);
+      float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+      outgoingLight*=fold*(1.+.072*thread*fade);
+      outgoingLight+=vec3(.16,.12,.18)*pow(rim,3.);
+      #include <opaque_fragment>`,
+      );
+  };
+  cape.traverse((o) => {
+    if (o instanceof T.Mesh && o.material === fabric) o.material = silk;
+  });
   const capeSpeed = [0, 0, 0, 0];
   let clothClock = 0;
   let brace = 0,
@@ -2556,7 +2628,7 @@ export function createGuardianScene(region: number, job: string) {
     h: number,
     full: boolean,
     shake: number,
-    view?: { angle: number; zoom: number },
+    view?: { angle: number; zoom: number; expression?: number },
   ) {
     const raw = g.duel!,
       f = raw.finish;
@@ -2723,10 +2795,52 @@ export function createGuardianScene(region: number, job: string) {
       flap.rotation.x += v * step;
       flap.rotation.z = 0.033 * sin(t * 3 - i * 0.81) + 0.058 * body.rotation.y;
     }
+    const preview = view?.expression ?? 0;
+    const mood =
+      preview ||
+      (d.finish
+        ? 5
+        : d.wound > 0.17
+          ? 4
+          : wind > 0.16 || slash > 0.28 || d.guard
+            ? 3
+            : 0);
+    const cycle = (t + job.length * 0.37) % 7.8;
+    const beat = Math.min(
+      abs(cycle - 1.95),
+      abs(cycle - 5.72),
+      abs(cycle - 6.01),
+    );
+    const face = mood === 4 ? 4 : beat < 0.05 ? 2 : beat < 0.104 ? 1 : mood;
+    if (portrait)
+      portrait.offset.set((face % 2) * 0.5, (2 - Math.floor(face / 2)) / 3);
+    const calm = view ? 1 : 0.34;
+    helm.rotation.x =
+      0.038 * sin(t * 2) * calm +
+      (mood === 3 ? 0.09 : mood === 4 ? -0.12 : mood === 5 ? -0.045 : 0);
+    helm.rotation.z =
+      0.035 * cos(t * 1.66) * calm +
+      (mood === 4 ? 0.13 : mood === 5 ? -0.095 : 0);
+    if (view) helm.rotation.y += 0.12 * sin(t * 1.34);
     locks.forEach((o, i) => {
-      o.rotation.x =
-        0.066 * sin(t * 3.8 + i) + speedBlend * 0.26 + 0.17 * tumble;
-      o.rotation.z = 0.06 * sin(t * 2.67 + i) + body.rotation.y * 0.18;
+      const m = motion[i]!,
+        stiff = i % 2 ? 72 : 102;
+      const pitch =
+        0.062 * sin(t * 3.8 + i) +
+        speedBlend * 0.26 +
+        0.21 * tumble -
+        0.63 * helm.rotation.x;
+      const sway =
+        0.063 * sin(t * 2.67 + i) +
+        body.rotation.y * 0.21 -
+        0.76 * helm.rotation.z;
+      const dt = step / 3;
+      for (let j = 0; j < 3; j++) {
+        m.vx = (m.vx + (pitch - o.rotation.x) * stiff * dt) * Math.exp(-9 * dt);
+        m.vz = (m.vz + (sway - o.rotation.z) * stiff * dt) * Math.exp(-8 * dt);
+        o.rotation.x += m.vx * dt;
+        o.rotation.z += m.vz * dt;
+      }
     });
     swing.visible = trail.visible = !d.ranged && lunge > 0.27 && lunge < 0.79;
     for (const [i, m] of [swing, trail].entries()) {

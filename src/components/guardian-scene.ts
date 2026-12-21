@@ -1394,6 +1394,59 @@ export function createGuardianScene(region: number, job: string) {
   );
   const impact = glow(scene, [0, 0, 0], 3.9, 3.1, 0x9ffcff),
     dash = glow(hero, [0, 1, 0], 3.4, 2.8, 0x7cffff);
+  const seal = group(scene),
+    bolt = group(scene);
+  if (job === "wizard") {
+    for (const r of [0.75, 1])
+      mesh(
+        seal,
+        new T.TorusGeometry(r, 0.012, 5, 64),
+        new T.MeshBasicMaterial({ color: r === 1 ? 0xffda96 : 0xdfabff }),
+      );
+    for (let i = 0; i < 12; i++) {
+      const a = (i * TAU) / 12,
+        b = a + TAU / 3;
+      rod(
+        seal,
+        [0.75 * cos(a), 0.75 * sin(a), 0],
+        [0.75 * cos(b), 0.75 * sin(b), 0],
+        0.008,
+        0.008,
+        0xcf94ff,
+        true,
+      );
+      orb(
+        seal,
+        [0.88 * cos(a), 0.88 * sin(a), 0],
+        [0.042, 0.042, 0.042],
+        0xffedac,
+        true,
+      );
+    }
+    orb(bolt, [0, 0, 0], [0.18, 0.18, 0.36], 0xffeeff, true);
+    glow(bolt, [0, 0, 0], 1.7, 1.7, 0xb344ff);
+    for (let i = 0; i < 5; i++)
+      rod(
+        bolt,
+        [0.14 * sin((i * TAU) / 5), 0.14 * cos((i * TAU) / 5), 0],
+        [0, 0, -1.3],
+        0.052,
+        0,
+        0xcc72ff,
+        true,
+      );
+  }
+  pack(seal); pack(bolt);
+  const blades = Array.from({ length: region === 2 ? 6 : 0 }, () => {
+    const g = group(boss);
+    rod(g, [0, -0.25, 0], [0, 1.28, 0], 0.152, 0.004, steel);
+    rod(g, [0, -0.24, 0.103], [0, 1.27, 0.013], 0.04, 0.002, 0xff635a, true);
+    rod(g, [-0.34, -0.23, 0], [0.34, -0.23, 0], 0.06, 0.06, gold);
+    rod(g, [0, -0.23, 0], [0, -0.63, 0], 0.055, 0.055, leather);
+    orb(g, [0, -0.26, 0.051], [0.104, 0.14, 0.1], 0xffac68, true);
+    pack(g);
+    return g;
+  });
   const ray = mesh(
     scene,
     new T.CylinderGeometry(0.035, 0.078, 1, 6),
@@ -1623,7 +1676,13 @@ export function createGuardianScene(region: number, job: string) {
       sword.rotateZ(-0.23);
       const grip = sword.localToWorld(vec(0, 0, -0.27));
       const hand = left.arm.localToWorld(vec(0, -0.551, 0.182));
-      const tail = grip.clone().lerp(hand, (.25 + .75 * pull) * (1 - flight) + .25 * ease((lunge - .75) / .25));
+      const tail = grip
+        .clone()
+        .lerp(
+          hand,
+          (0.25 + 0.75 * pull) * (1 - flight) +
+            0.25 * ease((lunge - 0.75) / 0.25),
+        );
       strings.forEach((m, i) => {
         const tip = sword.localToWorld(vec(0, i ? 0.87 : -0.87, -0.27));
         m.position.copy(tip).lerp(tail, 0.5);
@@ -1637,7 +1696,34 @@ export function createGuardianScene(region: number, job: string) {
       arrow.lookAt(end);
       chargeGlow.position.set(0, 0, 0.44);
     }
-    ray.visible = job !== "archer" && d.ranged && lunge > 0.31 && lunge < 0.57;
+    if (job === "wizard") {
+      const cast = clamp(wind + slash),
+        u = clamp((lunge - 0.21) / 0.26);
+      if (cast && !d.roll) {
+        right.arm.rotation.x +=
+          cast * (-1.39 - right.arm.rotation.x - 0.47 * wind);
+        left.arm.rotation.x += cast * (-1.12 - left.arm.rotation.x);
+        left.arm.rotation.z += cast * 0.44;
+      }
+      const tip = sword.localToWorld(vec(0, 0, 1.27)),
+        target = vec(e.x, 2.42, e.z);
+      seal.visible = hero.visible && !d.roll && cast > 0.03;
+      seal.position.copy(tip);
+      seal.lookAt(target);
+      seal.rotateZ(t * 1.6 + u);
+      seal.scale.setScalar((0.4 + 0.33 * wind + 0.4 * u) * cast);
+      bolt.visible = hero.visible && !d.roll && u > 0 && u < 1;
+      bolt.position.copy(tip).lerp(target, u);
+      bolt.lookAt(target);
+      bolt.rotateZ(t * 14);
+      bolt.scale.setScalar(0.8 + 0.65 * d.strength);
+    }
+    ray.visible =
+      job !== "wizard" &&
+      job !== "archer" &&
+      d.ranged &&
+      lunge > 0.31 &&
+      lunge < 0.57;
     if (ray.visible) {
       const start = vec(a.x, 1.3, a.z),
         end = vec(e.x, 2.42, e.z);
@@ -1652,6 +1738,22 @@ export function createGuardianScene(region: number, job: string) {
     boss.visible = d.finish < 1.77;
     const reveal = ease((t - 1.34) / 0.64) * (1 - ease((t - 2.31) / 0.87));
     boss.rotation.y = d.face + reveal * (region === 5 ? TAU : 0.24);
+    blades.forEach((blade, i) => {
+      const side = i % 2 ? 1 : -1,
+        j = Math.floor(i / 2),
+        fan = raise + reveal * 0.64;
+      blade.position.set(
+        side * (1.35 + 0.39 * j + 0.49 * fan),
+        3.94 - 0.68 * j + 0.12 * sin(t * 2 + j) + fan * 0.75 - slam * 0.87,
+        -0.84 + slam * 1.45,
+      );
+      blade.rotation.set(
+        0.12 + slam * 1.61,
+        0,
+        -side * (0.36 + j * 0.38 + 0.27 * fan),
+      );
+      blade.scale.setScalar((0.78 + 0.32 * fan) * (1 - fall) * (1 - down));
+    });
     boss.position.y += reveal * ([4, 5].includes(region) ? 0.83 : 0);
     chest.position.set(
       0,

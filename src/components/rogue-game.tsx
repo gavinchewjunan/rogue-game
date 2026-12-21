@@ -3428,7 +3428,7 @@ export function RogueGame() {
         stickRef.current.interact = false;
         stickRef.current.awaken=false;
         stickRef.current.toggleMode = false;
-        const next = stepDungeon(g, {...stick,light:attackRef.current.light||down.has("j"),heavy:attackRef.current.heavy||down.has("k")}, dt);
+        const next = stepDungeon(g, {...stick,light:attackRef.current.light||down.has("j"),guard:down.has("l"),charge:attackRef.current.heavy||down.has("k")||down.has("mouseheavy")}, dt);
         attackRef.current={light:false,heavy:false};
         if(!!g.duel!==!!next.duel)release();
         if(g.trial?.endless&&(g.gold!==next.gold||next.trial?.stage!==g.trial.stage)){
@@ -3592,9 +3592,10 @@ export function RogueGame() {
         </p>}
         <canvas ref={canvasRef} className="h-full w-full touch-none" onClick={onCanvasClick}
         onPointerDown={e=>{if(gameRef.current?.duel){
-          if(e.button===2)attackRef.current.heavy=true;
+          if(e.button===2){attackRef.current.heavy=true;keysRef.current.add("mouseheavy");e.currentTarget.setPointerCapture(e.pointerId);}
           else if(e.button===0)attackRef.current.light=true;
         }}}
+        onLostPointerCapture={()=>keysRef.current.delete("mouseheavy")} onPointerUp={()=>keysRef.current.delete("mouseheavy")}
         onContextMenu={e=>{if(gameRef.current?.duel)e.preventDefault()}} aria-label="Dungeon map" /> 
         {game?.trial&&<div className="absolute inset-x-0 bottom-1 z-40 flex justify-center gap-2 text-sm text-white">
           <button className="rounded bg-black/75 px-3 py-2" onClick={()=>{exitStar.current=true}}>{lang==="zh"?"回港":"Exit"}</button>

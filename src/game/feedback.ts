@@ -24,6 +24,9 @@ export function playImpact(audio:AudioContext|null, prev:Game, game:Game) {
   };
   const duel=game.duel, last=prev.duel;
   if(duel){
+    if(duel.deflect&&!last?.deflect){tone("sine",1480,1650,.39,.13);tone("triangle",610,220,.22,.08)}
+    if(duel.blocked&&!last?.blocked)tone("triangle",390,70,.17,.1);
+    if(duel.hold===1&&last?.hold!==1)tone("sine",495,990,.21,.052);
     if((last?.age??0)<1.24&&duel.age>=1.24){
       tone("triangle",116,32,1.12,.17);
       tone("sine",220,55,1.5,.09);

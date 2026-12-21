@@ -9,7 +9,12 @@ import {
   type Stick,
 } from "./dungeon";
 
-export type Command = Stick & { light?: boolean; heavy?: boolean };
+export type Command = Stick & {
+  guard?: boolean;
+  charge?: boolean;
+  light?: boolean;
+  heavy?: boolean;
+};
 export type Point = { x: number; z: number };
 type Pattern = "cleave" | "slam" | "rush" | "nova" | "roots";
 export const attacks = {
@@ -67,6 +72,16 @@ export type Duel = {
   perfect: number;
   lastDamage: number;
   burst: number;
+  guard: boolean;
+  heldGuard: boolean;
+  parry: number;
+  deflect: number;
+  blocked: number;
+  hold: number;
+  strength: number;
+  chain: number;
+  chainEnd: number;
+  brokenGuard: number;
   tired: number;
 };
 export const arenaRadius = 11;
@@ -194,6 +209,16 @@ function start(g: Game, id: number): Duel {
     perfect: 0,
     lastDamage: 0,
     burst: 0,
+    guard: false,
+    heldGuard: false,
+    parry: 0,
+    deflect: 0,
+    blocked: 0,
+    hold: 0,
+    strength: 0,
+    chain: 0,
+    chainEnd: 0,
+    brokenGuard: 0,
     tired: 0,
   };
 }
@@ -314,6 +339,14 @@ export function hybridTick(
     (Math.cos(d.yaw) * input.x - Math.sin(d.yaw) * input.y) / (len || 1);
   const mz =
     (Math.sin(d.yaw) * input.x + Math.cos(d.yaw) * input.y) / (len || 1);
+  for (const k of ["parry", "deflect", "blocked", "brokenGuard"] as const)
+    d[k] = Math.max(0, d[k] - h);
+  d.guard =
+    !!input.guard && !d.swing && !d.roll && !input.dodge && !d.brokenGuard;
+  if (d.guard && !d.heldGuard && p.stamina >= 1) d.parry = 0.17;
+  d.heldGuard = !!input.guard;
+  if (!d.guard) d.parry = 0;
+  if (d.guard || input.dodge) d.hold = 0;
   if (input.dodge && !n.dodgeCd && d.swing < 0.24) {
     const cost = dodgeCost(n);
     if (p.stamina >= cost) {
@@ -330,15 +363,31 @@ export function hybridTick(
   d.walking = len > 0.12 && !d.roll;
   if (d.roll) move(a, d.dx * h * 7.6, d.dz * h * 7.6);
   else if (d.walking) {
-    let speed = d.swing ? 2 : 5.35;
+    let speed = d.swing || d.guard || d.hold ? 2 : 5.35;
     move(a, mx * h * speed, mz * h * speed);
     d.stride += h * speed;
   }
-  const heavy = !!(input.heavy || input.skill);
-  if (!d.roll && !n.attackCd && (input.light || heavy)) {
-    const cost = heavy ? 2.6 : 1.05;
+  const charging =
+    input.charge && !d.roll && !d.guard && !n.attackCd && !d.brokenGuard;
+  if (charging) d.hold = Math.min(1, d.hold + h / 1.02);
+  const heavy = !!(input.heavy || input.skill || d.hold);
+  if (d.chainEnd < n.clock && !d.swing) d.chain = 0;
+  if (
+    !charging &&
+    !d.guard &&
+    !d.brokenGuard &&
+    !d.roll &&
+    !n.attackCd &&
+    (input.light || heavy)
+  ) {
+    const amount = d.hold;
+    d.hold = 0;
+    const cost = heavy ? 2.6 + amount * 1.4 : 1.05;
     if (p.stamina >= cost) {
       p.stamina -= cost;
+      d.strength = amount;
+      d.chain = heavy ? 0 : (d.chain % 3) + 1;
+      d.chainEnd = n.clock + 0.99;
       d.heavy = heavy;
       d.swing = heavy ? 0.8 : 0.48;
       d.dealt = false;
@@ -347,7 +396,7 @@ export function hybridTick(
         Math.max(0.6, 0.88 ** (n.runes?.filter((id) => id === 1).length ?? 0));
     } else d.tired = 0.34;
   }
-  if (!d.roll && !d.swing)
+  if (!d.roll && !d.swing && !d.hold && !d.guard && !d.brokenGuard)
     p.stamina = Math.min(
       p.maxStamina,
       p.stamina + h * (n.runes?.includes(38) ? 4.9 : 3.95),
@@ -361,7 +410,11 @@ export function hybridTick(
       if (dist(a, e) <= reach) {
         const hp = b.hp;
         const bonus =
-          (d.heavy ? Math.ceil(power(p) * 1.18) : 0) + (n.awake ? 5 : 0);
+          (d.heavy
+            ? Math.ceil(power(p) * (1.18 + 2 * d.strength))
+            : d.chain === 3
+              ? Math.ceil(power(p) * 0.7)
+              : 0) + (n.awake ? 5 : 0);
         duelCombat.strike(n, p, b, bonus, d.heavy ? 2 : 0, true);
         d.lastDamage = hp - b.hp;
         d.impact = 0.37;
@@ -416,11 +469,32 @@ export function hybridTick(
         if (n.iframe > 0) {
           if (duelCombat.perfectDodge(n, p, b.id)) d.perfect = 0.88;
         } else {
-          duelCombat.strike(n, b, p, (k.type === "slam" ? 3 : 0) + phase - 1);
-          d.wound = 0.53;
-          if (!p.alive || n.over)
-            return liveTick({ ...n, duel: undefined }, input, 0.001);
-          move(a, Math.sin(k.angle) * 0.78, Math.cos(k.angle) * 0.78);
+          if (d.guard && d.parry) {
+            d.deflect = 0.65;
+            d.parry = 0;
+            n.iframe = n.perfectLeft = 0.08;
+            duelCombat.perfectDodge(n, p, b.id);
+            n.stopTime = 0.102;
+            d.action = undefined;
+            d.delay = 1.32;
+          } else if (d.guard && p.stamina >= 3) {
+            p.stamina -= 3;
+            d.blocked = 0.32;
+            n.shake = 0.42;
+            move(a, Math.sin(k.angle) * 0.42, Math.cos(k.angle) * 0.42);
+          } else {
+            if (d.guard) {
+              d.guard = false;
+              p.stamina = 0;
+              d.brokenGuard = 0.77;
+            }
+            d.hold = 0;
+            duelCombat.strike(n, b, p, (k.type === "slam" ? 3 : 0) + phase - 1);
+            d.wound = 0.53;
+            if (!p.alive || n.over)
+              return liveTick({ ...n, duel: undefined }, input, 0.001);
+            move(a, Math.sin(k.angle) * 0.78, Math.cos(k.angle) * 0.78);
+          }
         }
       }
     }
@@ -436,7 +510,13 @@ export function hybridTick(
     const far = dist(a, e);
     if (
       far >
-      (special ? 3.25 : type === "rush" || type === "roots" ? 10 : type === "nova" ? 4.5 : 3.25)
+      (special
+        ? 3.25
+        : type === "rush" || type === "roots"
+          ? 10
+          : type === "nova"
+            ? 4.5
+            : 3.25)
     ) {
       let m = h * (2.52 + 0.43 * phase);
       move(e, m * Math.sin(d.face), m * Math.cos(d.face), 9.9);

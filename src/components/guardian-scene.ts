@@ -276,8 +276,25 @@ export function createGuardianScene(region: number, job: string) {
     const l = new T.DirectionalLight(col, intensity);
     l.position.set(x, y, z);
     scene.add(l);
+    return l;
   }
-  sun(0xffdeae, 2.05, 6, 11, 5);
+  const keyLight = sun(0xffdeae, 2.35, 9, 15, 6);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  Object.assign(keyLight.shadow.camera, {
+    left: -14,
+    right: 14,
+    bottom: -14,
+    top: 14,
+    near: 0.2,
+    far: 42,
+  });
+  keyLight.shadow.camera.updateProjectionMatrix();
+  keyLight.shadow.normalBias = 0.026;
+  keyLight.shadow.bias = -0.00028;
+
   sun(0x67eefe, 2.72, -6, 7, -8);
   const light = new T.PointLight(accent, 10, 6);
   scene.add(light);
@@ -758,6 +775,99 @@ export function createGuardianScene(region: number, job: string) {
     );
     orb(left.arm, [0.196, -0.41, 0.18], [0.11, 0.151, 0.153], gold);
   }
+  const plumes: T.Group[] = [];
+  if (job === "knight") {
+    for (const k of [-1, 1]) {
+      const shoulder = k === 1 ? left.arm : right.arm;
+      for (let i = 0; i < 3; i++) {
+        const y = 0.096 - i * 0.108;
+        rod(
+          shoulder,
+          [0, y, 0],
+          [0, y - 0.082, 0],
+          0.21 + i * 0.022,
+          0.257 + i * 0.019,
+          i === 1 ? 0x1c3766 : 0xa1bade,
+          false,
+          12,
+        );
+        rod(
+          shoulder,
+          [0, y - 0.082, 0],
+          [0, y - 0.098, 0],
+          0.259 + i * 0.019,
+          0.262 + i * 0.019,
+          gold,
+          false,
+          12,
+        );
+      }
+      for (let i = 0; i < 5; i++) {
+        let x = k * (0.161 + 0.018 * i);
+        rod(
+          helm,
+          [x, 0.014, -0.069],
+          [x * 1.72, 0.31 - i * 0.038, -0.27 - i * 0.018],
+          0.058,
+          0.003,
+          i % 2 ? edge : gold,
+          false,
+          5,
+        );
+      }
+      for (let i = 0; i < 4; i++) {
+        const y = 0.16 - i * 0.075;
+        rod(
+          shoulder,
+          [k * 0.12, y, -0.173],
+          [k * 0.293, y + 0.09, -0.138],
+          0.026,
+          0.008,
+          gold,
+        );
+      }
+      for (let i = 0; i < 3; i++)
+        rod(
+          sword,
+          [0, 0, 0.161],
+          [k * (0.26 - i * 0.047), 0.043 * i, 0.24 + 0.047 * i],
+          0.046,
+          0.005,
+          gold,
+        );
+    }
+    orb(sword, [0, 0.063, 0.17], [0.05, 0.053, 0.071], 0x57faff, true);
+    rod(sword, [0, 0.086, 0.23], [0, 0.01, 1.41], 0.016, 0.003, 0x42dcff, true);
+    for (let i = 0; i < 6; i++) {
+      const f = group(
+        i ? plumes[i - 1]! : helm,
+        0,
+        i ? 0 : 0.35,
+        i ? -0.109 : -0.1,
+      );
+      plumes.push(f);
+      rod(
+        f,
+        [0, 0, 0],
+        [0, 0, -0.121],
+        0.079 - i * 0.009,
+        0.069 - i * 0.009,
+        i === 5 ? gold : 0x3266df,
+      );
+      pack(f);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i * PI) / 6;
+      orb(
+        left.arm,
+        [0.177, -0.41 + 0.368 * sin(a), 0.18 + 0.368 * cos(a)],
+        [0.023, 0.025, 0.025],
+        gold,
+      );
+    }
+  }
+  const chargeGlow = glow(sword, [0, 0, 1.2], 1.28, 1.28, 0x70ecff);
+  const parryGlow = glow(left.arm, [0.12, -0.45, 0.27], 3.4, 3.4, 0xffd875);
   for (let g of [helm, body, left.arm, right.arm, sword]) pack(g);
 
   // Seven guardians share a skeleton, with distinct crowns, weapons and silhouettes.
@@ -1137,10 +1247,71 @@ export function createGuardianScene(region: number, job: string) {
         );
     }
   }
+  const branches: { base: T.Group; tip: T.Group; k: number; j: number }[] = [];
+  if (region === 0)
+    for (const k of [-1, 1]) {
+      for (let j = 0; j < 3; j++) {
+        const base = group(chest, k * 0.64, 1.19 + j * 0.16, -0.34),
+          tip = group(base, k * 1.15, 0.56, -0.36);
+        branches.push({ base, tip, k, j });
+        rod(base, [0, 0, 0], [k * 1.15, 0.56, -0.36], 0.216, 0.117, bark);
+        rod(
+          base,
+          [k * 0.32, 0.23, 0.047],
+          [k * 0.89, 1.06, -0.27],
+          0.1,
+          0,
+          bone,
+        );
+        rod(tip, [0, 0, 0], [k * 0.85, 0.68, 0.19], 0.147, 0.008, bone);
+        for (let m = 0; m < 6; m++) {
+          const x = k * m * 0.124;
+          const y = m * 0.103;
+          rod(
+            tip,
+            [x, y, 0.143],
+            [x + k * 0.18, y + 0.38, 0.22],
+            0.065,
+            0.002,
+            bark,
+          );
+          orb(
+            tip,
+            [x, y + 0.19, 0.13],
+            [0.247, 0.129, 0.174],
+            m % 2 ? 0x9db926 : 0x3b782b,
+          );
+        }
+        orb(tip, [k * 0.84, 0.68, 0.19], [0.068, 0.116, 0.068], accent, true);
+        pack(base);
+        pack(tip);
+      }
+    }
   pack(chest);
   pack(head);
   pack(mantle);
   // World-space attack telegraphs match the hit test, including the locked attack direction.
+  const cel = paint.clone();
+  cel.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `
+ float lightBand=dot(normal,normalize(vec3(.55,.78,.31)));
+ float edgeLight=1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
+ outgoingLight*=.72+.26*smoothstep(-.1,.02,lightBand)+.22*smoothstep(.56,.62,lightBand);
+ outgoingLight+=vec3(.19,.37,.47)*smoothstep(.59,.88,edgeLight);
+ #include <opaque_fragment>`,
+    );
+  };
+  floor.receiveShadow = true;
+  for (const model of [hero, boss])
+    model.traverse((o) => {
+      if (o instanceof T.Mesh && o.material === paint) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.material = cel;
+      }
+    });
   const tele = group(scene);
   function fx(
     geo: T.BufferGeometry,
@@ -1257,6 +1428,9 @@ export function createGuardianScene(region: number, job: string) {
   let last = 0,
     slowFrames = 0,
     cap = 1512;
+  let brace = 0,
+    speedBlend = 0,
+    previousT = 0;
   function draw(
     c: CanvasRenderingContext2D,
     g: Game,
@@ -1304,7 +1478,27 @@ export function createGuardianScene(region: number, job: string) {
     const lunge = d.swing ? 1 - d.swing / (d.heavy ? 0.8 : 0.48) : 0;
     const slash = sin(lunge * PI),
       sweep = ease((lunge - 0.2) / 0.41);
-    const walk = d.walking ? sin(d.stride * 2.8) : 0;
+    const smooth = 1 - Math.exp(-17 * max(0, t - previousT));
+    previousT = t;
+    brace += ((d.guard ? 1 : 0) - brace) * smooth;
+    speedBlend += ((d.walking ? 1 : 0) - speedBlend) * smooth;
+    const walk = sin(d.stride * 2.8) * speedBlend;
+    const reverse = d.chain === 2 ? -1 : 1,
+      wind = d.hold + d.strength * (d.swing ? 1 - ease(lunge / 0.43) : 0);
+    chargeGlow.material.opacity = wind * 0.86 + slash * d.strength;
+    parryGlow.material.opacity =
+      d.deflect * 1.7 + d.blocked * 1.42 + brace * 0.085;
+    for (const [i, f] of plumes.entries())
+      f.rotation.x = -0.18 + 0.093 * sin(t * 5 - i * 0.7) + speedBlend * 0.11;
+    for (const { base, tip, k, j } of branches) {
+      const cast = action?.zones ? raise : 0;
+      base.rotation.z =
+        k * ((j - 1) * 0.51 + sin(t * 2 + j) * 0.091 + cast * 0.31);
+      base.rotation.y = -k * (0.19 + 0.24 * sin(t + j) + slam * 0.98);
+      tip.rotation.z = k * (0.19 + 0.29 * sin(t * 2.5 + j) - slam * 0.89);
+      tip.rotation.x = cast * 0.44 - slam * 0.86;
+    }
+
     hero.position.set(a.x, 0, a.z);
     hero.rotation.y = PI - d.yaw;
     hero.visible = t > 1.34;
@@ -1334,6 +1528,21 @@ export function createGuardianScene(region: number, job: string) {
       -0.48 + slash * (sweep * 2.67 - 1),
       0,
     );
+    body.rotation.y *= reverse;
+    body.rotation.y -= 0.45 * wind + 0.35 * brace;
+    body.rotation.x +=
+      0.21 * brace - 0.26 * wind - 0.33 * sin(PI * clamp(d.wound / 0.53));
+    helm.rotation.y = -body.rotation.y * 0.54;
+    left.arm.rotation.x -= brace * 1.4 + d.blocked * 0.91 + d.deflect * 0.74;
+    left.arm.rotation.y -= brace * 0.91;
+    right.arm.rotation.y *= reverse;
+    right.arm.rotation.x -= wind * 2.1 + 0.42 * tumble;
+    right.arm.rotation.z -= 0.25 * wind;
+    sword.rotation.y *= reverse;
+    if (d.chain === 3) {
+      right.arm.rotation.x -= 0.68 * slash;
+      sword.rotation.y *= 0.3;
+    }
     for (let j = 0; j < flaps.length; j++)
       flaps[j]!.rotation.x =
         (j === 0 ? 0.4 + 0.35 * abs(walk) + tumble * 0.28 : 0) +
@@ -1341,7 +1550,11 @@ export function createGuardianScene(region: number, job: string) {
     swing.visible = trail.visible = !d.ranged && lunge > 0.27 && lunge < 0.79;
     for (const [i, m] of [swing, trail].entries()) {
       m.position.set(0, 1.2 - 0.32 * sweep, 0.12);
-      m.rotation.set(-1.26, 0.31 - 0.77 * sweep, -1.97 + 1.82 * sweep);
+      m.rotation.set(
+        -1.26,
+        0.31 - 0.77 * sweep,
+        -1.97 + 1.82 * (reverse === 1 ? sweep : 1 - sweep),
+      );
       m.scale.setScalar((d.heavy ? 2.51 : 2.16) * (0.87 + sweep * 0.22));
       m.material.opacity =
         (i ? 0.96 : 0.52) * sin(PI * clamp((lunge - 0.27) / 0.52));
@@ -1542,7 +1755,14 @@ export function createGuardianScene(region: number, job: string) {
     camera.aspect = ratio;
     camera.fov = 50 + 4 * tumble + max(0, 1.45 - ratio) * 19 + 3 * raise;
     camera.updateProjectionMatrix();
+    if (full) {
+      const kick = clamp(d.impact / 0.37);
+      camera.fov -= wind * 4 + 5 * d.deflect + kick * (d.heavy ? 4 : 1.6);
+      camera.updateProjectionMatrix();
+      target.y += 0.12 * wind;
+    }
     camera.lookAt(target);
+    if (full) camera.rotateZ(0.021 * slash * reverse + 0.032 * d.deflect);
     if (renderer.getContext().isContextLost())
       throw new Error("Lost WebGL context");
     renderer.render(scene, camera);
@@ -1569,6 +1789,7 @@ export function createGuardianScene(region: number, job: string) {
     for (const geo of geos) geo.dispose();
     halo.dispose();
     floorTex.dispose();
+    keyLight.shadow.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }
@@ -1692,13 +1913,29 @@ function hud(
   );
   label(
     zh
-      ? "WASD 移动     J / 左键 轻击     K / 右键 重击     空格 翻滚     Esc 暂停"
+      ? "WASD 移动    J 连击    长按 K 蓄力    L 格挡 / 弹反    空格 翻滚    Esc 暂停"
       : "WASD  Move      J  Strike      K  Heavy      Space  Roll      Esc  Pause",
     cx,
     h - 15,
     15,
     "#f4e3c2",
   );
+  if (d.hold)
+    bar(cx - 85, h - 122, 170, d.hold, d.hold >= 1 ? "#ffe27a" : "#69e4ff", 7);
+  const callout = d.deflect
+    ? "精准弹反"
+    : d.brokenGuard
+      ? "架势崩溃"
+      : d.blocked
+        ? "格挡"
+        : d.guard
+          ? "举盾"
+          : d.hold >= 1
+            ? "蓄力完成"
+            : d.chain && d.chainEnd > g.clock
+              ? d.chain + " 段"
+              : "";
+  if (callout && zh) label(callout, cx, h - 139, 21, "#ffe49a");
   if (d.impact)
     label(
       "−" + d.lastDamage,
@@ -1724,8 +1961,8 @@ function hud(
       : "BREAK   +35%"
     : (g.counterUntil || 0) > g.clock
       ? zh
-        ? "完美闪避   ·   反击！"
-        : "PERFECT DODGE   ·   COUNTER"
+        ? "反击就绪！"
+        : "COUNTER READY"
       : d.roar
         ? zh
           ? "阶段转换"

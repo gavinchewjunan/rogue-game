@@ -138,3 +138,29 @@ test("seven distinct guardian patterns, readable safe gaps, and phase scaling", 
  }
  assert.equal(shapes.size,7)
 });
+test("timed parry, sustained shield and guard break are distinct",()=>{
+ let base=tick(arena(),{interact:true});
+ for(let i=0;i<400&&!base.duel.action;i++)base=tick(base);
+ for(let mode of ["parry","block","break"]){
+ let g=base;
+ for(let i=0;i<65;i++){
+ let a=g.duel.action;
+ if(!a||a.hit)break;
+ if(mode==="break")player(g).stamina=.2;
+ g=tick(g,{guard:mode!=="parry"||a.wind-a.age<.13});
+ }
+ assert.ok(g.duel[mode==="parry"?"deflect":mode==="block"?"blocked":"brokenGuard"]>0);
+ assert.equal(player(g).hp<player(base).hp,mode==="break");
+ assert.equal(!!g.counterUntil,mode==="parry");
+ }
+});
+test("charge waits for release, light chain cycles",()=>{
+ let g=tick(arena(),{interact:true});
+ for(let i=0;i<38;i++)g=tick(g,{charge:true});
+ assert.equal(g.duel.hold,1);assert.equal(g.duel.swing,0);
+ g=tick(g);assert.equal(g.duel.strength,1);assert.ok(g.duel.heavy);
+ g=tick(arena(),{interact:true});
+ let chain=[];
+ for(let i=0;i<48;i++){let last=g.duel.chain;g=tick(g,{light:true});if(last!==g.duel.chain)chain.push(g.duel.chain)}
+ assert.deepEqual(chain,[1,2,3,1]);
+});

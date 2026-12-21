@@ -1392,6 +1392,17 @@ export function createGuardianScene(region: number, job: string) {
     1,
     hero,
   );
+  const ward = group(hero, 0, 1.22, 0.72);
+  const facets = Array.from({ length: 12 }, (_, i) => {
+    const arc = fx(
+      new T.RingGeometry(0.918, 1, 8, 1, -0.228, 0.456),
+      0xffeda2,
+      1,
+      ward,
+    );
+    const glint = fx(new T.CircleGeometry(1, 4), 0xffffff, 1, ward);
+    return { arc, glint, theta: (i * TAU) / 12 };
+  });
   const impact = glow(scene, [0, 0, 0], 3.9, 3.1, 0x9ffcff),
     dash = glow(hero, [0, 1, 0], 3.4, 2.8, 0x7cffff);
   const seal = group(scene),
@@ -1813,6 +1824,42 @@ export function createGuardianScene(region: number, job: string) {
     hero.position.set(a.x, 0, a.z);
     hero.rotation.y = PI - d.yaw;
     hero.visible = t > 1.34;
+    const fracture = d.brokenGuard > 0,
+      parried = d.deflect > 0;
+    const progress = clamp(
+      1 -
+        (fracture
+          ? d.brokenGuard / 0.77
+          : parried
+            ? d.deflect / 0.65
+            : d.blocked / 0.32),
+    );
+    ward.visible = progress < 1 && !d.roll && !d.finish;
+    if (ward.visible) {
+      const color = fracture ? 0xff6845 : parried ? 0xffdf71 : 0x74deff;
+      const radius = fracture
+        ? 0.97
+        : parried
+          ? 0.48 + 1.17 * (1 - (1 - progress) ** 3)
+          : 0.92 + 0.38 * progress;
+      for (const [i, { arc, glint, theta }] of facets.entries()) {
+        const a = theta + (parried ? 0.32 * progress : 0),
+          f = fracture ? progress * (0.54 + 0.19 * (i % 4)) : 0;
+        arc.material.color.setHex(color);
+        arc.material.opacity = (1 - progress ** 4) * 0.98;
+        arc.position.set(f * cos(a), f * sin(a) - 1.74 * progress * f, 0);
+        arc.rotation.set(f, 0, a + f * (i % 2 ? 2 : -2));
+        arc.scale.setScalar(radius);
+        glint.visible = full && parried;
+        if (glint.visible) {
+          const r = radius * (1 + 0.29 * sin(i * 3.1) * progress);
+          glint.position.set(r * cos(a), r * sin(a), 0.12 * sin(i));
+          glint.rotation.set(0, 0, a);
+          glint.scale.set((i % 3 ? 0.22 : 0.49) * (1 - progress), 0.04, 1);
+          glint.material.opacity = 1 - progress;
+        }
+      }
+    }
     const tumble = sin(PI * clamp(d.roll / 0.47));
     roll.position.y =
       0.878 + 0.052 * abs(walk) - 0.283 * tumble + 0.015 * sin(t * 3);
@@ -2515,20 +2562,62 @@ function hud(
   );
   if (d.hold)
     bar(cx - 85, h - 122, 170, d.hold, d.hold >= 1 ? "#ffe27a" : "#69e4ff", 7);
-  const callout = d.deflect
-    ? "精准弹反"
-    : d.brokenGuard
-      ? "架势崩溃"
+  const remaining = max(0, (g.counterUntil ?? 0) - g.clock);
+  const prompt = d.brokenGuard
+    ? (["架势崩溃", "GUARD BROKEN", "#ff9570", d.brokenGuard / 0.77] as const)
+    : remaining
+      ? ([
+          d.guard ? "松开 L · J 反击" : d.roll ? "翻滚中 · 准备反击" : "J 反击",
+          d.guard
+            ? "Release L · J Counter"
+            : d.roll
+              ? "Roll · Prepare"
+              : "J Counter",
+          "#ffe18d",
+          remaining / 1.4,
+        ] as const)
       : d.blocked
-        ? "格挡"
-        : d.guard
-          ? "举盾"
-          : d.hold >= 1
+        ? ([
+            "格挡 · 体力 −3",
+            "BLOCK · SP −3",
+            "#8ae5ff",
+            d.blocked / 0.32,
+          ] as const)
+        : null;
+  if (prompt) {
+    const [cn, en, tint, value] = prompt;
+    const seconds =
+      remaining && !d.brokenGuard
+        ? "   " + (Math.ceil(remaining * 10) / 10).toFixed(1) + "s"
+        : "";
+    const grad = c.createLinearGradient(cx - 160, 0, cx + 160, 0);
+    for (const x of [0, 0.18, 0.82, 1])
+      grad.addColorStop(x, x === 0 || x === 1 ? "#07122200" : "#071222e8");
+    c.fillStyle = grad;
+    c.fillRect(cx - 160, 19, 320, 54);
+    label((zh ? cn : en) + seconds, cx, 49, 19, tint);
+    bar(cx - 107, 60, 214, value, tint, 4);
+  }
+  const callout = d.deflect
+    ? zh
+      ? "精准弹反"
+      : "PARRY"
+    : d.perfect
+      ? zh
+        ? "完美闪避"
+        : "PERFECT DODGE"
+      : d.guard && !prompt
+        ? zh
+          ? "防御中"
+          : "GUARD"
+        : d.hold >= 1
+          ? zh
             ? "蓄力完成"
-            : d.chain && d.chainEnd > g.clock
-              ? d.chain + " 段"
-              : "";
-  if (callout && zh) label(callout, cx, h - 139, 21, "#ffe49a");
+            : "CHARGED"
+          : d.chain && d.chainEnd > g.clock
+            ? d.chain + (zh ? " 段" : " HIT")
+            : "";
+  if (callout) label(callout, cx, h - 139, 21, "#ffe49a");
   if (d.impact)
     label(
       "−" + d.lastDamage,
@@ -2552,35 +2641,21 @@ function hud(
     ? zh
       ? "破防   ·   伤害 +35%"
       : "BREAK   +35%"
-    : (g.counterUntil || 0) > g.clock
+    : d.roar
       ? zh
-        ? "反击就绪！"
-        : "COUNTER READY"
-      : d.roar
-        ? zh
-          ? "阶段转换"
-          : "PHASE SHIFT"
-        : action && !action.hit
-          ? (action.zones ? specials[d.region]! : attacks[action.type])[
-              zh ? 0 : 1
-            ]
-          : d.tired
-            ? zh
-              ? "体力不足"
-              : "Exhausted"
-            : "";
+        ? "阶段转换"
+        : "PHASE SHIFT"
+      : action && !action.hit
+        ? (action.zones ? specials[d.region]! : attacks[action.type])[
+            zh ? 0 : 1
+          ]
+        : d.tired
+          ? zh
+            ? "体力不足"
+            : "Exhausted"
+          : "";
   if (info) {
-    label(
-      info,
-      w - 138,
-      51,
-      24,
-      broken
-        ? "#ffe382"
-        : (g.counterUntil || 0) > g.clock
-          ? "#abffff"
-          : "#fff1c7",
-    );
+    label(info, w - 138, 51, 24, broken ? "#ffe382" : "#fff1c7");
     if (action && !action.hit)
       bar(w - 227, 65, 178, action.age / action.wind, "#ff8754", 5);
   }

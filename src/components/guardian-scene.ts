@@ -678,7 +678,28 @@ export function createGuardianScene(region: number, job: string) {
           leather,
         );
       }
-      rod(sword, [0, -0.87, -0.27], [0, 0.87, -0.27], 0.008, 0.008, edge);
+      for (const k of [-1, 1]) {
+        for (let j = 0; j < 4; j++)
+          rod(
+            sword,
+            [0, k * (0.25 + j * 0.11), 0.12 - j * 0.05],
+            [0.03, k * (0.49 + j * 0.1), 0.29 - j * 0.06],
+            0.046,
+            0.002,
+            j % 2 ? 0x39d48e : gold,
+          );
+        orb(sword, [0, k * 0.87, -0.27], [0.044, 0.068, 0.05], 0xbaffe3, true);
+      }
+      rod(body, [0.04, -0.27, -0.3], [0.43, 0.39, -0.31], 0.12, 0.144, leather);
+      rod(body, [0.39, 0.34, -0.31], [0.43, 0.39, -0.31], 0.151, 0.15, gold);
+      for (let j = 0; j < 5; j++)
+        orb(
+          body,
+          [0.31 + 0.059 * j, 0.647, -0.32],
+          [0.046, 0.114, 0.032],
+          j % 2 ? 0x7fd287 : gold,
+        ).rotation.z = -0.42;
+
       for (let i = 0; i < 5; i++)
         rod(
           body,
@@ -1287,6 +1308,17 @@ export function createGuardianScene(region: number, job: string) {
         pack(tip);
       }
     }
+  const gems: T.Group[] = [];
+  if (region === 1)
+    for (let i = 0; i < 12; i++) {
+      const joint = group(chest, 0, 1.31, -0.6);
+      gems.push(joint);
+      const size = i % 2 ? 0.36 : 0.52;
+      orb(joint, [0, 2.12, 0], [0.164, size, 0.175], 0x46b5da);
+      orb(joint, [0, 2.14, 0.12], [0.085, size * 0.75, 0.078], accent, true);
+      rod(joint, [0, 1.54, 0], [0, 1.91, 0], 0.023, 0.062, gold);
+      pack(joint);
+    }
   pack(chest);
   pack(head);
   pack(mantle);
@@ -1428,6 +1460,24 @@ export function createGuardianScene(region: number, job: string) {
   let last = 0,
     slowFrames = 0,
     cap = 1512;
+  const strings =
+    job === "archer"
+      ? [0, 1].map(() =>
+          mesh(
+            scene,
+            new T.CylinderGeometry(0.009, 0.009, 1, 5),
+            new T.MeshBasicMaterial({ color: 0xbaffec }),
+          ),
+        )
+      : [];
+  const arrow = group(scene);
+  if (job === "archer") {
+    rod(arrow, [0, 0, 0], [0, 0, 1], 0.017, 0.017, gold);
+    rod(arrow, [0, 0, 0.93], [0, 0, 1.14], 0.079, 0, 0x89ffcf, true);
+    for (const k of [-1, 1])
+      rod(arrow, [0, 0, 0.19], [0, k * 0.064, 0.02], 0.031, 0.009, 0x47e9c7);
+    pack(arrow);
+  }
   let brace = 0,
     speedBlend = 0,
     previousT = 0;
@@ -1559,7 +1609,35 @@ export function createGuardianScene(region: number, job: string) {
       m.material.opacity =
         (i ? 0.96 : 0.52) * sin(PI * clamp((lunge - 0.27) / 0.52));
     }
-    ray.visible = d.ranged && lunge > 0.31 && lunge < 0.57;
+    if (job === "archer") {
+      const release = d.heavy ? 0.525 : 0.417;
+      const pull = max(
+        wind,
+        slash * (1 - ease((lunge - release + 0.17) / 0.17)),
+      );
+      const flight = clamp((lunge - release + 0.17) / 0.17);
+      right.arm.rotation.set(-1.09 - 0.18 * pull, 0.39, -0.1);
+      left.arm.rotation.set(-1.28 + 0.34 * pull, -0.8 - 0.62 * pull, 0.04);
+      body.rotation.y = 0.23 + 0.32 * pull;
+      sword.quaternion.copy(right.arm.quaternion).invert();
+      sword.rotateZ(-0.23);
+      const grip = sword.localToWorld(vec(0, 0, -0.27));
+      const hand = left.arm.localToWorld(vec(0, -0.551, 0.182));
+      const tail = grip.clone().lerp(hand, (.25 + .75 * pull) * (1 - flight) + .25 * ease((lunge - .75) / .25));
+      strings.forEach((m, i) => {
+        const tip = sword.localToWorld(vec(0, i ? 0.87 : -0.87, -0.27));
+        m.position.copy(tip).lerp(tail, 0.5);
+        m.scale.y = tip.distanceTo(tail);
+        m.quaternion.setFromUnitVectors(up, tip.sub(tail).normalize());
+        m.visible = hero.visible && !d.roll;
+      });
+      const end = vec(e.x, 2.42, e.z);
+      arrow.visible = hero.visible && !d.roll && lunge < release;
+      arrow.position.copy(tail).lerp(end, flight);
+      arrow.lookAt(end);
+      chargeGlow.position.set(0, 0, 0.44);
+    }
+    ray.visible = job !== "archer" && d.ranged && lunge > 0.31 && lunge < 0.57;
     if (ray.visible) {
       const start = vec(a.x, 1.3, a.z),
         end = vec(e.x, 2.42, e.z);
@@ -1597,6 +1675,13 @@ export function createGuardianScene(region: number, job: string) {
       0.128 * sin(t),
       0.06 * sin(t * 2),
     );
+    gems.forEach((joint, i) => {
+      joint.rotation.z = (i * TAU) / 12 + t * 0.23 + raise * 0.73 + slam * 1.51;
+      joint.scale.setScalar(
+        (0.89 + 0.21 * raise - 0.31 * slam + 0.039 * sin(t * 3 + i)) *
+          (broken ? 0.46 : 1),
+      );
+    });
     mantle.scale.setScalar(
       (region === 0 ? 0.84 : 0.55) + 0.21 * (d.phase - 1) + 0.08 * d.roar,
     );

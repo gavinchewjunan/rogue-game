@@ -79,8 +79,8 @@ export function openGallery(ids: ClassId[], zh: boolean) {
       : "Unable to render. Check WebGL 2 support.";
   }
   for (const [i, name] of (zh
-    ? ["上一位", "正面", "近景", "背面", "下一位", "返回"]
-    : ["Prev", "Front", "Close-up", "Back", "Next", "Exit"]
+    ? ["上一位", "正面", "近景", "背面", "下一位", "握柄", "返回"]
+    : ["Prev", "Front", "Close-up", "Back", "Next", "Grip", "Exit"]
   ).entries()) {
     const b = document.createElement("button");
     b.type = "button";
@@ -88,13 +88,13 @@ export function openGallery(ids: ClassId[], zh: boolean) {
     b.style.cssText =
       "background:#091322ed;border:1px solid #c59b57;border-radius:6px;color:#ffeac2;padding:7px 11px;cursor:pointer";
     b.onclick = () => {
-      if (i === 5) dialog.close();
+      if (i === 6) dialog.close();
       else if (i === 0 || i === 4) {
         index = (index + (i === 0 ? -1 : 1) + ids.length) % ids.length;
         load();
       } else {
         angle = i === 3 ? Math.PI : 0;
-        zoom = i === 2 ? 1 : 0;
+        zoom = i === 5 ? 2 : i === 2 ? 1 : 0;
       }
     };
     toolbar.append(b);

@@ -1084,6 +1084,113 @@ export function createGuardianScene(region: number, job: string) {
       }
     pack(f);
   }
+
+  const heavyFrame = job === "knight" || job === "berserker";
+  const fingerJoints: { joint: T.Group; k: number; i: number }[] = [];
+  const gripRoots: T.Group[] = [];
+  const glove =
+    job === "knight"
+      ? 0x92adc9
+      : job === "berserker"
+        ? 0x99302a
+        : job === "cleric"
+          ? 0xffefda
+          : lining;
+  const digit =
+    heavyFrame || job === "assassin" || job === "cleric" ? glove : 0xffc3aa;
+  function handRig(arm: O, k: number) {
+    const root = group(arm, 0, -0.55, 0.19);
+    gripRoots.push(root);
+    const palm = group(root, k * 0.053, 0.014, 0);
+    orb(palm, [0, 0, 0], [0.059, 0.088, 0.107], glove, false, 2);
+    for (let i = 0; i < 4; i++) {
+      const z = 0.068 - i * 0.044;
+      const joint = group(root, k * 0.056, -0.032, z);
+      fingerJoints.push({ joint, k, i });
+      const span = 0.054 - i * 0.002;
+      rod(
+        joint,
+        [0, 0, 0],
+        [-k * 0.032, -0.039, 0],
+        0.024,
+        0.021,
+        digit,
+        false,
+        10,
+      );
+      orb(
+        joint,
+        [-k * 0.032, -0.039, 0],
+        [0.022, 0.022, 0.021],
+        digit,
+        false,
+        1,
+      );
+      rod(
+        joint,
+        [-k * 0.032, -0.039, 0],
+        [-k * (0.032 + span), -0.032, 0],
+        0.021,
+        0.018,
+        digit,
+        false,
+        10,
+      );
+      rod(
+        joint,
+        [-k * (0.032 + span), -0.032, 0],
+        [-k * 0.107, 0.005, 0],
+        0.019,
+        0.015,
+        digit,
+        false,
+        10,
+      );
+      orb(
+        joint,
+        [-k * 0.107, 0.005, 0],
+        [0.016, 0.017, 0.016],
+        digit,
+        false,
+        1,
+      );
+      if (job === "hajimi")
+        rod(
+          joint,
+          [-k * 0.115, 0.005, 0],
+          [-k * 0.115, 0.045, 0],
+          0.012,
+          0.001,
+          0xff419b,
+          true,
+        );
+      pack(joint);
+    }
+    rod(
+      root,
+      [k * 0.056, 0.032, 0.07],
+      [-k * 0.015, 0.061, 0.074],
+      0.035,
+      0.03,
+      digit,
+      false,
+      10,
+    );
+    rod(
+      root,
+      [-k * 0.015, 0.061, 0.074],
+      [-k * 0.062, 0.014, 0.065],
+      0.031,
+      0.023,
+      digit,
+      false,
+      10,
+    );
+    orb(palm, [k * 0.051, 0.005, 0.015], [0.014, 0.046, 0.044], gold, false, 1);
+    orb(palm, [k * 0.063, 0.005, 0.015], [0.009, 0.032, 0.032], gleam, true, 1);
+    pack(palm);
+    pack(root);
+  }
   function limb(k: number) {
     const arm = group(body, k * 0.35, 0.24, 0),
       leg = group(roll, k * 0.156, 0, 0),
@@ -1109,7 +1216,54 @@ export function createGuardianScene(region: number, job: string) {
     rod(arm, [0, -0.08, 0], [0, -0.305, 0.04], 0.13, 0.088, ink);
     rod(arm, [0, -0.275, 0.04], [0, -0.522, 0.17], 0.138, 0.092, steel);
     rod(arm, [0, -0.468, 0.143], [0, -0.506, 0.16], 0.115, 0.115, gold);
-    orb(arm, [0, -0.551, 0.182], [0.106, 0.12, 0.115], leather);
+    handRig(arm, k);
+    rod(
+      arm,
+      [0, -0.483, 0.149],
+      [0, -0.523, 0.173],
+      0.093,
+      0.074,
+      glove,
+      false,
+      16,
+    );
+    for (let n = 0; n < 3; n++) {
+      const y = -0.31 - 0.05 * n,
+        z = 0.058 + 0.027 * n;
+      rod(
+        arm,
+        [0, y, z],
+        [0, y - 0.017, z + 0.009],
+        0.142 - n * 0.009,
+        0.142 - n * 0.009,
+        n === 0 ? gold : lining,
+        false,
+        16,
+      );
+    }
+    for (let n = 0; n < 2; n++) {
+      const y = -0.098 - n * 0.047;
+      rod(
+        arm,
+        [0, y, 0],
+        [0, y - 0.05, 0],
+        0.201 - n * 0.022,
+        0.216 - n * 0.022,
+        n ? lining : cloth,
+        false,
+        18,
+      );
+      rod(
+        arm,
+        [0, y - 0.05, 0],
+        [0, y - 0.059, 0],
+        0.217 - n * 0.022,
+        0.218 - n * 0.022,
+        gold,
+        false,
+        18,
+      );
+    }
     rod(leg, [0, 0.05, 0], [0, -0.415, 0], 0.154, 0.107, ink);
     orb(shin, [0, 0, 0.048], [0.143, 0.134, 0.127], steel);
     rod(shin, [0, 0, 0], [0, -0.326, 0], 0.146, 0.092, steel);
@@ -1122,8 +1276,45 @@ export function createGuardianScene(region: number, job: string) {
   const left = limb(1),
     right = limb(-1),
     sword = group(right.arm, 0, -0.55, 0.19);
-  rod(sword, [0, 0, -0.22], [0, 0, 0.23], 0.043, 0.043, leather);
-  rod(sword, [0, -0.205, 0.15], [0, 0.205, 0.15], 0.034, 0.034, gold);
+  const build = heavyFrame ? 1 : job === "fatfish" ? 0.96 : 0.88;
+  body.scale.x *= build;
+  for (const l of [left, right]) {
+    l.leg.scale.set(build, 1.135, build);
+    l.arm.scale.set(heavyFrame ? 1 : 0.94, 1.045, 0.97);
+  }
+  helm.scale.setScalar(0.956);
+  for (const k of [-1, 1]) {
+    const panel = group(body, k * 0.247, -0.122, -0.033);
+    panel.rotation.z = k * 0.21;
+    for (let i = 0; i < 3; i++) {
+      const y = -i * 0.104;
+      rod(
+        panel,
+        [0, y, 0],
+        [0, y - 0.11, 0],
+        0.105 + 0.009 * i,
+        0.128 + 0.009 * i,
+        i === 1 ? lining : cloth,
+        false,
+        12,
+      ).scale.x *= 0.68;
+      rod(
+        panel,
+        [0, y - 0.104, 0],
+        [0, y - 0.118, 0],
+        0.128 + 0.009 * i,
+        0.131 + 0.009 * i,
+        gold,
+        false,
+        12,
+      ).scale.x *= 0.68;
+    }
+    pack(panel);
+  }
+  if (job !== "hajimi")
+    rod(sword, [0, 0, -0.22], [0, 0, 0.23], 0.043, 0.043, leather);
+  if (job === "knight" || job === "assassin")
+    rod(sword, [0, -0.205, 0.15], [0, 0.205, 0.15], 0.034, 0.034, gold);
   orb(sword, [0, 0, 0.154], [0.072, 0.084, 0.085], gold);
   const blade = (o: O, l: number) =>
     rod(o, [0, 0, 0.15], [0, 0, l], 0.117, 0.004, edge, false, 4);
@@ -1131,7 +1322,10 @@ export function createGuardianScene(region: number, job: string) {
   if (job === "assassin" || job === "archer") {
     if (job === "assassin") {
       blade(sword, 0.91);
-      blade(group(left.arm, 0, -0.55, 0.19), 0.91);
+      const offhand = group(left.arm, 0, -0.55, 0.19);
+      blade(offhand, 0.91);
+      rod(offhand, [0, 0, -0.19], [0, 0, 0.16], 0.043, 0.043, leather);
+      rod(offhand, [0, -0.19, 0.15], [0, 0.19, 0.15], 0.032, 0.032, gold);
       pack(left.arm.children.at(-1)!);
     } else {
       for (const k of [-1, 1]) {
@@ -1223,6 +1417,7 @@ export function createGuardianScene(region: number, job: string) {
   }
   if (job === "hajimi") {
     for (const o of [sword, group(left.arm, 0, -0.55, 0.19)]) {
+      orb(o, [0, 0, 0.092], [0.095, 0.084, 0.067], gold, false, 1);
       for (const k of [-1, 0, 1])
         rod(
           o,
@@ -1352,17 +1547,18 @@ export function createGuardianScene(region: number, job: string) {
       );
     }
   }
-  for (let i = 0; i < 4; i++)
-    rod(
-      sword,
-      [0, 0, -0.19 + i * 0.067],
-      [0, 0, -0.172 + i * 0.067],
-      0.051,
-      0.051,
-      gold,
-      false,
-      12,
-    );
+  if (job !== "hajimi")
+    for (let i = 0; i < 4; i++)
+      rod(
+        sword,
+        [0, 0, -0.19 + i * 0.067],
+        [0, 0, -0.172 + i * 0.067],
+        0.051,
+        0.051,
+        gold,
+        false,
+        12,
+      );
   if (job === "knight" || job === "assassin")
     rod(
       sword,
@@ -1854,6 +2050,27 @@ export function createGuardianScene(region: number, job: string) {
         o.material = cel;
       }
     });
+  const fabric = cel.clone();
+  fabric.flatShading = false;
+  fabric.shininess = 6;
+  fabric.specular.setHex(0x18111e);
+  fabric.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `
+    float band=dot(normal,normalize(vec3(-.35,.8,.5)));
+    float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+    outgoingLight*=.76+.23*smoothstep(-.16,-.1,band)+.17*smoothstep(.54,.6,band);
+    outgoingLight+=vec3(.11,.15,.23)*smoothstep(.48,.73,rim);
+    outgoingLight=mix(outgoingLight,vec3(.024,.012,.041),smoothstep(.78,.93,rim)*.88);
+    #include <opaque_fragment>`,
+    );
+  };
+  hero.traverse((o) => {
+    if (o instanceof T.Mesh && o.material === cel) o.material = fabric;
+  });
+  satin.specular.setHex(0xbabbd6);
+  satin.shininess = 51;
   const tele = group(scene);
   function fx(
     geo: T.BufferGeometry,
@@ -2453,7 +2670,7 @@ export function createGuardianScene(region: number, job: string) {
     }
     const tumble = sin(PI * clamp(d.roll / 0.47));
     roll.position.y =
-      0.878 + 0.052 * abs(walk) - 0.283 * tumble + 0.015 * sin(t * 3);
+      0.988 + 0.052 * abs(walk) - 0.283 * tumble + 0.015 * sin(t * 3);
     // Rotate about a world-horizontal axis perpendicular to the actual dodge.
     const rollAxis = vec(d.dz, 0, -d.dx).applyAxisAngle(up, -hero.rotation.y);
     roll.quaternion.setFromAxisAngle(rollAxis, (-TAU * d.roll) / 0.47);
@@ -3206,15 +3423,28 @@ export function createGuardianScene(region: number, job: string) {
       m.material.opacity = sin(PI * v);
     });
     if (full) camera.rotateZ(0.021 * slash * reverse + 0.032 * d.deflect);
+    gripRoots[1]!.quaternion.copy(sword.quaternion);
+    for (const { joint, k, i } of fingerJoints) {
+      const free =
+        k === 1 && !["knight", "cleric", "assassin", "hajimi"].includes(job);
+      const release = k === -1 && job === "fatfish" && !sword.visible;
+      joint.rotation.z =
+        k *
+        (release
+          ? 1.18
+          : free
+            ? 0.51 + 0.13 * sin(t * 2 + i * 0.4) - 0.44 * slash
+            : 0.045 * sin(t * 2 + i) * (0.8 - slash));
+    }
     if (renderer.getContext().isContextLost())
       throw new Error("Lost WebGL context");
     if (view) {
       boss.visible = false;
       hero.visible = true;
       const hat = job === "wizard" || job === "cleric" || job === "assassin";
-      const h = 1.04 + view.zoom * (hat ? 0.76 : 0.64),
+      const h = 1.139 + view.zoom * (hat ? 0.76 : 0.64),
         r =
-          (3.85 - view.zoom * (hat ? 1.72 : 2.08)) *
+          (4.05 - view.zoom * (hat ? 1.92 : 2.28)) *
           max(1, 1.13 / camera.aspect);
       camera.fov = 40;
       camera.updateProjectionMatrix();
@@ -3224,6 +3454,15 @@ export function createGuardianScene(region: number, job: string) {
         a.z - r * cos(view.angle),
       );
       camera.lookAt(a.x, h, a.z);
+      if (view.zoom === 2) {
+        const center = gripRoots[1]!.getWorldPosition(vec());
+        const orbit = view.angle + 2.06,
+          radius = 0.82 * max(1, 1.17 / camera.aspect);
+        camera.position
+          .copy(center)
+          .add(vec(radius * sin(orbit), -0.245, -radius * cos(orbit)));
+        camera.lookAt(center);
+      }
     }
     renderer.render(scene, camera);
     c.save();

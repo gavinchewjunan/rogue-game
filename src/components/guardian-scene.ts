@@ -1558,10 +1558,29 @@ export function createGuardianScene(region: number, job: string) {
     glow(relic, [0, 0, 0], 1.8, 1.8, 0xff3a9e);
   }
   pack(relic);
+  const linkGeo =
+    region === 6 ? new T.TorusGeometry(0.134, 0.032, 5, 10) : null;
+  const linkMetal =
+    region === 6 ? new T.MeshStandardMaterial({ color: 0x749aa5 }) : null;
+  const wings =
+    region === 4
+      ? [-1, 1].map((k) => {
+          const shoulder = group(chest, k * 0.83, 1.39, -0.55),
+            elbow = group(shoulder, k * 0.87, 0.32, -0.12);
+          rod(shoulder, [0, 0, 0], [k * 0.87, 0.32, -0.12], 0.18, 0.13, bone);
+          rod(elbow, [0, 0, 0], [k * 0.86, 0.52, 0], 0.14, 0.04, accent, true);
+          orb(elbow, [0, 0, 0], [0.2, 0.2, 0.2], edge);
+          pack(shoulder);
+          pack(elbow);
+          return { shoulder, elbow, k };
+        })
+      : [];
   const rig = Array.from(
     { length: [0, 0, 0, 6, 10, 9, 6][region]! },
     (_, j) => {
-      const g = group(boss);
+      const g = group(
+        region === 4 ? wings[j % 2]!.elbow : region === 6 ? chest : boss,
+      );
       if (region === 3) {
         rod(g, [0, 0, 0], [0, 1.25, 0], 0.34, 0.08, 0x442430, false, 5);
         rod(g, [0, 0, 0.29], [0, 1.53, 0.055], 0.095, 0, 0xff7a19, true);
@@ -1581,16 +1600,13 @@ export function createGuardianScene(region: number, job: string) {
             true,
           );
       } else {
-        for (let i = 0; i < 7; i++)
-          mesh(
-            g,
-            new T.TorusGeometry(0.134, 0.032, 5, 10),
-            new T.MeshStandardMaterial({ color: 0x749aa5 }),
-            0,
-            -i * 0.21,
-            0,
-          ).rotation.y = (i % 2) * 1.25;
-        rod(g, [0, -1.4, 0], [0, -2.14, 0], 0.21, 0, 0x54ffe4, true);
+        let joint = g;
+        for (let i = 0; i < 7; i++) {
+          joint = group(joint, 0, i ? -0.21 : 0, 0);
+          mesh(joint, linkGeo!, linkMetal!).rotation.y = (i % 2) * 1.25;
+        }
+        rod(joint, [0, -0.14, 0], [0, -0.88, 0], 0.21, 0, 0x54ffe4, true);
+        pack(joint);
       }
       pack(g);
       return g;
@@ -1984,6 +2000,19 @@ export function createGuardianScene(region: number, job: string) {
     boss.visible = d.finish < 1.77;
     const reveal = ease((t - 1.34) / 0.64) * (1 - ease((t - 2.31) / 0.87));
     boss.rotation.y = d.face + reveal * (region === 5 ? TAU : 0.24);
+    for (const { shoulder, elbow, k } of wings) {
+      const beat = 0.12 * sin(3 * t) + 0.19 * raise - 0.48 * slam;
+      shoulder.rotation.set(
+        -0.19,
+        k * (0.36 - 0.45 * raise + 0.55 * slam),
+        k * beat,
+      );
+      elbow.rotation.set(
+        0.06,
+        k * (0.25 + 0.16 * sin(3 * t - 0.62) - 0.42 * slam),
+        k * (0.21 * sin(3 * t - 0.53) + 0.21 * raise),
+      );
+    }
     rig.forEach((g, i) => {
       const k = i % 2 ? 1 : -1,
         j = Math.floor(i / 2),
@@ -1992,12 +2021,12 @@ export function createGuardianScene(region: number, job: string) {
         g.position.set(k * (0.88 + 0.39 * j), 3.22 - 0.32 * j + 0.5 * r, -0.58);
         g.rotation.set(slam * 1.43, 0, -k * (0.27 + j * 0.38 + 0.33 * r));
       } else if (region === 4) {
-        g.position.set(k * (0.92 + 0.13 * j), 3.19 + 0.31 * r, -0.67);
+        g.position.set(k * (0.8 - 0.2 * j), 0.48 - 0.12 * j, 0);
         g.rotation.set(
           -0.35 + slam * 0.61,
           k * 0.17,
           -k *
-            (0.87 + 0.32 * j - 0.63 * r + 0.36 * slam + 0.09 * sin(t * 3 - j)),
+            (0.87 + 0.32 * j - 0.31 * r + 0.36 * slam + 0.09 * sin(t * 3 - j)),
         );
       } else if (region === 5) {
         const th = t * 0.6 + (i * TAU) / 9 + slam * 1.2;
@@ -2008,7 +2037,25 @@ export function createGuardianScene(region: number, job: string) {
         );
         g.rotation.z = th * 2;
       } else {
-        g.position.set(k * (0.97 + 0.42 * j), 3.37 - 0.22 * j, -0.54);
+        let parent: O = g;
+        for (let n = 0; n < 7; n++) {
+          const joint = parent.children.find(
+            (child) => child instanceof T.Group,
+          )!;
+          const drag = hit - 0.047 * n;
+          const wave =
+            ease((drag + 0.18) / 0.2) * (1 - ease((drag - 0.03) / 0.26));
+          joint.rotation.set(
+            -0.19 * wave + 0.041 * cos(t * 3 - n * 0.58 + j),
+            0,
+            k *
+              (0.048 * sin(t * 2.8 - n * 0.54 + j) -
+                0.14 * raise +
+                0.16 * wave),
+          );
+          parent = joint;
+        }
+        g.position.set(k * (0.72 + 0.2 * j), 1.47 - 0.17 * j, -0.26);
         g.rotation.set(
           -1.18 * slam,
           0,
@@ -2088,6 +2135,55 @@ export function createGuardianScene(region: number, job: string) {
       leg.rotation.x = sway * 0.6 * k - 0.65 * down - 0.23 * slam;
       calf.rotation.x = max(0, -sway * k) * 0.81 + down * 1.43 + 0.31 * slam;
     }
+    // Align movement with the simulation clock, including the 280 ms rush.
+    if (action && !action.zones) {
+      const crouch = raise * 0.29,
+        drive = slam - raise;
+      switch (action.type) {
+        case "rush":
+          chest.rotation.x += 0.91 * raise - 0.36 * slam;
+          chest.position.y -= crouch;
+          head.rotation.x -= 0.46 * raise;
+          break;
+        case "slam":
+          chest.position.y += 0.26 * raise - 0.18 * slam;
+          head.rotation.x += 0.3 * raise;
+          break;
+        case "nova":
+          chest.position.y -= crouch;
+          chest.rotation.x += 0.74 * raise - 0.88 * slam;
+          break;
+        case "roots":
+          chest.rotation.y += 0.42 * drive;
+          head.rotation.y -= 0.33 * drive;
+          break;
+      }
+      for (const { arm, hand, leg, calf, k } of limbs) {
+        const lead = k === 1;
+        if (action.type === "rush") {
+          arm.rotation.x +=
+            (lead ? 2.83 : 1.23) * raise + (lead ? 1.34 : -0.24) * slam;
+          arm.rotation.z -= k * 0.48 * raise;
+          leg.rotation.x -= k * 0.47 * raise;
+          calf.rotation.x += 0.47 * raise;
+        } else if (action.type === "cleave") {
+          arm.rotation.z += k * (lead ? 0.75 : 0.08) * raise;
+          arm.rotation.y += lead ? 1.32 * drive : -0.54 * drive;
+          arm.rotation.x += (lead ? 0.96 : 2.11) * raise;
+        } else if (action.type === "nova") {
+          arm.rotation.x += 1.45 * raise + 0.68 * slam;
+          arm.rotation.z += k * (1.25 * slam - 0.64 * raise);
+          hand.rotation.x -= 0.64 * raise;
+        } else if (action.type === "slam") {
+          arm.rotation.z -= k * 0.54 * raise;
+          arm.rotation.x -= 0.56 * raise;
+          hand.rotation.x += 0.5 * raise;
+        } else {
+          arm.rotation.x += lead ? 0.6 * raise : 2.23 * raise + slam;
+          arm.rotation.z += k * (lead ? 0.34 : -0.52) * raise;
+        }
+      }
+    }
     const recoil = clamp(d.impact / 0.37);
     shards.visible = recoil > 0 && full;
     shards.position.set(e.x + sin(d.face) * 0.8, 2.28, e.z + cos(d.face) * 0.8);
@@ -2100,15 +2196,29 @@ export function createGuardianScene(region: number, job: string) {
       switch (region) {
         case 0:
           chest.rotation.x += 0.43 * slam;
+          for (const { arm, k } of limbs)
+            arm.rotation.y += k * (0.81 * raise - 0.62 * slam);
           break;
         case 1:
-          chest.position.y -= 0.64 * raise;
+          chest.position.y -= 0.48 * raise;
+          for (const { arm, k, hand } of limbs) {
+            arm.rotation.y -= k * 0.69 * raise;
+            hand.rotation.x -= 0.58 * raise;
+          }
           break;
         case 2:
           chest.rotation.y += charge * 1.17;
+          head.rotation.y -= charge * 0.84;
           break;
         case 3:
-          boss.position.y += 1.63 * sin(PI * clamp(action.age / action.wind));
+          const lift =
+            ease(action.age / action.wind / 0.61) *
+            (1 - ease((hit + 0.39) / 0.39));
+          boss.position.y += 1.72 * lift;
+          for (const { calf, leg, k } of limbs) {
+            calf.rotation.x += 1.06 * lift;
+            leg.rotation.x -= (0.76 + k * 0.3) * lift;
+          }
           break;
         case 4:
           boss.position.y += raise * 0.83;
@@ -2116,6 +2226,10 @@ export function createGuardianScene(region: number, job: string) {
           break;
         case 5:
           mantle.rotation.z = TAU * ease(action.age / action.wind);
+          boss.position.y += 0.57 * raise;
+          chest.rotation.x -= 0.71 * slam;
+          for (const { arm, k } of limbs)
+            arm.rotation.y += k * (0.86 * raise - 0.7 * slam);
           break;
         case 6:
           chest.rotation.y -= 0.62 * charge;
@@ -2198,14 +2312,20 @@ export function createGuardianScene(region: number, job: string) {
     dust.rotation.y = t * 0.033;
     dust.position.y = sin(t * 0.33);
     const dist = Math.hypot(a.x - e.x, a.z - e.z),
-      armLength = 5.84 + max(0, 1.45 - ratio) * 2.5;
+      armLength =
+        5.84 +
+        (region === 4 ? 2.35 : region === 3 ? 0.81 : 0) +
+        max(0, 1.45 - ratio) * 2.5;
     const back = vec(-sin(d.yaw), 0, cos(d.yaw)),
       across = vec(cos(d.yaw), 0, sin(d.yaw));
     const cameraEnd = vec(a.x, 2.97 + max(0, 4.2 - dist) * 0.28, a.z)
       .addScaledVector(back, armLength)
       .addScaledVector(across, 0.73);
     const target = vec(a.x, 1.54, a.z)
-      .lerp(vec(e.x, 2.36, e.z), 0.46)
+      .lerp(
+        vec(e.x, region === 4 ? 4.55 : region === 3 ? 2.92 : 2.36, e.z),
+        0.46,
+      )
       .addScaledVector(across, 0.34);
     const rise = 1 - ease(t / 1.48);
     camera.position
